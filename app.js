@@ -1,4 +1,4 @@
-// ABRISTAN Cricket HQ — Main Controller (HQ, Squad C/VC Fix, 8 Bowling Sub-Categories, 15 Stadiums Rename)
+// ABRISTAN Cricket HQ — Main Controller v2.1 (HQ, Full Squad Editor, C/VC, Batting Types, Doesn't Bowl, 15 Stadiums)
 
 let squadNationFilter = "ABR";
 let stadiumRegionFilter = "All";
@@ -70,7 +70,6 @@ function launchQuickMatch() {
   });
 }
 
-// Point 1 Fixed: Captain & Vice-Captain Selection + 8 Bowling Sub-Categories
 function renderSquadTab() {
   const el = document.getElementById("tab-squad");
   const list = STATE.players.filter(p => p.nation === squadNationFilter);
@@ -78,7 +77,7 @@ function renderSquadTab() {
 
   el.innerHTML = `
     <div class="card">
-      <div class="card-title">👥 National Squads (24 Nations • 389 Players)</div>
+      <div class="card-title">👥 National Squads (Full Player Editor)</div>
       <select onchange="squadNationFilter=this.value;renderSquadTab()">
         ${STATE.nations.map(n => `<option value="${n.code}" ${squadNationFilter===n.code?'selected':''}>${n.name} (${n.code})</option>`).join("")}
       </select>
@@ -106,25 +105,147 @@ function renderSquadTab() {
         const isVC = STATE.viceCaptainId === p.id;
         return `
           <div class="player-row">
-            <div>
-              <span class="player-name" onclick="openPlayerProfile('${p.id}')">${idx+1}. ${p.name}</span>
-              ${isC ? '<span class="pill pill-c">C</span>' : ''}
-              ${isVC ? '<span class="pill pill-vc">VC</span>' : ''}
-              ${p.role === 'WK' ? '<span class="pill pill-wk">WK</span>' : ''}
-              <div class="player-meta">${p.batStyle} • <strong>${p.bowlSub}</strong></div>
+            <div style="flex:1;min-width:0;">
+              <div>
+                <span class="player-name" onclick="openPlayerProfile('${p.id}')">${idx+1}. ${p.name}</span>
+                <span class="pill">#${p.jerseyNo}</span>
+                ${isC ? '<span class="pill pill-c">C</span>' : ''}
+                ${isVC ? '<span class="pill pill-vc">VC</span>' : ''}
+                <span class="pill ${p.role==='WK'?'pill-wk':(p.role.includes('AR')?'pill-ok':'')}">${p.role}</span>
+              </div>
+              <div class="player-meta">${p.batStyle} (<strong>${p.batType || 'Balanced'}</strong>) • <strong>${p.bowlSub || "Doesn't Bowl"}</strong></div>
               <div class="player-meta">BAT ${p.bat} | BOWL ${p.bowl}</div>
             </div>
-            ${squadNationFilter === "ABR" ? `
-              <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
+            <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:135px;">
+              <button class="btn-sm btn-purple" onclick="openEditPlayerModal('${p.id}')">✏️ Edit</button>
+              ${squadNationFilter === "ABR" ? `
                 <button class="btn-sm ${inXI?'btn':'btn-outline'}" onclick="toggleXI('${p.id}')">${inXI?'XI ✅':'Bench'}</button>
                 <button class="btn-sm btn-gold" onclick="setCaptain('${p.id}')">C</button>
                 <button class="btn-sm btn-blue" onclick="setViceCaptain('${p.id}')">VC</button>
-              </div>
-            ` : `<span class="pill">${p.role}</span>`}
+              ` : ''}
+            </div>
           </div>`;
       }).join("")}
     </div>
   `;
+}
+
+// Complete Player Attribute Editor Modal
+function openEditPlayerModal(id) {
+  const p = STATE.players.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById("profile-modal-title").textContent = `✏️ Edit Player — ${p.name}`;
+  const body = document.getElementById("profile-modal-body");
+
+  body.innerHTML = `
+    <div class="card">
+      <div class="grid-2">
+        <div>
+          <label>Player Name</label>
+          <input id="ed-name" value="${p.name}">
+        </div>
+        <div>
+          <label>Jersey Number</label>
+          <input id="ed-num" type="number" min="1" max="99" value="${p.jerseyNo}">
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>Role (Batsman / WK / Batting AR / Bowling AR / Bowler)</label>
+          <select id="ed-role" onchange="autoSyncBowlOnRoleChange()">
+            ${PLAYER_ROLES.map(r => `<option value="${r}" ${p.role===r?'selected':''}>${r}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>Batting Hand</label>
+          <select id="ed-batstyle">
+            <option value="Right-Hand Bat" ${p.batStyle==='Right-Hand Bat'?'selected':''}>Right-Hand Bat</option>
+            <option value="Left-Hand Bat" ${p.batStyle==='Left-Hand Bat'?'selected':''}>Left-Hand Bat</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>Batting Type / Mentality</label>
+          <select id="ed-battype">
+            ${BAT_TYPES.map(bt => `<option value="${bt}" ${(p.batType||'Balanced')===bt?'selected':''}>${bt}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>Bowling Style (or Doesn't Bowl)</label>
+          <select id="ed-bowlsub">
+            ${BOWLING_SUBCATS.map(bs => `<option value="${bs}" ${(p.bowlSub||"Doesn't Bowl")===bs?'selected':''}>${bs}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>Batting Rating (1–99)</label>
+          <input id="ed-bat" type="number" min="1" max="99" value="${p.bat}">
+        </div>
+        <div>
+          <label>Bowling Rating (1–99)</label>
+          <input id="ed-bowl" type="number" min="1" max="99" value="${p.bowl}">
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>Batting Weak Point</label>
+          <select id="ed-bweak">
+            ${BAT_WEAKNESSES.map(w => `<option value="${w}" ${p.batWeakPoint===w?'selected':''}>${w}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>Bowling Weak Point</label>
+          <select id="ed-bwweak">
+            ${BOWL_WEAKNESSES.map(w => `<option value="${w}" ${p.bowlWeakPoint===w?'selected':''}>${w}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+
+      <button class="btn" style="width:100%;margin-top:6px;" onclick="saveEditedPlayer('${p.id}')">💾 Save Player Changes</button>
+    </div>
+  `;
+  document.getElementById("profile-modal").classList.remove("hidden");
+}
+
+function autoSyncBowlOnRoleChange() {
+  const role = document.getElementById("ed-role").value;
+  const bs = document.getElementById("ed-bowlsub");
+  if ((role === "BAT" || role === "WK") && bs.value !== "Doesn't Bowl") {
+    bs.value = "Doesn't Bowl";
+  } else if ((role === "BOWL" || role === "Batting AR" || role === "Bowling AR") && bs.value === "Doesn't Bowl") {
+    bs.value = "Right Arm Fast Medium";
+  }
+}
+
+function saveEditedPlayer(id) {
+  const p = STATE.players.find(x => x.id === id);
+  if (!p) return;
+  const name = document.getElementById("ed-name").value.trim();
+  if (!name) return showToast("Player name cannot be empty!");
+
+  p.name = name;
+  p.jerseyNo = Math.max(1, Math.min(99, Number(document.getElementById("ed-num").value) || p.jerseyNo));
+  p.role = document.getElementById("ed-role").value;
+  p.batStyle = document.getElementById("ed-batstyle").value;
+  p.batType = document.getElementById("ed-battype").value;
+  p.bowlSub = document.getElementById("ed-bowlsub").value;
+  p.bat = Math.max(1, Math.min(99, Number(document.getElementById("ed-bat").value) || 50));
+  p.bowl = p.bowlSub === "Doesn't Bowl"
+    ? Math.min(30, Math.max(1, Number(document.getElementById("ed-bowl").value) || 20))
+    : Math.max(1, Math.min(99, Number(document.getElementById("ed-bowl").value) || 50));
+  p.batWeakPoint = document.getElementById("ed-bweak").value;
+  p.bowlWeakPoint = document.getElementById("ed-bwweak").value;
+
+  saveState();
+  closeModal("profile-modal");
+  renderSquadTab();
+  showToast(`${p.name} updated successfully!`);
 }
 
 function setCaptain(id) {
@@ -158,7 +279,6 @@ function toggleXI(id) {
   renderSquadTab();
 }
 
-// 15 Stadiums across 5 Regions + Rename
 function renderStadiumsTab() {
   const el = document.getElementById("tab-stadiums");
   const regions = ["All", "Samayun", "Paristan", "Al Noor", "Zanooriz", "Kohistan"];
