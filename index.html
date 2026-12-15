@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ABRISTAN Cricket HQ — Modular Pro Edition</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top-bar">
+    <div class="brand-wrap">
+      <img id="hdr-flag" class="hdr-logo hidden" alt="Flag">
+      <div>
+        <div class="brand-title">🏏 ABRISTAN CRICKET HQ</div>
+        <div class="brand-sub" id="hdr-board-info">Treasury: 555.00M AD • Modular v2.0</div>
+      </div>
+    </div>
+    <div class="hdr-actions">
+      <button class="btn-icon" onclick="openBackupModal()" title="Backup / Save Slots">💾</button>
+    </div>
+  </header>
+
+  <nav class="nav-tabs" id="main-nav">
+    <button class="nav-btn active" data-tab="hq" onclick="switchTab('hq')">🏛️ HQ</button>
+    <button class="nav-btn" data-tab="squad" onclick="switchTab('squad')">👥 Squad</button>
+    <button class="nav-btn" data-tab="stadiums" onclick="switchTab('stadiums')">🏟️ Grounds</button>
+    <button class="nav-btn" data-tab="tours" onclick="switchTab('tours')">✈️ Tours</button>
+    <button class="nav-btn" data-tab="cups" onclick="switchTab('cups')">🏆 Cups/WC</button>
+    <button class="nav-btn" data-tab="acl" onclick="switchTab('acl')">⚡ ACL T10</button>
+    <button class="nav-btn" data-tab="records" onclick="switchTab('records')">📜 Records</button>
+    <button class="nav-btn" data-tab="custom" onclick="switchTab('custom')">🎨 Custom</button>
+    <button class="nav-btn" data-tab="mail" onclick="switchTab('mail')">📧 Mail <span id="mail-badge" class="badge hidden">0</span></button>
+  </nav>
+
+  <main id="app-container">
+    <section id="tab-hq" class="tab-panel active"></section>
+    <section id="tab-squad" class="tab-panel"></section>
+    <section id="tab-stadiums" class="tab-panel"></section>
+    <section id="tab-tours" class="tab-panel"></section>
+    <section id="tab-cups" class="tab-panel"></section>
+    <section id="tab-acl" class="tab-panel"></section>
+    <section id="tab-records" class="tab-panel"></section>
+    <section id="tab-custom" class="tab-panel"></section>
+    <section id="tab-mail" class="tab-panel"></section>
+  </main>
+
+  <!-- Match Center Overlay -->
+  <div id="match-modal" class="modal-overlay hidden">
+    <div class="modal-sheet full-sheet">
+      <div class="modal-hdr">
+        <span id="match-modal-title">🏏 Live Match Center</span>
+        <button class="btn-sm btn-danger" onclick="closeMatchModal()">✕ Exit</button>
+      </div>
+      <div id="match-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Player Profile Modal -->
+  <div id="profile-modal" class="modal-overlay hidden">
+    <div class="modal-sheet">
+      <div class="modal-hdr">
+        <span id="profile-modal-title">👤 Player Profile</span>
+        <button class="btn-sm btn-danger" onclick="closeModal('profile-modal')">✕</button>
+      </div>
+      <div id="profile-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Backup / Save Slots Modal -->
+  <div id="backup-modal" class="modal-overlay hidden">
+    <div class="modal-sheet">
+      <div class="modal-hdr">
+        <span>💾 Save Slots & JSON Backup</span>
+        <button class="btn-sm btn-danger" onclick="closeModal('backup-modal')">✕</button>
+      </div>
+      <div id="backup-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Modular JS Files (Classic linking: works offline & on GitHub Pages) -->
+  <script src="data.js"></script>
+  <script src="storage.js"></script>
+  <script src="custom.js"></script>
+  <script src="mail.js"></script>
+  <script src="scorecard.js"></script>
+  <script src="match-engine.js"></script>
+  <script src="tournaments.js"></script>
+  <script src="acl.js"></script>
+  <script src="records.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
