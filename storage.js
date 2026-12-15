@@ -1,4 +1,4 @@
-// ABRISTAN Cricket HQ — Storage, Auto-Migration & 3-Slot / JSON Backup
+// ABRISTAN Cricket HQ — Storage, Auto-Migration v2.2 & 3-Slot / JSON Backup
 const STORAGE_KEY = "abristan_cricket_final_v1";
 
 let STATE = null;
@@ -7,38 +7,36 @@ function createFreshState() {
   const { nations, players } = buildAllNationsAndPlayers();
   const abrIds = players.filter(p => p.nation === "ABR").map(p => p.id);
   const aclTeams = JSON.parse(JSON.stringify(DEFAULT_ACL_TEAMS));
-  // Auto-seed 11 players per ACL team
   const pool = [...players];
   aclTeams.forEach((t, ti) => {
     t.squad = pool.slice(ti * 11, ti * 11 + 11).map(p => p.id);
   });
 
   return {
-    version: 2,
-    funds: 555000000, // 555 Million Abristani Dinar (AD)
+    version: 2.2,
+    funds: 555000000,
     nations,
     players,
     playingXI: abrIds.slice(0, 11),
-    captainId: "abr1",      // Salman Khan
-    viceCaptainId: "abr5",  // Zubaid Khan
+    captainId: "abr1",
+    viceCaptainId: "abr5",
     stadiums: JSON.parse(JSON.stringify(DEFAULT_STADIUMS)),
     sponsors: JSON.parse(JSON.stringify(DEFAULT_SPONSORS)),
     tours: [],
     tournaments: { wcODI: null, wcT20: null, ctODI: null },
     acl: { teams: aclTeams, schedule: [], activeSeason: 1, mode: "manual" },
-    h2h: {}, // key: "ABR_IND_ODI" -> { m, w, l, t }
+    h2h: {},
     custom: {
       flag: "",
       nationalEmblem: "",
       boardEmblem: "",
-      sponsorLogo: "",
-      sponsorText: "Musk Electricals",
+      sponsorText: "MUSK",
       jerseys: {
-        Test: { bg: "#f8fafc", accent: "#047857", text: "#0f172a", img: "" },
-        ODI:  { bg: "#047857", accent: "#f59e0b", text: "#ffffff", img: "" },
-        T20:  { bg: "#0f172a", accent: "#10b981", text: "#f8fafc", img: "" }
+        Test: { bg: "#f8fafc", accent: "#1d4ed8", text: "#1e3a8a", img: "" },
+        ODI:  { bg: "#1d4ed8", accent: "#eab308", text: "#ffffff", img: "" },
+        T20:  { bg: "#1d4ed8", accent: "#10b981", text: "#ffffff", img: "" }
       },
-      helmet: { color: "#064e3b", img: "" }
+      helmet: { color: "#1e3a8a", img: "" }
     },
     mails: [
       {
@@ -54,32 +52,56 @@ function createFreshState() {
   };
 }
 
+function normalizeSponsorType(t) {
+  if (t === "Title" || t === "Match / Series / Tournament") return "Match / Series / Tournament";
+  if (t === "Streaming" || t === "Streaming Partner") return "Streaming Partner";
+  return "Team Sponsor";
+}
+
 function migrateState(saved) {
   const fresh = createFreshState();
   if (!saved || typeof saved !== "object") return fresh;
 
-  // Preserve funds if valid, else 555M AD
   if (typeof saved.funds === "number" && saved.funds >= 0) fresh.funds = saved.funds;
   if (Array.isArray(saved.stadiums) && saved.stadiums.length >= 15) fresh.stadiums = saved.stadiums;
-  if (Array.isArray(saved.sponsors) && saved.sponsors.length > 0) fresh.sponsors = saved.sponsors;
+  if (Array.isArray(saved.sponsors) && saved.sponsors.length > 0) {
+    fresh.sponsors = saved.sponsors.map(s => ({
+      id: s.id || ("sp_" + Math.random().toString(36).slice(2, 7)),
+      title: (s.title || (s.name ? s.name.split(" ")[0] : "SPONSOR")).toUpperCase(),
+      name: s.name || s.title || "Sponsor",
+      type: normalizeSponsorType(s.type),
+      value: Number(s.value) || 15
+    }));
+  }
   if (Array.isArray(saved.tours)) fresh.tours = saved.tours;
   if (saved.tournaments) fresh.tournaments = { ...fresh.tournaments, ...saved.tournaments };
   if (saved.acl && Array.isArray(saved.acl.teams)) fresh.acl = { ...fresh.acl, ...saved.acl };
   if (saved.h2h) fresh.h2h = saved.h2h;
-  if (saved.custom) fresh.custom = { ...fresh.custom, ...saved.custom };
+  if (saved.custom) {
+    fresh.custom = { ...fresh.custom, ...saved.custom };
+    delete fresh.custom.sponsorLogo;
+  }
   if (Array.isArray(saved.mails) && saved.mails.length > 0) fresh.mails = saved.mails;
 
-  // Merge players safely so new 2026 stats & bowlSub exist while keeping saved logs/stats
   if (Array.isArray(saved.players) && saved.players.length > 0) {
     const savedMap = new Map(saved.players.map(p => [p.id, p]));
     fresh.players = fresh.players.map(fp => {
       const sp = savedMap.get(fp.id);
       if (!sp) return fp;
+      let role = sp.role || fp.role;
+      if (role === "AR") role = (sp.bat >= sp.bowl) ? "Batting AR" : "Bowling AR";
+      let bowlSub = sp.bowlSub;
+      if (!BOWLING_SUBCATS.includes(bowlSub)) bowlSub = fp.bowlSub;
+      if ((saved.version || 0) < 2.1 && (role === "BAT" || role === "WK") && fp.bowlSub === "Doesn't Bowl") {
+        bowlSub = "Doesn't Bowl";
+      }
       return {
         ...fp,
         ...sp,
+        role,
         batStyle: sp.batStyle || fp.batStyle,
-        bowlSub: BOWLING_SUBCATS.includes(sp.bowlSub) ? sp.bowlSub : fp.bowlSub,
+        batType: BAT_TYPES.includes(sp.batType) ? sp.batType : fp.batType,
+        bowlSub,
         batWeakPoint: sp.batWeakPoint || fp.batWeakPoint,
         bowlWeakPoint: sp.bowlWeakPoint || fp.bowlWeakPoint,
         stats: sp.stats || fp.stats,

@@ -1,13 +1,13 @@
-// ABRISTAN Cricket HQ — 8-Step Tour Creator Wizard, 24-Team 5-Stage World Cups & 10-Team Champions Trophy
+// ABRISTAN Cricket HQ — 8-Step Tour Creator Wizard (v2.2: 3 Sponsor Types — Short Title Only), 24-Team WC & 10-Team CT
 
 let tourWiz = {
   step: 1,
   oppCode: "IND",
   formats: ["ODI"],
   counts: { T20: 3, ODI: 3, Test: 2 },
-  sponsor: "Abristan Airways",
+  sponsor: "ABRISTAN AIR",
   schedule: [],
-  streaming: "Samayun Telecom 5G",
+  streaming: "SAMAYUN 5G",
   prize: 25,
   signed: false
 };
@@ -15,8 +15,15 @@ let tourWiz = {
 function renderToursTab() {
   const el = document.getElementById("tab-tours");
   const opps = STATE.nations.filter(n => n.code !== "ABR");
-  const titleSponsors = STATE.sponsors.filter(s => s.type === "Title" || s.type === "Jersey");
-  const streamSponsors = STATE.sponsors.filter(s => s.type === "Streaming");
+  const seriesSponsors = STATE.sponsors.filter(s => s.type === "Match / Series / Tournament");
+  const streamSponsors = STATE.sponsors.filter(s => s.type === "Streaming Partner");
+
+  if (seriesSponsors.length && !seriesSponsors.some(s => s.title === tourWiz.sponsor)) {
+    tourWiz.sponsor = seriesSponsors[0].title;
+  }
+  if (streamSponsors.length && !streamSponsors.some(s => s.title === tourWiz.streaming)) {
+    tourWiz.streaming = streamSponsors[0].title;
+  }
 
   let stepHtml = "";
   if (tourWiz.step === 1) {
@@ -43,9 +50,9 @@ function renderToursTab() {
       `).join("")}`;
   } else if (tourWiz.step === 4) {
     stepHtml = `
-      <div class="card-title">Step 4/8: Select Title Sponsor</div>
+      <div class="card-title">Step 4/8: Select Match / Series / Tournament Sponsor (Title)</div>
       <select onchange="tourWiz.sponsor=this.value">
-        ${titleSponsors.map(s => `<option value="${s.name}" ${tourWiz.sponsor===s.name?'selected':''}>${s.name} (${s.value}M AD)</option>`).join("")}
+        ${(seriesSponsors.length ? seriesSponsors : STATE.sponsors).map(s => `<option value="${s.title}" ${tourWiz.sponsor===s.title?'selected':''}>${s.title} (${s.value}M AD)</option>`).join("")}
       </select>`;
   } else if (tourWiz.step === 5) {
     if (tourWiz.schedule.length === 0) buildWizardSchedule();
@@ -64,9 +71,9 @@ function renderToursTab() {
       `).join("")}`;
   } else if (tourWiz.step === 6) {
     stepHtml = `
-      <div class="card-title">Step 6/8: Select Streaming Sponsor</div>
+      <div class="card-title">Step 6/8: Select Streaming Partner (Title)</div>
       <select onchange="tourWiz.streaming=this.value">
-        ${streamSponsors.map(s => `<option value="${s.name}" ${tourWiz.streaming===s.name?'selected':''}>${s.name} (${s.value}M AD)</option>`).join("")}
+        ${(streamSponsors.length ? streamSponsors : STATE.sponsors).map(s => `<option value="${s.title}" ${tourWiz.streaming===s.title?'selected':''}>${s.title} (${s.value}M AD)</option>`).join("")}
       </select>`;
   } else if (tourWiz.step === 7) {
     stepHtml = `
@@ -77,10 +84,11 @@ function renderToursTab() {
     stepHtml = `
       <div class="card-title">Step 8/8: Official Pact Sign (MoU)</div>
       <div class="stat-box" style="text-align:left;margin-bottom:10px;">
-        <div><strong>Tour:</strong> ${opp.name} Tour of Abristan</div>
+        <div><strong>Tour:</strong> ${tourWiz.sponsor} ${opp.name} Tour of Abristan</div>
         <div><strong>Series:</strong> ${tourWiz.formats.map(f => `${tourWiz.counts[f]} ${f}`).join(" + ")}</div>
-        <div><strong>Title Sponsor:</strong> ${tourWiz.sponsor}</div>
-        <div><strong>Streaming:</strong> ${tourWiz.streaming}</div>
+        <div><strong>Series Sponsor:</strong> ${tourWiz.sponsor}</div>
+        <div><strong>Streaming Partner:</strong> ${tourWiz.streaming}</div>
+        <div><strong>Team Sponsor:</strong> ${STATE.custom.sponsorText || 'MUSK'}</div>
         <div><strong>Prize Pool:</strong> ${tourWiz.prize}.00M AD</div>
       </div>
       <button class="btn btn-gold" style="width:100%;" onclick="signAndCreateTour()">✍️ Sign Pact & Launch Tour</button>`;
@@ -103,8 +111,8 @@ function renderToursTab() {
       <div class="card-title">📅 Active Tours (${STATE.tours.length})</div>
       ${STATE.tours.length === 0 ? `<div class="player-meta">No active tours. Create one above or accept an Away Offer in Mail!</div>` : STATE.tours.map((t, ti) => `
         <div class="card" style="background:var(--card-alt);">
-          <div class="card-title">${t.title} <span class="pill pill-ok">${t.sponsor}</span></div>
-          <div class="player-meta" style="margin-bottom:6px;">Streaming: ${t.streaming} • Prize: ${fmtAD(t.prize)}</div>
+          <div class="card-title">${t.title} <span class="pill pill-c">${t.sponsor}</span></div>
+          <div class="player-meta" style="margin-bottom:6px;">Streaming: <strong>${t.streaming}</strong> • Prize: ${fmtAD(t.prize)}</div>
           ${t.fixtures.map((fx, fi) => `
             <div class="player-row">
               <div>
@@ -166,7 +174,7 @@ function signAndCreateTour() {
 
   STATE.tours.unshift({
     id: "tour_" + Date.now(),
-    title: `${opp.name} Tour of Abristan`,
+    title: `${tourWiz.sponsor} ${opp.name} Tour of Abristan`,
     oppCode: opp.code,
     sponsor: tourWiz.sponsor,
     streaming: tourWiz.streaming,
@@ -178,8 +186,8 @@ function signAndCreateTour() {
 
   pushBoardMail(
     "ACB Secretariat <board@abristancricket.ab>",
-    `✍️ Pact Signed: ${opp.name} Tour of Abristan`,
-    `Official MoU signed with ${opp.name}. Title Sponsor: ${tourWiz.sponsor}, Streaming: ${tourWiz.streaming}, Prize Pool: ${tourWiz.prize}.00M AD.`
+    `✍️ Pact Signed: ${tourWiz.sponsor} ${opp.name} Tour`,
+    `Official MoU signed with ${opp.name}. Series Sponsor: ${tourWiz.sponsor}, Streaming Partner: ${tourWiz.streaming}, Prize Pool: ${tourWiz.prize}.00M AD.`
   );
 
   tourWiz.step = 1;

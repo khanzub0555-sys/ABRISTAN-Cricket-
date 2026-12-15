@@ -1,11 +1,15 @@
-// ABRISTAN Cricket HQ — Extra Customization Tab (Sponsors, Flag/Emblems, 3-Format Auto Jersey & Helmet Generator)
+// ABRISTAN Cricket HQ — Extra Customization Tab v2.2 (3 Sponsor Types — Short Title Only, No Sponsor Logo, Flag/Board Logo, 3-Format Kits)
 
 let customJerseyFmt = "ODI";
+let sponsorFilterType = "All";
 
 function renderCustomTab() {
   const c = STATE.custom;
   const el = document.getElementById("tab-custom");
   const abrPlayers = STATE.players.filter(p => p.nation === "ABR");
+  const filteredSponsors = sponsorFilterType === "All"
+    ? STATE.sponsors
+    : STATE.sponsors.filter(s => s.type === sponsorFilterType);
 
   el.innerHTML = `
     <div class="card">
@@ -22,7 +26,7 @@ function renderCustomTab() {
           <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;">Upload<input type="file" accept="image/*" style="display:none;" onchange="uploadAsset(event,'nationalEmblem')"></label>
         </div>
         <div class="stat-box">
-          <div class="stat-lbl">Board Emblem</div>
+          <div class="stat-lbl">Board Logo</div>
           ${c.boardEmblem ? `<img src="${c.boardEmblem}" style="width:44px;height:44px;object-fit:contain;margin:4px auto;display:block;">` : `<div style="padding:10px;color:var(--muted);">No Logo</div>`}
           <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;">Upload<input type="file" accept="image/*" style="display:none;" onchange="uploadAsset(event,'boardEmblem')"></label>
         </div>
@@ -30,39 +34,58 @@ function renderCustomTab() {
     </div>
 
     <div class="card">
-      <div class="card-title">💼 Sponsor Creator & Jersey/Helmet Branding</div>
+      <div class="card-title">💼 Sponsor Manager (3 Types — Short Title Only)</div>
+      <p class="player-meta" style="margin-bottom:8px;">Har sponsor ka sirf <strong>Short Title</strong> use hoga (pura naam nahi, aur sponsor logo ki zaroorat nahi).</p>
       <div class="grid-2">
         <div>
-          <label>New Sponsor Name</label>
-          <input id="new-sp-name" placeholder="e.g. Abristan Motors">
+          <label>Sponsor Short Title (Displayed)</label>
+          <input id="new-sp-title" placeholder="e.g. MUSK, DINAR, JIO">
         </div>
         <div>
-          <label>Type & Value (M AD)</label>
-          <div style="display:flex;gap:5px;">
-            <select id="new-sp-type"><option>Title</option><option>Jersey</option><option>Streaming</option></select>
-            <input id="new-sp-val" type="number" value="15" style="width:70px;">
-          </div>
+          <label>Full Company Name (Reference Only)</label>
+          <input id="new-sp-name" placeholder="e.g. Musk Electricals Group">
         </div>
       </div>
-      <button class="btn btn-gold" onclick="addCustomSponsor()">➕ Create Sponsor</button>
+      <div class="grid-2">
+        <div>
+          <label>Sponsor Type (3 Categories)</label>
+          <select id="new-sp-type">
+            ${SPONSOR_TYPES.map(t => `<option value="${t}">${t}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>Deal Value (Million AD)</label>
+          <input id="new-sp-val" type="number" value="15">
+        </div>
+      </div>
+      <button class="btn btn-gold" style="width:100%;margin-bottom:10px;" onclick="addCustomSponsor()">➕ Create Sponsor</button>
 
-      <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
-        <div class="grid-2">
+      <div class="sub-tabs">
+        ${["All", ...SPONSOR_TYPES].map(t => `<button class="sub-btn ${sponsorFilterType===t?'active':''}" onclick="sponsorFilterType='${t}';renderCustomTab()">${t}</button>`).join("")}
+      </div>
+
+      ${filteredSponsors.map(sp => `
+        <div class="player-row">
           <div>
-            <label>Active Jersey/Helmet Sponsor Text</label>
-            <input id="kit-sp-text" value="${c.sponsorText || ''}" onchange="updateKitSponsorText(this.value)">
+            <strong>${sp.title}</strong> <span class="pill ${sp.type==='Team Sponsor'?'pill-ok':(sp.type==='Streaming Partner'?'pill-vc':'pill-c')}">${sp.type}</span>
+            <div class="player-meta">${sp.name} • ${sp.value}M AD</div>
           </div>
-          <div>
-            <label>Sponsor Logo (for Jersey & Helmet)</label>
-            <label class="btn-sm btn-purple" style="display:inline-block;cursor:pointer;margin-top:4px;">⬆️ Upload Sponsor Logo<input type="file" accept="image/*" style="display:none;" onchange="uploadAsset(event,'sponsorLogo')"></label>
+          <div style="display:flex;gap:4px;">
+            ${sp.type === "Team Sponsor" ? `<button class="btn-sm btn" onclick="applySponsorToKit('${sp.id}')">👕 Set Active</button>` : ''}
+            <button class="btn-sm btn-danger" onclick="deleteSponsor('${sp.id}')">✕</button>
           </div>
         </div>
+      `).join("") || '<div class="player-meta">No sponsors in this category.</div>'}
+
+      <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:8px;">
+        <label>Active Team Sponsor Title (Shown on Jersey & Helmet)</label>
+        <input id="kit-sp-text" value="${c.sponsorText || 'MUSK'}" onchange="updateKitSponsorText(this.value)">
       </div>
     </div>
 
     <div class="card">
       <div class="card-title">👕 3-Format Jersey & Helmet Auto-Generator</div>
-      <p class="player-meta" style="margin-bottom:8px;">Upload 1 Base Set for Test / ODI / T20 — all 21 Abristan players' jerseys auto-generate with Name, Number, Board Emblem & Sponsor Logo!</p>
+      <p class="player-meta" style="margin-bottom:8px;">1 Base Jersey upload karein — saare 21 Abristan players ki jerseys Name, Number, Flag, Board Logo & Team Sponsor Title ke saath auto-generate hongi!</p>
       <div class="sub-tabs">
         ${["Test", "ODI", "T20"].map(f => `<button class="sub-btn ${customJerseyFmt===f?'active':''}" onclick="customJerseyFmt='${f}';renderCustomTab()">${f} Kit</button>`).join("")}
       </div>
@@ -82,7 +105,7 @@ function renderCustomTab() {
       </div>
 
       <div class="card" style="background:var(--card-alt);margin-bottom:10px;">
-        <div class="card-title">🪖 Team Helmet Preview (Board + Sponsor Logo)</div>
+        <div class="card-title">🪖 Team Helmet Preview (Board Logo + Team Sponsor Title)</div>
         <div style="display:flex;align-items:center;gap:12px;">
           <canvas id="helmet-canvas" width="120" height="100" style="background:#0f172a;border-radius:8px;border:1px solid var(--border);"></canvas>
           <div style="flex:1;">
@@ -108,6 +131,36 @@ function renderCustomTab() {
     drawHelmetPreview();
     abrPlayers.forEach(p => drawPlayerJersey(p, customJerseyFmt));
   }, 30);
+}
+
+function addCustomSponsor() {
+  const title = document.getElementById("new-sp-title").value.trim().toUpperCase();
+  const name = document.getElementById("new-sp-name").value.trim() || title;
+  const type = document.getElementById("new-sp-type").value;
+  const value = Number(document.getElementById("new-sp-val").value) || 10;
+  if (!title) return showToast("Sponsor ka Short Title dalein!");
+  STATE.sponsors.unshift({ id: "sp_" + Date.now(), title, name, type, value });
+  if (type === "Team Sponsor") STATE.custom.sponsorText = title;
+  saveState();
+  renderCustomTab();
+  showToast(`${type} "${title}" created!`);
+}
+
+function applySponsorToKit(spId) {
+  const sp = STATE.sponsors.find(x => x.id === spId);
+  if (!sp) return;
+  STATE.custom.sponsorText = sp.title;
+  saveState();
+  renderCustomTab();
+  showToast(`Team Sponsor "${sp.title}" set on Jersey & Helmet!`);
+}
+
+function deleteSponsor(spId) {
+  if (STATE.sponsors.length <= 1) return showToast("Kam se kam 1 sponsor rakhein!");
+  STATE.sponsors = STATE.sponsors.filter(x => x.id !== spId);
+  saveState();
+  renderCustomTab();
+  showToast("Sponsor deleted.");
 }
 
 function uploadAsset(ev, key) {
@@ -157,20 +210,9 @@ function updateJerseyColor(fmt, prop, val) {
 }
 
 function updateKitSponsorText(val) {
-  STATE.custom.sponsorText = val;
+  STATE.custom.sponsorText = val.trim().toUpperCase();
   saveState();
   renderCustomTab();
-}
-
-function addCustomSponsor() {
-  const name = document.getElementById("new-sp-name").value.trim();
-  const type = document.getElementById("new-sp-type").value;
-  const value = Number(document.getElementById("new-sp-val").value) || 10;
-  if (!name) return showToast("Enter sponsor name!");
-  STATE.sponsors.push({ id: "sp_" + Date.now(), name, type, value });
-  saveState();
-  renderCustomTab();
-  showToast(`Sponsor "${name}" created!`);
 }
 
 function drawPlayerJersey(player, fmt) {
@@ -181,27 +223,33 @@ function drawPlayerJersey(player, fmt) {
   ctx.clearRect(0, 0, 130, 145);
 
   const drawOverlays = () => {
-    // Collar & stripes
-    ctx.fillStyle = kit.accent;
-    ctx.fillRect(46, 14, 38, 8);
-    // Board Logo (left chest)
+    // Flag on right chest
+    if (STATE.custom.flag) {
+      const fl = new Image();
+      fl.onload = () => ctx.drawImage(fl, 36, 36, 18, 12);
+      fl.src = STATE.custom.flag;
+    }
+    // Board Logo on left chest
     if (STATE.custom.boardEmblem) {
       const bi = new Image();
-      bi.onload = () => ctx.drawImage(bi, 78, 34, 20, 20);
+      bi.onload = () => ctx.drawImage(bi, 76, 32, 20, 20);
       bi.src = STATE.custom.boardEmblem;
     } else {
       ctx.fillStyle = kit.accent;
-      ctx.beginPath(); ctx.arc(88, 44, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(86, 42, 7, 0, Math.PI * 2); ctx.fill();
     }
-    // Sponsor Text / Logo (chest center)
+
+    // Team Sponsor Short Title (clean text only — no logo needed)
+    ctx.fillStyle = kit.text;
+    ctx.font = "900 11px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText((STATE.custom.sponsorText || "MUSK").slice(0, 14).toUpperCase(), 65, 73);
+
+    // Player Name & Jersey Number
     ctx.fillStyle = kit.text;
     ctx.font = "bold 9px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText((STATE.custom.sponsorText || "ABRISTAN").slice(0, 14), 65, 74);
-
-    // Player Name & Jersey Number
-    ctx.font = "bold 10px sans-serif";
-    ctx.fillText(player.name.split(" ")[0].toUpperCase(), 65, 96);
+    ctx.fillText(player.name.toUpperCase().slice(0, 12), 65, 96);
     ctx.font = "900 22px sans-serif";
     ctx.fillStyle = kit.accent;
     ctx.fillText(String(player.jerseyNo), 65, 122);
@@ -212,7 +260,6 @@ function drawPlayerJersey(player, fmt) {
     img.onload = () => { ctx.drawImage(img, 5, 5, 120, 135); drawOverlays(); };
     img.src = kit.img;
   } else {
-    // Draw jersey silhouette
     ctx.fillStyle = kit.bg;
     ctx.beginPath();
     ctx.moveTo(35, 16); ctx.lineTo(95, 16); ctx.lineTo(122, 42); ctx.lineTo(106, 62);
@@ -220,6 +267,14 @@ function drawPlayerJersey(player, fmt) {
     ctx.lineTo(24, 62); ctx.lineTo(8, 42); ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = kit.accent; ctx.lineWidth = 2; ctx.stroke();
+
+    if (fmt === "T20") {
+      ctx.fillStyle = kit.accent;
+      ctx.fillRect(32, 52, 7, 84);
+      ctx.fillRect(91, 52, 7, 84);
+    }
+    ctx.fillStyle = kit.accent;
+    ctx.fillRect(46, 14, 38, 7);
     drawOverlays();
   }
 }
@@ -232,16 +287,17 @@ function drawHelmetPreview() {
   const drawBadges = () => {
     if (STATE.custom.boardEmblem) {
       const bi = new Image();
-      bi.onload = () => ctx.drawImage(bi, 48, 28, 22, 22);
+      bi.onload = () => ctx.drawImage(bi, 49, 24, 22, 22);
       bi.src = STATE.custom.boardEmblem;
     } else {
       ctx.fillStyle = "#f59e0b";
-      ctx.beginPath(); ctx.arc(59, 38, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(60, 35, 8, 0, Math.PI * 2); ctx.fill();
     }
+    // Team Sponsor Short Title on Helmet
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 8px sans-serif";
+    ctx.font = "bold 9px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText((STATE.custom.sponsorText || "SPONSOR").slice(0, 12), 60, 62);
+    ctx.fillText((STATE.custom.sponsorText || "MUSK").slice(0, 12).toUpperCase(), 60, 60);
   };
   if (STATE.custom.helmet.img) {
     const img = new Image();
@@ -250,7 +306,6 @@ function drawHelmetPreview() {
   } else {
     ctx.fillStyle = STATE.custom.helmet.color;
     ctx.beginPath(); ctx.arc(60, 52, 34, Math.PI, 0); ctx.lineTo(98, 66); ctx.lineTo(22, 66); ctx.closePath(); ctx.fill();
-    // Grill
     ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
     ctx.strokeRect(32, 66, 56, 20);
     ctx.beginPath(); ctx.moveTo(32, 76); ctx.lineTo(88, 76); ctx.stroke();
