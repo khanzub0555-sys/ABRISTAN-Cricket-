@@ -1,4 +1,4 @@
-// ABRISTAN Cricket HQ — Extra Customization Tab v2.2 (3 Sponsor Types — Short Title Only, No Sponsor Logo, Flag/Board Logo, 3-Format Kits)
+// ABRISTAN Cricket HQ — Extra Customization Tab v2.3 (Fixed Jersey/Helmet Image Glitch, Clear Image Button, 3 Sponsor Types)
 
 let customJerseyFmt = "ODI";
 let sponsorFilterType = "All";
@@ -10,6 +10,7 @@ function renderCustomTab() {
   const filteredSponsors = sponsorFilterType === "All"
     ? STATE.sponsors
     : STATE.sponsors.filter(s => s.type === sponsorFilterType);
+  const currKit = c.jerseys[customJerseyFmt];
 
   el.innerHTML = `
     <div class="card">
@@ -85,33 +86,39 @@ function renderCustomTab() {
 
     <div class="card">
       <div class="card-title">👕 3-Format Jersey & Helmet Auto-Generator</div>
-      <p class="player-meta" style="margin-bottom:8px;">1 Base Jersey upload karein — saare 21 Abristan players ki jerseys Name, Number, Flag, Board Logo & Team Sponsor Title ke saath auto-generate hongi!</p>
+      <p class="player-meta" style="margin-bottom:8px;">Auto Vector Kit mein har player ka Naam, Number, Flag, Board Logo & Sponsor Title clean dikhta hai. Blank Jersey upload karne par har player ka apna Naam aur Jersey Number automatically jersey ke back par print ho jayega!</p>
       <div class="sub-tabs">
         ${["Test", "ODI", "T20"].map(f => `<button class="sub-btn ${customJerseyFmt===f?'active':''}" onclick="customJerseyFmt='${f}';renderCustomTab()">${f} Kit</button>`).join("")}
       </div>
       <div class="grid-3" style="margin-bottom:10px;">
         <div>
           <label>Base Color (${customJerseyFmt})</label>
-          <input type="color" value="${c.jerseys[customJerseyFmt].bg}" onchange="updateJerseyColor('${customJerseyFmt}','bg',this.value)" style="height:36px;padding:2px;">
+          <input type="color" value="${currKit.bg}" onchange="updateJerseyColor('${customJerseyFmt}','bg',this.value)" style="height:36px;padding:2px;">
         </div>
         <div>
           <label>Accent Color</label>
-          <input type="color" value="${c.jerseys[customJerseyFmt].accent}" onchange="updateJerseyColor('${customJerseyFmt}','accent',this.value)" style="height:36px;padding:2px;">
+          <input type="color" value="${currKit.accent}" onchange="updateJerseyColor('${customJerseyFmt}','accent',this.value)" style="height:36px;padding:2px;">
         </div>
         <div>
-          <label>Upload Base Jersey</label>
-          <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;margin-top:4px;">⬆️ 1-Set Upload<input type="file" accept="image/*" style="display:none;" onchange="uploadJerseyBase(event,'${customJerseyFmt}')"></label>
+          <label>Base Jersey Image</label>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
+            <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;margin:0;">⬆️ Upload<input type="file" accept="image/*" style="display:none;" onchange="uploadJerseyBase(event,'${customJerseyFmt}')"></label>
+            ${currKit.img ? `<button class="btn-sm btn-danger" onclick="clearJerseyBase('${customJerseyFmt}')">🗑️ Clear</button>` : ''}
+          </div>
         </div>
       </div>
 
       <div class="card" style="background:var(--card-alt);margin-bottom:10px;">
         <div class="card-title">🪖 Team Helmet Preview (Board Logo + Team Sponsor Title)</div>
         <div style="display:flex;align-items:center;gap:12px;">
-          <canvas id="helmet-canvas" width="120" height="100" style="background:#0f172a;border-radius:8px;border:1px solid var(--border);"></canvas>
+          <canvas id="helmet-canvas" width="130" height="100" style="background:#0f172a;border-radius:8px;border:1px solid var(--border);"></canvas>
           <div style="flex:1;">
             <label>Helmet Color</label>
             <input type="color" value="${c.helmet.color}" onchange="STATE.custom.helmet.color=this.value;saveState();drawHelmetPreview();" style="height:32px;padding:2px;">
-            <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;">⬆️ Upload Helmet Base<input type="file" accept="image/*" style="display:none;" onchange="uploadHelmetBase(event)"></label>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;margin:0;">⬆️ Upload Helmet<input type="file" accept="image/*" style="display:none;" onchange="uploadHelmetBase(event)"></label>
+              ${c.helmet.img ? `<button class="btn-sm btn-danger" onclick="clearHelmetBase()">🗑️ Clear</button>` : ''}
+            </div>
           </div>
         </div>
       </div>
@@ -119,7 +126,7 @@ function renderCustomTab() {
       <div class="jersey-grid" id="jersey-preview-grid">
         ${abrPlayers.map(p => `
           <div class="jersey-card">
-            <canvas id="j-cvs-${p.id}" width="130" height="145"></canvas>
+            <canvas id="j-cvs-${p.id}" width="240" height="175" style="max-width:100%;height:auto;"></canvas>
             <div style="font-size:11px;font-weight:700;margin-top:4px;">#${p.jerseyNo} ${p.name}</div>
           </div>
         `).join("")}
@@ -131,6 +138,20 @@ function renderCustomTab() {
     drawHelmetPreview();
     abrPlayers.forEach(p => drawPlayerJersey(p, customJerseyFmt));
   }, 30);
+}
+
+function clearJerseyBase(fmt) {
+  STATE.custom.jerseys[fmt].img = "";
+  saveState();
+  renderCustomTab();
+  showToast(`${fmt} Base Image cleared — Vector Kit restored!`);
+}
+
+function clearHelmetBase() {
+  STATE.custom.helmet.img = "";
+  saveState();
+  renderCustomTab();
+  showToast("Helmet image cleared!");
 }
 
 function addCustomSponsor() {
@@ -185,7 +206,7 @@ function uploadJerseyBase(ev, fmt) {
     STATE.custom.jerseys[fmt].img = e.target.result;
     saveState();
     renderCustomTab();
-    showToast(`${fmt} Base Jersey uploaded — 21 jerseys auto-generated!`);
+    showToast(`${fmt} Base Jersey uploaded cleanly!`);
   };
   r.readAsDataURL(f);
 }
@@ -215,100 +236,191 @@ function updateKitSponsorText(val) {
   renderCustomTab();
 }
 
+// Helper: draw image cleanly preserving aspect ratio (no squishing!)
+function drawImageContain(ctx, img, x, y, maxW, maxH) {
+  const ratio = Math.min(maxW / img.width, maxH / img.height);
+  const w = img.width * ratio;
+  const h = img.height * ratio;
+  const dx = x + (maxW - w) / 2;
+  const dy = y + (maxH - h) / 2;
+  ctx.drawImage(img, dx, dy, w, h);
+}
+
+
+// Helper: Auto-print Player Name & Jersey Number on the back of an uploaded Blank Jersey
+function drawBlankJerseyWithPrint(ctx, img, player, fmt, kit, spText, W, H) {
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(0, 0, W, H);
+
+  const maxW = W - 8, maxH = H - 40;
+  const ratio = Math.min(maxW / img.width, maxH / img.height);
+  const dw = img.width * ratio;
+  const dh = img.height * ratio;
+  const dx = (W - dw) / 2;
+  const dy = 4 + (maxH - dh) / 2;
+  ctx.drawImage(img, dx, dy, dw, dh);
+
+  // Detect Front+Back wide jersey photo vs single jersey photo
+  const isWideFrontBack = (img.width / img.height) >= 1.35;
+  const backX = isWideFrontBack ? (dx + dw * 0.692) : (dx + dw * 0.50);
+  const nameY = dy + dh * 0.435;
+  const numY  = dy + dh * 0.635;
+
+  // Pick crisp print color based on format (Test=Navy+Gold, ODI/T20=White+Shadow)
+  const isTest = (fmt === "Test");
+  const fillCol = isTest ? "#172554" : "#ffffff";
+  const strokeCol = isTest ? "rgba(234,179,8,0.65)" : "rgba(15,23,42,0.75)";
+
+  // Scale font cleanly to jersey width
+  const baseUnit = isWideFrontBack ? (dw * 0.24) : (dw * 0.48);
+  const rawName = (player.name || "PLAYER").toUpperCase();
+  const displayName = rawName.length > 13 ? rawName.split(" ")[0].slice(0, 12) : rawName;
+  const nameFontSize = Math.max(7, Math.min(13, Math.round(baseUnit * (displayName.length > 9 ? 0.19 : 0.23))));
+  const numFontSize  = Math.max(16, Math.min(34, Math.round(baseUnit * 0.62)));
+
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = isTest ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.65)";
+  ctx.shadowBlur = 3;
+  ctx.shadowOffsetY = 1;
+
+  // Player Name on Back
+  ctx.font = `900 ${nameFontSize}px "Segoe UI", Arial, sans-serif`;
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = strokeCol;
+  ctx.strokeText(displayName, backX, nameY);
+  ctx.fillStyle = fillCol;
+  ctx.fillText(displayName, backX, nameY);
+
+  // Jersey Number on Back
+  ctx.font = `900 ${numFontSize}px "Segoe UI", Impact, Arial, sans-serif`;
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = strokeCol;
+  ctx.strokeText(String(player.jerseyNo), backX, numY);
+  ctx.fillStyle = fillCol;
+  ctx.fillText(String(player.jerseyNo), backX, numY);
+  ctx.restore();
+
+  // Clean bottom nameplate bar
+  ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
+  ctx.fillRect(0, H - 34, W, 34);
+  ctx.strokeStyle = kit.accent || "#eab308";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(0, H - 34); ctx.lineTo(W, H - 34); ctx.stroke();
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "bold 11px sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText(rawName.slice(0, 15), 8, H - 18);
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "bold 9px sans-serif";
+  ctx.fillText((spText || "MUSK").slice(0, 12).toUpperCase() + " • " + fmt, 8, H - 6);
+
+  ctx.fillStyle = kit.accent || "#eab308";
+  ctx.font = "900 18px sans-serif";
+  ctx.textAlign = "right";
+  ctx.fillText("#" + player.jerseyNo, W - 8, H - 10);
+}
+
 function drawPlayerJersey(player, fmt) {
   const cvs = document.getElementById("j-cvs-" + player.id);
   if (!cvs) return;
   const ctx = cvs.getContext("2d");
+  const W = cvs.width, H = cvs.height;
   const kit = STATE.custom.jerseys[fmt];
-  ctx.clearRect(0, 0, 130, 145);
-
-  const drawOverlays = () => {
-    // Flag on right chest
-    if (STATE.custom.flag) {
-      const fl = new Image();
-      fl.onload = () => ctx.drawImage(fl, 36, 36, 18, 12);
-      fl.src = STATE.custom.flag;
-    }
-    // Board Logo on left chest
-    if (STATE.custom.boardEmblem) {
-      const bi = new Image();
-      bi.onload = () => ctx.drawImage(bi, 76, 32, 20, 20);
-      bi.src = STATE.custom.boardEmblem;
-    } else {
-      ctx.fillStyle = kit.accent;
-      ctx.beginPath(); ctx.arc(86, 42, 7, 0, Math.PI * 2); ctx.fill();
-    }
-
-    // Team Sponsor Short Title (clean text only — no logo needed)
-    ctx.fillStyle = kit.text;
-    ctx.font = "900 11px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText((STATE.custom.sponsorText || "MUSK").slice(0, 14).toUpperCase(), 65, 73);
-
-    // Player Name & Jersey Number
-    ctx.fillStyle = kit.text;
-    ctx.font = "bold 9px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(player.name.toUpperCase().slice(0, 12), 65, 96);
-    ctx.font = "900 22px sans-serif";
-    ctx.fillStyle = kit.accent;
-    ctx.fillText(String(player.jerseyNo), 65, 122);
-  };
+  ctx.clearRect(0, 0, W, H);
 
   if (kit.img) {
     const img = new Image();
-    img.onload = () => { ctx.drawImage(img, 5, 5, 120, 135); drawOverlays(); };
+    img.onload = () => {
+      drawBlankJerseyWithPrint(ctx, img, player, fmt, kit, STATE.custom.sponsorText || "MUSK", W, H);
+    };
     img.src = kit.img;
-  } else {
-    ctx.fillStyle = kit.bg;
-    ctx.beginPath();
-    ctx.moveTo(35, 16); ctx.lineTo(95, 16); ctx.lineTo(122, 42); ctx.lineTo(106, 62);
-    ctx.lineTo(98, 52); ctx.lineTo(98, 136); ctx.lineTo(32, 136); ctx.lineTo(32, 52);
-    ctx.lineTo(24, 62); ctx.lineTo(8, 42); ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = kit.accent; ctx.lineWidth = 2; ctx.stroke();
-
-    if (fmt === "T20") {
-      ctx.fillStyle = kit.accent;
-      ctx.fillRect(32, 52, 7, 84);
-      ctx.fillRect(91, 52, 7, 84);
-    }
-    ctx.fillStyle = kit.accent;
-    ctx.fillRect(46, 14, 38, 7);
-    drawOverlays();
+    return;
   }
+
+  // Vector Jersey Silhouette (crisp & clean for all 21 players)
+  ctx.save();
+  ctx.translate((W - 160) / 2, (H - 155) / 2);
+  ctx.fillStyle = kit.bg;
+  ctx.beginPath();
+  ctx.moveTo(46, 14); ctx.lineTo(114, 14); ctx.lineTo(146, 44); ctx.lineTo(128, 66);
+  ctx.lineTo(118, 54); ctx.lineTo(118, 146); ctx.lineTo(42, 146); ctx.lineTo(42, 54);
+  ctx.lineTo(32, 66); ctx.lineTo(14, 44); ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = kit.accent; ctx.lineWidth = 2; ctx.stroke();
+
+  if (fmt === "T20") {
+    ctx.fillStyle = kit.accent;
+    ctx.fillRect(42, 54, 8, 92);
+    ctx.fillRect(110, 54, 8, 92);
+  }
+  ctx.fillStyle = kit.accent;
+  ctx.fillRect(58, 12, 44, 7);
+
+  // Flag on right chest
+  if (STATE.custom.flag) {
+    const fl = new Image();
+    fl.onload = () => ctx.drawImage(fl, 48, 36, 20, 13);
+    fl.src = STATE.custom.flag;
+  }
+  // Board Logo on left chest
+  if (STATE.custom.boardEmblem) {
+    const bi = new Image();
+    bi.onload = () => ctx.drawImage(bi, 92, 32, 22, 22);
+    bi.src = STATE.custom.boardEmblem;
+  } else {
+    ctx.fillStyle = kit.accent;
+    ctx.beginPath(); ctx.arc(103, 43, 7, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Team Sponsor Short Title
+  ctx.fillStyle = kit.text;
+  ctx.font = "900 12px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText((STATE.custom.sponsorText || "MUSK").slice(0, 14).toUpperCase(), 80, 76);
+
+  // Player Name & Number
+  ctx.font = "bold 10px sans-serif";
+  ctx.fillText(player.name.toUpperCase().slice(0, 13), 80, 100);
+  ctx.font = "900 24px sans-serif";
+  ctx.fillStyle = kit.accent;
+  ctx.fillText(String(player.jerseyNo), 80, 128);
+  ctx.restore();
 }
 
 function drawHelmetPreview() {
   const cvs = document.getElementById("helmet-canvas");
   if (!cvs) return;
   const ctx = cvs.getContext("2d");
-  ctx.clearRect(0, 0, 120, 100);
-  const drawBadges = () => {
-    if (STATE.custom.boardEmblem) {
-      const bi = new Image();
-      bi.onload = () => ctx.drawImage(bi, 49, 24, 22, 22);
-      bi.src = STATE.custom.boardEmblem;
-    } else {
-      ctx.fillStyle = "#f59e0b";
-      ctx.beginPath(); ctx.arc(60, 35, 8, 0, Math.PI * 2); ctx.fill();
-    }
-    // Team Sponsor Short Title on Helmet
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 9px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText((STATE.custom.sponsorText || "MUSK").slice(0, 12).toUpperCase(), 60, 60);
-  };
+  const W = cvs.width, H = cvs.height;
+  ctx.clearRect(0, 0, W, H);
+
   if (STATE.custom.helmet.img) {
     const img = new Image();
-    img.onload = () => { ctx.drawImage(img, 10, 8, 100, 84); drawBadges(); };
+    img.onload = () => drawImageContain(ctx, img, 4, 4, W - 8, H - 8);
     img.src = STATE.custom.helmet.img;
-  } else {
-    ctx.fillStyle = STATE.custom.helmet.color;
-    ctx.beginPath(); ctx.arc(60, 52, 34, Math.PI, 0); ctx.lineTo(98, 66); ctx.lineTo(22, 66); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
-    ctx.strokeRect(32, 66, 56, 20);
-    ctx.beginPath(); ctx.moveTo(32, 76); ctx.lineTo(88, 76); ctx.stroke();
-    drawBadges();
+    return;
   }
+
+  ctx.fillStyle = STATE.custom.helmet.color;
+  ctx.beginPath(); ctx.arc(W/2, 52, 34, Math.PI, 0); ctx.lineTo(W/2 + 38, 66); ctx.lineTo(W/2 - 38, 66); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
+  ctx.strokeRect(W/2 - 28, 66, 56, 20);
+  ctx.beginPath(); ctx.moveTo(W/2 - 28, 76); ctx.lineTo(W/2 + 28, 76); ctx.stroke();
+
+  if (STATE.custom.boardEmblem) {
+    const bi = new Image();
+    bi.onload = () => ctx.drawImage(bi, W/2 - 11, 24, 22, 22);
+    bi.src = STATE.custom.boardEmblem;
+  } else {
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath(); ctx.arc(W/2, 35, 8, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 9px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText((STATE.custom.sponsorText || "MUSK").slice(0, 12).toUpperCase(), W/2, 60);
 }

@@ -94,7 +94,7 @@ function openPlayerProfile(id) {
       </div>
       <div style="display:flex;justify-content:center;align-items:center;gap:14px;background:var(--card-alt);border:1px solid var(--border);border-radius:10px;padding:10px;">
         <div style="text-align:center;">
-          <canvas id="prof-jersey-cvs" width="165" height="165" style="border-radius:8px;background:#0f172a;"></canvas>
+          <canvas id="prof-jersey-cvs" width="240" height="175" style="border-radius:8px;background:#0f172a;"></canvas>
           <div class="player-meta">${profileKitFmt} Jersey (#${p.jerseyNo})</div>
         </div>
         <div style="text-align:center;">
@@ -154,32 +154,19 @@ function drawProfileJersey(player, fmt) {
   const spText = isAbr ? (STATE.custom.sponsorText || "MUSK") : player.nation;
 
   if (isAbr && kit.img) {
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(0, 0, W, H);
     const img = new Image();
     img.onload = () => {
-      const maxW = W - 8, maxH = H - 42;
-      const ratio = Math.min(maxW / img.width, maxH / img.height);
-      const dw = img.width * ratio, dh = img.height * ratio;
-      ctx.drawImage(img, (W - dw) / 2, 4 + (maxH - dh) / 2, dw, dh);
-
-      ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
-      ctx.fillRect(0, H - 36, W, 36);
-      ctx.strokeStyle = kit.accent; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(0, H - 36); ctx.lineTo(W, H - 36); ctx.stroke();
-
-      ctx.fillStyle = "#f8fafc"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "left";
-      ctx.fillText(player.name.toUpperCase().slice(0, 14), 8, H - 20);
-      ctx.fillStyle = "#94a3b8"; ctx.font = "bold 8px sans-serif";
-      ctx.fillText(spText.slice(0, 12).toUpperCase() + " • " + fmt, 8, H - 7);
-      ctx.fillStyle = kit.accent; ctx.font = "900 18px sans-serif"; ctx.textAlign = "right";
-      ctx.fillText("#" + player.jerseyNo, W - 8, H - 12);
+      if (typeof drawBlankJerseyWithPrint === "function") {
+        drawBlankJerseyWithPrint(ctx, img, player, fmt, kit, spText, W, H);
+      }
     };
     img.src = kit.img;
     return;
   }
 
   // Vector Jersey
+  ctx.save();
+  ctx.translate((W - 165) / 2, (H - 165) / 2);
   ctx.fillStyle = kit.bg;
   ctx.beginPath();
   ctx.moveTo(48, 16); ctx.lineTo(117, 16); ctx.lineTo(150, 46); ctx.lineTo(132, 68);
@@ -213,13 +200,14 @@ function drawProfileJersey(player, fmt) {
   ctx.fillStyle = kit.text;
   ctx.font = "900 12px sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(spText.slice(0, 14).toUpperCase(), W / 2, 78);
+  ctx.fillText(spText.slice(0, 14).toUpperCase(), 82.5, 78);
 
   ctx.font = "bold 10px sans-serif";
-  ctx.fillText(player.name.toUpperCase().slice(0, 14), W / 2, 104);
+  ctx.fillText(player.name.toUpperCase().slice(0, 14), 82.5, 104);
   ctx.font = "900 25px sans-serif";
   ctx.fillStyle = kit.accent;
-  ctx.fillText(String(player.jerseyNo), W / 2, 134);
+  ctx.fillText(String(player.jerseyNo), 82.5, 134);
+  ctx.restore();
 }
 
 function drawProfileBat(player, fmt) {
