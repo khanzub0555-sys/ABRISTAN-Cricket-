@@ -94,7 +94,7 @@ function openPlayerProfile(id) {
       </div>
       <div style="display:flex;justify-content:center;align-items:center;gap:14px;background:var(--card-alt);border:1px solid var(--border);border-radius:10px;padding:10px;">
         <div style="text-align:center;">
-          <canvas id="prof-jersey-cvs" width="240" height="175" style="border-radius:8px;background:#0f172a;"></canvas>
+          <canvas id="prof-jersey-cvs" width="250" height="160" style="border-radius:8px;background:#0f172a;"></canvas>
           <div class="player-meta">${profileKitFmt} Jersey (#${p.jerseyNo})</div>
         </div>
         <div style="text-align:center;">
@@ -203,7 +203,7 @@ function drawProfileJersey(player, fmt) {
   ctx.fillText(spText.slice(0, 14).toUpperCase(), 82.5, 78);
 
   ctx.font = "bold 10px sans-serif";
-  ctx.fillText(player.name.toUpperCase().slice(0, 14), 82.5, 104);
+  ctx.fillText((player.name || "PLAYER").trim().split(/\s+/)[0].toUpperCase().slice(0, 11), 82.5, 104);
   ctx.font = "900 25px sans-serif";
   ctx.fillStyle = kit.accent;
   ctx.fillText(String(player.jerseyNo), 82.5, 134);

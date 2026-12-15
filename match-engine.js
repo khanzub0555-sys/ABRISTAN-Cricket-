@@ -42,7 +42,10 @@ function startMatchFlow({ title, teamA, teamB, format, venue, onComplete, squadA
     pausedForAI: false,
     lastAnim: null,
     showScorecard: false,
-    viewMode: "3d"
+    viewMode: "3d",
+    showBowlPlan: false,
+    bowlingPlan: {},
+    autoSimStopMode: "innings"
   };
 
   document.getElementById("match-modal-title").textContent = `🏏 ${title} (${format})`;
@@ -251,6 +254,45 @@ function renderLiveMatchUI() {
           </select>
         `}
 
+        ${!userIsBatting ? `
+          <div style="margin:8px 0;padding:8px;background:var(--card-alt);border:1px solid var(--border);border-radius:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:12px;">📋 10-Over Bowling Plan (${Object.keys(m.bowlingPlan).length} Assigned)</strong>
+              <div style="display:flex;gap:4px;">
+                <button class="btn-sm btn-blue" onclick="autoFillBowlingPlan()">⚡ Auto-Fill</button>
+                <button class="btn-sm btn-outline" onclick="LIVE_MATCH.showBowlPlan=!LIVE_MATCH.showBowlPlan;renderLiveMatchUI()">${m.showBowlPlan ? 'Hide' : 'Assign Overs'}</button>
+              </div>
+            </div>
+            ${m.showBowlPlan ? `
+              <div class="grid-2" style="margin-top:8px;max-height:210px;overflow-y:auto;">
+                ${Array.from({ length: Math.min(10, m.maxOvers) }, (_, oi) => {
+                  const ovNum = oi + 1;
+                  const currOv = Math.floor(inn.balls / 6) + 1;
+                  const done = ovNum < currOv;
+                  return `
+                    <div style="font-size:11px;">
+                      <label style="margin:0 0 2px 0;color:${ovNum===currOv?'#34d399':'var(--muted)'};">Over ${ovNum} ${ovNum===currOv?'(Live)':(done?'✓':'')}</label>
+                      <select style="margin:0;padding:4px;font-size:11px;" ${done?'disabled':''} onchange="setOverBowlerPlan(${ovNum}, this.value)">
+                        <option value="">-- Auto --</option>
+                        ${finalBowlerList.map(bw => `<option value="${bw.id}" ${m.bowlingPlan[ovNum]===bw.id?'selected':''}>${bw.name.split(' ')[0]} (${bw.bowlSub.split(' ')[0]})</option>`).join("")}
+                      </select>
+                    </div>`;
+                }).join("")}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
+        <div style="margin:8px 0 6px 0;">
+          <label style="margin-bottom:3px;">⏱️ Auto-Sim Stop Option</label>
+          <select onchange="LIVE_MATCH.autoSimStopMode=this.value;renderLiveMatchUI()" style="margin-bottom:4px;">
+            <option value="innings" ${m.autoSimStopMode==='innings'?'selected':''}>🏁 End of Innings (Jab tak Inning khatam na ho)</option>
+            <option value="over" ${m.autoSimStopMode==='over'?'selected':''}>1️⃣ Stop After 1 Over</option>
+            <option value="wicket" ${m.autoSimStopMode==='wicket'?'selected':''}>☝️ Stop On Wicket</option>
+            <option value="plan" ${m.autoSimStopMode==='plan'?'selected':''}>📋 Stop After Assigned Overs (${Math.max(1, ...Object.keys(m.bowlingPlan).map(Number), 0)} ov)</option>
+          </select>
+        </div>
+
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
           <button class="btn" style="flex:1;" onclick="playBall()">⚾ Play Ball</button>
           <button class="btn btn-blue" style="flex:1;" onclick="playOver()">⏩ 1 Over</button>
@@ -294,6 +336,7 @@ function onFieldSpreadChange(val) {
 function triggerAICheck() {
   const m = LIVE_MATCH;
   if (!m || !m.aiEnabled || m.aiPrompt || m.stage !== "live") return false;
+  if (m.autoSimRunning && m.autoSimStopMode === "innings") return false;
   const inn = m.innings[m.currInn];
   const target = m.currInn === 1 ? m.innings[0].runs + 1 : null;
   const ballsLeft = m.maxOvers * 6 - inn.balls;
@@ -360,6 +403,8 @@ function playBall(fromAuto = false) {
   if (m.userBatPlan === "Defensive") wktChance -= 0.012;
   wktChance = Math.max(0.01, wktChance);
 
+  m._lastBallWicket = false;
+  m._lastBallInningsEnded = false;
   const roll = Math.random();
   inn.balls++;
   striker.balls++;
@@ -369,6 +414,7 @@ function playBall(fromAuto = false) {
 
   if (roll < wktChance) {
     inn.wkts++;
+    m._lastBallWicket = true;
     bowler.wkts++;
     striker.out = true;
     const isCatch = Math.random() < 0.65;
@@ -404,14 +450,22 @@ function playBall(fromAuto = false) {
     }
   }
 
+  m._lastBallOverEnded = false;
   if (inn.balls % 6 === 0) {
+    m._lastBallOverEnded = true;
     inn.overRuns.push(inn.currOverRuns);
     inn.currOverRuns = 0;
     const tmp = inn.strikerIdx; inn.strikerIdx = inn.nonStrikerIdx; inn.nonStrikerIdx = tmp;
-    const eligible = inn.bowlCard.filter(bw => bw.bowlSub !== "Doesn't Bowl");
-    const pool = eligible.length >= 2 ? eligible : inn.bowlCard.slice(-5);
-    const nextB = pool[Math.floor(inn.balls / 6) % pool.length];
-    if (nextB) inn.currBowlerId = nextB.id;
+    const nextOverNum = Math.floor(inn.balls / 6) + 1;
+    const plannedId = (inn.batTeam !== "ABR") ? m.bowlingPlan[nextOverNum] : null;
+    if (plannedId && inn.bowlCard.some(bw => bw.id === plannedId)) {
+      inn.currBowlerId = plannedId;
+    } else {
+      const eligible = inn.bowlCard.filter(bw => bw.bowlSub !== "Doesn't Bowl");
+      const pool = eligible.length >= 2 ? eligible : inn.bowlCard.slice(-5);
+      const nextB = pool[Math.floor(inn.balls / 6) % pool.length];
+      if (nextB) inn.currBowlerId = nextB.id;
+    }
   }
 
   const target = m.currInn === 1 ? m.innings[0].runs + 1 : null;
@@ -423,6 +477,8 @@ function playBall(fromAuto = false) {
       const xiBowl2 = inn.batTeam === m.teamA ? m.xiA : m.xiB;
       m.innings.push(makeInnings(inn.bowlTeam, inn.batTeam, xiBat2, xiBowl2));
       m.currInn = 1;
+      m._lastBallInningsEnded = true;
+      m.bowlingPlan = {};
       showToast(`Innings Break! Target: ${inn.runs + 1}`);
     } else {
       finishLiveMatch();
@@ -456,17 +512,89 @@ function toggleAutoSim() {
   }
 }
 
+function setOverBowlerPlan(overNum, bowlerId) {
+  if (!LIVE_MATCH) return;
+  if (!bowlerId) delete LIVE_MATCH.bowlingPlan[overNum];
+  else LIVE_MATCH.bowlingPlan[overNum] = bowlerId;
+  const inn = LIVE_MATCH.innings[LIVE_MATCH.currInn];
+  const currOv = Math.floor(inn.balls / 6) + 1;
+  if (overNum === currOv && inn.balls % 6 === 0 && bowlerId) {
+    inn.currBowlerId = bowlerId;
+  }
+  renderLiveMatchUI();
+}
+
+function autoFillBowlingPlan() {
+  if (!LIVE_MATCH) return;
+  const inn = LIVE_MATCH.innings[LIVE_MATCH.currInn];
+  const eligible = inn.bowlCard.filter(bw => bw.bowlSub !== "Doesn't Bowl");
+  const pool = eligible.length >= 2 ? eligible : inn.bowlCard.slice(-5);
+  const maxPlan = Math.min(10, LIVE_MATCH.maxOvers);
+  for (let ov = 1; ov <= maxPlan; ov++) {
+    LIVE_MATCH.bowlingPlan[ov] = pool[(ov - 1) % pool.length].id;
+  }
+  const currOv = Math.floor(inn.balls / 6) + 1;
+  if (inn.balls % 6 === 0 && LIVE_MATCH.bowlingPlan[currOv]) {
+    inn.currBowlerId = LIVE_MATCH.bowlingPlan[currOv];
+  }
+  LIVE_MATCH.showBowlPlan = true;
+  showToast(`Assigned bowlers for Overs 1–${maxPlan}!`);
+  renderLiveMatchUI();
+}
+
 function scheduleNextAutoSimBall() {
   clearTimeout(autoSimTimer);
   if (!LIVE_MATCH || !LIVE_MATCH.autoSimRunning || LIVE_MATCH.stage !== "live" || LIVE_MATCH.pausedForAI) return;
+  const delay = LIVE_MATCH.autoSimStopMode === "innings"
+    ? (LIVE_MATCH.viewMode === "3d" ? 420 : 90)
+    : (LIVE_MATCH.viewMode === "3d" ? 800 : 180);
+
   autoSimTimer = setTimeout(() => {
     if (!LIVE_MATCH || !LIVE_MATCH.autoSimRunning || LIVE_MATCH.stage !== "live") return;
     playBall(true);
     if (!LIVE_MATCH || LIVE_MATCH.stage !== "live") return;
+
+    const mode = LIVE_MATCH.autoSimStopMode || "innings";
+    const inn = LIVE_MATCH.innings[LIVE_MATCH.currInn];
+    const completedOvers = Math.floor(inn.balls / 6);
+
+    // 1. Always stop cleanly at Innings Break
+    if (LIVE_MATCH._lastBallInningsEnded) {
+      stopAutoSim();
+      renderLiveMatchUI();
+      showToast("🏁 Innings Complete! Auto-Sim Stopped.");
+      return;
+    }
+    // 2. Stop on Wicket
+    if (mode === "wicket" && LIVE_MATCH._lastBallWicket) {
+      stopAutoSim();
+      renderLiveMatchUI();
+      showToast("☝️ Wicket Fallen! Auto-Sim Paused.");
+      return;
+    }
+    // 3. Stop after 1 Over
+    if (mode === "over" && LIVE_MATCH._lastBallOverEnded) {
+      stopAutoSim();
+      renderLiveMatchUI();
+      showToast("1️⃣ Over Complete! Auto-Sim Paused.");
+      return;
+    }
+    // 4. Stop after Assigned Overs (Bowling Plan)
+    if (mode === "plan" && LIVE_MATCH._lastBallOverEnded) {
+      const plannedNums = Object.keys(LIVE_MATCH.bowlingPlan).map(Number);
+      const targetOver = plannedNums.length > 0 ? Math.max(...plannedNums) : 1;
+      if (completedOvers >= targetOver) {
+        stopAutoSim();
+        renderLiveMatchUI();
+        showToast(`📋 Assigned ${targetOver} Overs Complete! Auto-Sim Paused.`);
+        return;
+      }
+    }
+
     if (triggerAICheck()) return;
     renderLiveMatchUI();
     scheduleNextAutoSimBall();
-  }, LIVE_MATCH.viewMode === '3d' ? 850 : 180);
+  }, delay);
 }
 
 function stopAutoSim() {

@@ -126,7 +126,7 @@ function renderCustomTab() {
       <div class="jersey-grid" id="jersey-preview-grid">
         ${abrPlayers.map(p => `
           <div class="jersey-card">
-            <canvas id="j-cvs-${p.id}" width="240" height="175" style="max-width:100%;height:auto;"></canvas>
+            <canvas id="j-cvs-${p.id}" width="260" height="160" style="max-width:100%;height:auto;"></canvas>
             <div style="font-size:11px;font-weight:700;margin-top:4px;">#${p.jerseyNo} ${p.name}</div>
           </div>
         `).join("")}
@@ -247,81 +247,109 @@ function drawImageContain(ctx, img, x, y, maxW, maxH) {
 }
 
 
-// Helper: Auto-print Player Name & Jersey Number on the back of an uploaded Blank Jersey
+// Helper: Extract First Name only (uppercase) for jersey back
+function getJerseyFirstName(fullName) {
+  return (fullName || "PLAYER").trim().split(/\s+/)[0].toUpperCase();
+}
+
+// Helper: Natural fabric-blended First Name & Jersey Number print strictly inside jersey torso
 function drawBlankJerseyWithPrint(ctx, img, player, fmt, kit, spText, W, H) {
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(0, 0, W, H);
 
-  const maxW = W - 8, maxH = H - 40;
+  // Use full canvas cleanly (no clunky dark bottom overlay bar covering the jersey)
+  const pad = 4;
+  const maxW = W - pad * 2, maxH = H - pad * 2;
   const ratio = Math.min(maxW / img.width, maxH / img.height);
   const dw = img.width * ratio;
   const dh = img.height * ratio;
   const dx = (W - dw) / 2;
-  const dy = 4 + (maxH - dh) / 2;
+  const dy = (H - dh) / 2;
   ctx.drawImage(img, dx, dy, dw, dh);
 
-  // Detect Front+Back wide jersey photo vs single jersey photo
+  // Detect Front+Back wide locker-room jersey photo vs single-jersey photo
   const isWideFrontBack = (img.width / img.height) >= 1.35;
-  const backX = isWideFrontBack ? (dx + dw * 0.692) : (dx + dw * 0.50);
-  const nameY = dy + dh * 0.435;
-  const numY  = dy + dh * 0.635;
+  // Exact center of the right mannequin's back torso
+  const backX = isWideFrontBack ? (dx + dw * 0.684) : (dx + dw * 0.50);
+  // Strict max width inside torso shoulders so text NEVER overflows off the shirt body
+  const maxNameW = isWideFrontBack ? (dw * 0.155) : (dw * 0.36);
+  const maxNumW  = isWideFrontBack ? (dw * 0.135) : (dw * 0.30);
+  const nameY = dy + dh * 0.375;
+  const numY  = dy + dh * 0.575;
 
-  // Pick crisp print color based on format (Test=Navy+Gold, ODI/T20=White+Shadow)
-  const isTest = (fmt === "Test");
-  const fillCol = isTest ? "#172554" : "#ffffff";
-  const strokeCol = isTest ? "rgba(234,179,8,0.65)" : "rgba(15,23,42,0.75)";
+  const firstName = getJerseyFirstName(player.name);
+  const numStr = String(player.jerseyNo);
 
-  // Scale font cleanly to jersey width
-  const baseUnit = isWideFrontBack ? (dw * 0.24) : (dw * 0.48);
-  const rawName = (player.name || "PLAYER").toUpperCase();
-  const displayName = rawName.length > 13 ? rawName.split(" ")[0].slice(0, 12) : rawName;
-  const nameFontSize = Math.max(7, Math.min(13, Math.round(baseUnit * (displayName.length > 9 ? 0.19 : 0.23))));
-  const numFontSize  = Math.max(16, Math.min(34, Math.round(baseUnit * 0.62)));
+  const baseUnit = isWideFrontBack ? (dw * 0.21) : (dw * 0.44);
+  const nameFontSize = Math.max(8, Math.min(14, Math.round(baseUnit * (firstName.length > 7 ? 0.22 : 0.26))));
+  const numFontSize  = Math.max(20, Math.min(42, Math.round(baseUnit * 0.78)));
 
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.shadowColor = isTest ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.65)";
-  ctx.shadowBlur = 3;
-  ctx.shadowOffsetY = 1;
 
-  // Player Name on Back
-  ctx.font = `900 ${nameFontSize}px "Segoe UI", Arial, sans-serif`;
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = strokeCol;
-  ctx.strokeText(displayName, backX, nameY);
-  ctx.fillStyle = fillCol;
-  ctx.fillText(displayName, backX, nameY);
+  // Subtle 3D cylindrical fabric lighting gradient across torso width
+  const grad = ctx.createLinearGradient(backX - maxNameW * 0.55, 0, backX + maxNameW * 0.55, 0);
 
-  // Jersey Number on Back
-  ctx.font = `900 ${numFontSize}px "Segoe UI", Impact, Arial, sans-serif`;
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = strokeCol;
-  ctx.strokeText(String(player.jerseyNo), backX, numY);
-  ctx.fillStyle = fillCol;
-  ctx.fillText(String(player.jerseyNo), backX, numY);
+  if (fmt === "Test") {
+    // Cream-white Test shirt: multiply blend lets real cotton folds & shadows show through ink
+    ctx.globalCompositeOperation = "multiply";
+    ctx.globalAlpha = 0.88;
+    grad.addColorStop(0, "#172652");
+    grad.addColorStop(0.5, "#223970");
+    grad.addColorStop(1, "#15234a");
+
+    ctx.font = `800 ${nameFontSize}px "Arial Narrow", "Segoe UI", Arial, sans-serif`;
+    ctx.fillStyle = grad;
+    ctx.fillText(firstName, backX, nameY, maxNameW);
+
+    ctx.font = `900 ${numFontSize}px "Arial Narrow", Impact, Arial, sans-serif`;
+    ctx.fillStyle = grad;
+    ctx.fillText(numStr, backX, numY, maxNumW);
+
+    // Delicate gold-stitch edge matching front MUSK embroidery
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = "#bfa054";
+    ctx.strokeText(numStr, backX, numY, maxNumW);
+  } else if (fmt === "T20") {
+    // Royal Blue + Green T20 shirt: warm champagne-white fill + subtle muted gold border matching front MUSK
+    ctx.globalAlpha = 0.88;
+    grad.addColorStop(0, "#c8c2b4");
+    grad.addColorStop(0.5, "#ece7da");
+    grad.addColorStop(1, "#bfb9aa");
+
+    ctx.font = `800 ${nameFontSize}px "Arial Narrow", "Segoe UI", Arial, sans-serif`;
+    ctx.lineWidth = 1.0;
+    ctx.strokeStyle = "rgba(196, 162, 78, 0.75)";
+    ctx.strokeText(firstName, backX, nameY, maxNameW);
+    ctx.fillStyle = grad;
+    ctx.fillText(firstName, backX, nameY, maxNameW);
+
+    ctx.font = `900 ${numFontSize}px "Arial Narrow", Impact, Arial, sans-serif`;
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = "rgba(196, 162, 78, 0.80)";
+    ctx.strokeText(numStr, backX, numY, maxNumW);
+    ctx.fillStyle = grad;
+    ctx.fillText(numStr, backX, numY, maxNumW);
+  } else {
+    // Royal Blue ODI shirt: matte off-white fabric print matching front MUSK (no harsh black border)
+    ctx.globalAlpha = 0.87;
+    grad.addColorStop(0, "#c5d1e3");
+    grad.addColorStop(0.5, "#eef2f8");
+    grad.addColorStop(1, "#bdcae0");
+
+    ctx.font = `800 ${nameFontSize}px "Arial Narrow", "Segoe UI", Arial, sans-serif`;
+    ctx.fillStyle = grad;
+    ctx.fillText(firstName, backX, nameY, maxNameW);
+
+    ctx.font = `900 ${numFontSize}px "Arial Narrow", Impact, Arial, sans-serif`;
+    ctx.fillStyle = grad;
+    ctx.fillText(numStr, backX, numY, maxNumW);
+  }
+
   ctx.restore();
-
-  // Clean bottom nameplate bar
-  ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
-  ctx.fillRect(0, H - 34, W, 34);
-  ctx.strokeStyle = kit.accent || "#eab308";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(0, H - 34); ctx.lineTo(W, H - 34); ctx.stroke();
-
-  ctx.fillStyle = "#f8fafc";
-  ctx.font = "bold 11px sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText(rawName.slice(0, 15), 8, H - 18);
-
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "bold 9px sans-serif";
-  ctx.fillText((spText || "MUSK").slice(0, 12).toUpperCase() + " • " + fmt, 8, H - 6);
-
-  ctx.fillStyle = kit.accent || "#eab308";
-  ctx.font = "900 18px sans-serif";
-  ctx.textAlign = "right";
-  ctx.fillText("#" + player.jerseyNo, W - 8, H - 10);
 }
 
 function drawPlayerJersey(player, fmt) {
@@ -384,7 +412,7 @@ function drawPlayerJersey(player, fmt) {
 
   // Player Name & Number
   ctx.font = "bold 10px sans-serif";
-  ctx.fillText(player.name.toUpperCase().slice(0, 13), 80, 100);
+  ctx.fillText(getJerseyFirstName(player.name).slice(0, 11), 80, 100);
   ctx.font = "900 24px sans-serif";
   ctx.fillStyle = kit.accent;
   ctx.fillText(String(player.jerseyNo), 80, 128);
