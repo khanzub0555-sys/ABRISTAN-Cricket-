@@ -1,6 +1,7 @@
 // File: player3d.js
-// Loads Mixamo FBX animations (idle, running, batting, throw) and applies
-// custom cricket uniform, 3D cricket bat, and 3D cricket helmet.
+// Auto-matches exact GitHub filenames (Idle.fbx, Running.fbx, batting.fbx, Throw.fbx)
+// with case-insensitive fallbacks, auto-detects whichever FBX has the 3D body (With Skin),
+// and applies custom cricket uniform, 3D bat, and 3D helmet.
 
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -8,6 +9,12 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 export class CricketPlayer3D {
   constructor(options = {}) {
     this.basePath = options.basePath || './animations/';
+    this.fileCandidates = options.fileCandidates || {
+      idle: ['Idle.fbx', 'idle.fbx'],
+      running: ['Running.fbx', 'running.fbx'],
+      batting: ['batting.fbx', 'Batting.fbx'],
+      throw: ['Throw.fbx', 'throw.fbx']
+    };
     this.uniform = {
       jersey: options.jersey || '#1d4ed8',
       accent: options.accent || '#facc15',
@@ -40,60 +47,121 @@ export class CricketPlayer3D {
     return name.replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
   }
 
+  hasSkinnedMesh(obj) {
+    let found = false;
+    obj.traverse((child) => {
+      if (child.isMesh) found = true;
+    });
+    return found;
+  }
+
+  loadSingleURL(url) {
+    return new Promise((resolve) => {
+      this.loader.load(
+        url,
+        (fbx) => resolve(fbx),
+        undefined,
+        () => resolve(null)
+      );
+    });
+  }
+
+  async loadFirstMatching(candidates) {
+    for (const filename of candidates) {
+      const fbx = await this.loadSingleURL(`${this.basePath}${filename}`);
+      if (fbx) return { fbx, filename };
+    }
+    return null;
+  }
+
   // Auto-load all 4 Mixamo FBX files from ./animations/
   async loadAll() {
-    this.onStatus('Character (animations/idle.fbx) load ho raha hai...');
-    const idleOk = await this.loadFromURL('idle', `${this.basePath}idle.fbx`);
-    if (!idleOk) {
+    this.onStatus('animations/ folder se 3D character aur animations load ho rahi hain...');
+
+    const animNames = ['idle', 'running', 'batting', 'throw'];
+    const loaded = {};
+
+    const results = await Promise.all(
+      animNames.map(async (name) => {
+        const res = await this.loadFirstMatching(this.fileCandidates[name] || [`${name}.fbx`]);
+        return { name, res };
+      })
+    );
+
+    results.forEach(({ name, res }) => {
+      if (res && res.fbx) {
+        loaded[name] = res.fbx;
+      }
+    });
+
+    const loadedNames = Object.keys(loaded);
+    if (loadedNames.length === 0) {
       this.onStatus(
-        'animations/idle.fbx nahi mili. Folder naam "animations" aur file names lowercase check karein (ya niche se local file test karein).'
+        'animations/ folder se koi FBX file load nahi hui. Niche local file se test karein ya 1 minute baad refresh karein.'
       );
       return false;
     }
 
-    this.onStatus('Running, Batting aur Throw animations load ho rahi hain...');
-    const results = await Promise.all([
-      this.loadFromURL('running', `${this.basePath}running.fbx`),
-      this.loadFromURL('batting', `${this.basePath}batting.fbx`),
-      this.loadFromURL('throw', `${this.basePath}throw.fbx`)
-    ]);
+    // Pick base character model: prefer idle if it has a 3D body, else pick any loaded file with a 3D body
+    let baseKey = null;
+    if (loaded.idle && this.hasSkinnedMesh(loaded.idle)) {
+      baseKey = 'idle';
+    } else {
+      baseKey = loadedNames.find((k) => this.hasSkinnedMesh(loaded[k])) || loadedNames[0];
+    }
 
-    const loadedCount = 1 + results.filter(Boolean).length;
-    this.onStatus(`3D Player ready! (${loadedCount}/4 animations loaded)`);
-    return true;
-  }
+    const baseFbx = loaded[baseKey];
+    const hasBody = this.hasSkinnedMesh(baseFbx);
+    this.setupBaseModel(baseFbx);
 
-  loadFromURL(name, url) {
-    return new Promise((resolve) => {
-      this.loader.load(
-        url,
-        (fbx) => {
-          if (name === 'idle') {
-            this.setupBaseModel(fbx);
-          } else if (fbx.animations && fbx.animations.length > 0) {
-            this.registerClip(name, fbx.animations[0]);
-          }
-          resolve(true);
-        },
-        undefined,
-        () => resolve(false)
-      );
+    // Register all animation clips
+    loadedNames.forEach((name) => {
+      const fbx = loaded[name];
+      if (fbx.animations && fbx.animations.length > 0) {
+        this.registerClip(name, fbx.animations[0]);
+      }
     });
+
+    // Start with idle if available, else first loaded animation
+    const startAnim = this.actions.idle ? 'idle' : Object.keys(this.actions)[0];
+    if (startAnim) this.play(startAnim);
+
+    if (!hasBody) {
+      this.onStatus(
+        'Animations load ho gayi, lekin kisi FBX file mein 3D body (Skin) nahi hai! Mixamo se kam se kam Idle ko "With Skin" download karein.'
+      );
+    } else {
+      this.onStatus(`3D Player ready! (${loadedNames.length}/4 animations loaded)`);
+    }
+    return true;
   }
 
   // Load a local FBX file directly from mobile/desktop file picker
   async loadLocalFile(name, file) {
     if (!file) return false;
     const blobUrl = URL.createObjectURL(file);
-    this.onStatus(`${name}.fbx load ho rahi hai...`);
-    const ok = await this.loadFromURL(name, blobUrl);
+    this.onStatus(`${name} load ho raha hai...`);
+    const fbx = await this.loadSingleURL(blobUrl);
     URL.revokeObjectURL(blobUrl);
-    if (ok) {
-      this.onStatus(`${name.toUpperCase()} animation load ho gayi!`);
-    } else {
-      this.onStatus(`${name}.fbx load nahi ho payi. Valid Mixamo FBX file check karein.`);
+
+    if (!fbx) {
+      this.onStatus(`${name} load nahi ho paya. Valid Mixamo FBX file select karein.`);
+      return false;
     }
-    return ok;
+
+    if (!this.model || (name === 'idle' && this.hasSkinnedMesh(fbx))) {
+      this.setupBaseModel(fbx);
+    }
+
+    if (fbx.animations && fbx.animations.length > 0) {
+      this.registerClip(name, fbx.animations[0]);
+    }
+
+    if (this.actions[name]) {
+      this.play(name);
+    }
+    this.onStatus(`${name.toUpperCase()} load ho gaya!`);
+    return true;
   }
 
   setupBaseModel(fbx) {
@@ -104,12 +172,14 @@ export class CricketPlayer3D {
     // Normalize character height to ~1.8m
     const box = new THREE.Box3().setFromObject(this.model);
     const size = box.getSize(new THREE.Vector3());
-    const scale = size.y > 0 ? 1.8 / size.y : 0.01;
+    const scale = size.y > 0.001 ? 1.8 / size.y : 0.01;
     this.model.scale.setScalar(scale);
 
     // Place feet cleanly on ground (y = 0)
     const scaledBox = new THREE.Box3().setFromObject(this.model);
-    this.model.position.y = -scaledBox.min.y;
+    if (Number.isFinite(scaledBox.min.y)) {
+      this.model.position.y = -scaledBox.min.y;
+    }
 
     let rightHandBone = null;
     let headBone = null;
@@ -147,20 +217,15 @@ export class CricketPlayer3D {
 
     this.group.add(this.model);
     this.mixer = new THREE.AnimationMixer(this.model);
+    this.actions = {};
+    this.activeAction = null;
 
     this.applyUniform(this.uniform);
 
-    if (fbx.animations && fbx.animations.length > 0) {
-      this.registerClip('idle', fbx.animations[0]);
-    }
-    // Re-bind any clips that were loaded before idle.fbx
+    // Re-bind any clips already in memory
     Object.keys(this.rawClips).forEach((clipName) => {
-      if (clipName !== 'idle') {
-        this.registerClip(clipName, this.rawClips[clipName]);
-      }
+      this.registerClip(clipName, this.rawClips[clipName]);
     });
-
-    this.play('idle');
   }
 
   createCricketBat(invScale) {

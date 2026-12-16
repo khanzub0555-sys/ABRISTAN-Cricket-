@@ -8,7 +8,6 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
     body { background: #0b1220; color: #f1f5f9; height: 100dvh; display: flex; overflow: hidden; }
 
-    /* 3D Viewport */
     #cricket3d-viewport { flex: 1; position: relative; height: 100dvh; min-height: 52dvh; }
     #status-bar {
       position: absolute; top: 12px; left: 12px; z-index: 10;
@@ -22,7 +21,6 @@
       padding: 6px 10px; font-size: 11px; color: #cbd5e1;
     }
 
-    /* Controls Sidebar / Mobile Bottom Drawer */
     #studio-controls {
       width: 320px; height: 100dvh; overflow-y: auto;
       background: #111827; border-left: 1px solid #1f2937;
@@ -71,7 +69,6 @@
     }
   </style>
 
-  <!-- Three.js CDN Import Map (Works directly on GitHub Pages) -->
   <script type="importmap">
   {
     "imports": {
@@ -83,27 +80,24 @@
 </head>
 <body>
 
-  <!-- 3D Viewport -->
   <div id="cricket3d-viewport">
     <div id="status-bar">3D Engine loading...</div>
     <div id="hint-bar">Drag: Rotate | Pinch/Scroll: Zoom</div>
   </div>
 
-  <!-- Studio Control Panel -->
   <aside id="studio-controls">
     <div class="header-row">
       <h1>ABRISTAN 3D Player</h1>
       <a class="back-link" href="./index.html">Main Game</a>
     </div>
 
-    <!-- 1. Animations -->
     <div class="card">
       <div class="card-title">Animations</div>
       <div class="btn-grid">
-        <button data-anim-btn="idle" class="active" onclick="window.Cricket3D?.play('idle')">1. Idle</button>
-        <button data-anim-btn="running" onclick="window.Cricket3D?.play('running')">2. Running</button>
-        <button data-anim-btn="batting" onclick="window.Cricket3D?.play('batting')">3. Batting</button>
-        <button data-anim-btn="throw" onclick="window.Cricket3D?.play('throw')">4. Throw</button>
+        <button data-anim-btn="idle" class="active" onclick="window.PlayerStudio?.play('idle')">1. Idle</button>
+        <button data-anim-btn="running" onclick="window.PlayerStudio?.play('running')">2. Running</button>
+        <button data-anim-btn="batting" onclick="window.PlayerStudio?.play('batting')">3. Batting</button>
+        <button data-anim-btn="throw" onclick="window.PlayerStudio?.play('throw')">4. Throw</button>
       </div>
       <div class="row">
         <span>Speed: <strong id="speed-val">1.00x</strong></span>
@@ -116,7 +110,6 @@
       </div>
     </div>
 
-    <!-- 2. Cricket Uniform -->
     <div class="card">
       <div class="card-title">Cricket Uniform</div>
       <div class="preset-row">
@@ -124,87 +117,196 @@
         <button class="preset-btn" onclick="applyKit('#15803d','#fde047','#14532d','#14532d')">Emerald Green</button>
         <button class="preset-btn" onclick="applyKit('#f8fafc','#1e3a8a','#e2e8f0','#1e3a8a')">Test White</button>
       </div>
-      <div class="row">
-        <span>Jersey Color</span>
-        <input id="col-jersey" type="color" value="#1d4ed8" />
-      </div>
-      <div class="row">
-        <span>Stripes / Accent</span>
-        <input id="col-accent" type="color" value="#facc15" />
-      </div>
-      <div class="row">
-        <span>Trousers Color</span>
-        <input id="col-pants" type="color" value="#0f172a" />
-      </div>
-      <div class="row">
-        <span>Helmet Color</span>
-        <input id="col-helmet" type="color" value="#1e3a8a" />
-      </div>
+      <div class="row"><span>Jersey Color</span><input id="col-jersey" type="color" value="#1d4ed8" /></div>
+      <div class="row"><span>Stripes / Accent</span><input id="col-accent" type="color" value="#facc15" /></div>
+      <div class="row"><span>Trousers Color</span><input id="col-pants" type="color" value="#0f172a" /></div>
+      <div class="row"><span>Helmet Color</span><input id="col-helmet" type="color" value="#1e3a8a" /></div>
       <div class="check-row">
         <label><input id="toggle-fullbody" type="checkbox" /> Full Body Uniform (X-Bot / Y-Bot)</label>
       </div>
       <button class="full" onclick="syncUniform()">Apply Uniform</button>
     </div>
 
-    <!-- 3. Local FBX Test Loader -->
     <div class="card">
       <div class="card-title">FBX Status / Local Test</div>
       <div class="file-row">
-        <span>idle.fbx (With Skin) <span id="st-idle" class="badge wait">WAIT</span></span>
-        <input type="file" accept=".fbx" onchange="window.Cricket3D?.loadLocalFBX('idle', this.files[0])" />
+        <span>Idle.fbx <span id="st-idle" class="badge wait">WAIT</span></span>
+        <input type="file" accept=".fbx" onchange="window.PlayerStudio?.loadLocal('idle', this.files[0])" />
       </div>
       <div class="file-row">
-        <span>running.fbx <span id="st-running" class="badge wait">WAIT</span></span>
-        <input type="file" accept=".fbx" onchange="window.Cricket3D?.loadLocalFBX('running', this.files[0])" />
+        <span>Running.fbx <span id="st-running" class="badge wait">WAIT</span></span>
+        <input type="file" accept=".fbx" onchange="window.PlayerStudio?.loadLocal('running', this.files[0])" />
       </div>
       <div class="file-row">
         <span>batting.fbx <span id="st-batting" class="badge wait">WAIT</span></span>
-        <input type="file" accept=".fbx" onchange="window.Cricket3D?.loadLocalFBX('batting', this.files[0])" />
+        <input type="file" accept=".fbx" onchange="window.PlayerStudio?.loadLocal('batting', this.files[0])" />
       </div>
       <div class="file-row">
-        <span>throw.fbx <span id="st-throw" class="badge wait">WAIT</span></span>
-        <input type="file" accept=".fbx" onchange="window.Cricket3D?.loadLocalFBX('throw', this.files[0])" />
+        <span>Throw.fbx <span id="st-throw" class="badge wait">WAIT</span></span>
+        <input type="file" accept=".fbx" onchange="window.PlayerStudio?.loadLocal('throw', this.files[0])" />
       </div>
     </div>
   </aside>
 
-  <script type="module" src="./cricket3d.js"></script>
+  <!-- Self-contained module: does NOT conflict with your main game's cricket3d.js -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { CricketPlayer3D } from './player3d.js';
+
+    const container = document.getElementById('cricket3d-viewport');
+    const statusEl = document.getElementById('status-bar');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+    scene.fog = new THREE.Fog(0x0f172a, 10, 28);
+
+    const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
+    camera.position.set(0, 1.55, 3.8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.95, 0);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI / 2 - 0.02;
+    controls.update();
+
+    // Stadium Lights & Pitch
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 1.15));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+    sun.position.set(4, 8, 5);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    scene.add(sun);
+
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(15, 48),
+      new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.9 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const pitch = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 10),
+      new THREE.MeshStandardMaterial({ color: 0xd6b88a, roughness: 0.95 })
+    );
+    pitch.rotation.x = -Math.PI / 2;
+    pitch.position.y = 0.005;
+    pitch.receiveShadow = true;
+    scene.add(pitch);
+
+    const crease = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    crease.rotation.x = -Math.PI / 2;
+    crease.position.set(0, 0.008, 0.25);
+    scene.add(crease);
+
+    const stumpMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 });
+    [-0.11, 0, 0.11].forEach((x) => {
+      const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.72, 10), stumpMat);
+      stump.position.set(x, 0.36, -0.95);
+      stump.castShadow = true;
+      scene.add(stump);
+    });
+    const bail = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.23, 8), stumpMat);
+    bail.rotation.z = Math.PI / 2;
+    bail.position.set(0, 0.73, -0.95);
+    scene.add(bail);
+
+    const player = new CricketPlayer3D({
+      basePath: './animations/',
+      onStatus: (msg) => { statusEl.textContent = msg; },
+      onClipLoaded: (name, ok) => {
+        const b = document.getElementById('st-' + name);
+        if (b) {
+          b.textContent = ok ? 'LOADED' : 'WAIT';
+          b.className = 'badge ' + (ok ? 'ok' : 'wait');
+        }
+      }
+    });
+    scene.add(player.group);
+    player.loadAll();
+
+    window.PlayerStudio = {
+      player,
+      play(name) {
+        const wantBat = document.getElementById('toggle-bat').checked;
+        player.setBatVisible(name === 'throw' ? false : wantBat);
+        if (player.play(name)) {
+          document.querySelectorAll('[data-anim-btn]').forEach((btn) => {
+            btn.classList.toggle('active', btn.getAttribute('data-anim-btn') === name);
+          });
+        }
+      },
+      loadLocal(name, file) {
+        player.loadLocalFile(name, file);
+      },
+      setUniform(jersey, accent, pants, helmet, fullBody) {
+        player.applyUniform({ jersey, accent, pants, helmet, fullBody });
+      }
+    };
+
+    const clock = new THREE.Clock();
+    function resize() {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (!w || !h) return;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    new ResizeObserver(resize).observe(container);
+    window.addEventListener('resize', resize);
+
+    function animate() {
+      requestAnimationFrame(animate);
+      player.update(clock.getDelta());
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+
   <script>
     function syncUniform() {
-      const jersey = document.getElementById('col-jersey').value;
-      const accent = document.getElementById('col-accent').value;
-      const pants = document.getElementById('col-pants').value;
-      const helmet = document.getElementById('col-helmet').value;
-      const fullBody = document.getElementById('toggle-fullbody').checked;
-      window.Cricket3D?.setUniform(jersey, accent, pants, helmet, fullBody);
+      window.PlayerStudio?.setUniform(
+        document.getElementById('col-jersey').value,
+        document.getElementById('col-accent').value,
+        document.getElementById('col-pants').value,
+        document.getElementById('col-helmet').value,
+        document.getElementById('toggle-fullbody').checked
+      );
     }
-
-    function applyKit(jersey, accent, pants, helmet) {
-      document.getElementById('col-jersey').value = jersey;
-      document.getElementById('col-accent').value = accent;
-      document.getElementById('col-pants').value = pants;
-      document.getElementById('col-helmet').value = helmet;
+    function applyKit(j, a, p, h) {
+      document.getElementById('col-jersey').value = j;
+      document.getElementById('col-accent').value = a;
+      document.getElementById('col-pants').value = p;
+      document.getElementById('col-helmet').value = h;
       syncUniform();
     }
-
     document.getElementById('speed-slider').addEventListener('input', (e) => {
       const val = parseFloat(e.target.value);
       document.getElementById('speed-val').textContent = val.toFixed(2) + 'x';
-      window.Cricket3D?.player?.setSpeed(val);
+      window.PlayerStudio?.player?.setSpeed(val);
     });
-
     document.getElementById('toggle-bat').addEventListener('change', (e) => {
-      window.Cricket3D?.player?.setBatVisible(e.target.checked);
+      window.PlayerStudio?.player?.setBatVisible(e.target.checked);
     });
-
     document.getElementById('toggle-helmet').addEventListener('change', (e) => {
-      window.Cricket3D?.player?.setHelmetVisible(e.target.checked);
+      window.PlayerStudio?.player?.setHelmetVisible(e.target.checked);
     });
-
     document.getElementById('toggle-inplace').addEventListener('change', (e) => {
-      window.Cricket3D?.player?.setInPlace(e.target.checked);
+      window.PlayerStudio?.player?.setInPlace(e.target.checked);
     });
-
     document.getElementById('toggle-fullbody').addEventListener('change', syncUniform);
   </script>
 </body>
