@@ -201,3 +201,16 @@ tr.elim-row { border-left: 3px solid var(--red); opacity: 0.72; }
 }
 .empty-squad-box h3 { color: var(--gold); font-size: 1rem; margin-bottom: 6px; }
 .empty-squad-box p { color: var(--muted); font-size: 0.8rem; margin-bottom: 14px; line-height: 1.45; }
+
+.dialog-modal {
+  background: var(--card);
+  border: 1px solid var(--gold);
+  border-radius: 14px;
+  width: 100%;
+  max-width: 420px;
+  padding: 16px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.dialog-modal h3 { color: var(--gold); font-size: 0.98rem; margin-bottom: 8px; }
+.dialog-modal p { color: var(--muted); font-size: 0.82rem; line-height: 1.45; margin-bottom: 14px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }

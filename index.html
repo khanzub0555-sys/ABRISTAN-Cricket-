@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v4 — Custom Squad Builder, World Cup & ACL T10</title>
-  <link rel="stylesheet" href="./style.css" />
+  <title>ABRISTAN Cricket HQ v5 — Custom Squad Builder, World Cup & ACL T10</title>
+  <link rel="stylesheet" href="./style.css?v=5" />
 </head>
 <body>
 
@@ -294,6 +294,32 @@
   </div>
 </div>
 
+
+<!-- IN-APP CONFIRM MODAL (Works on all mobile browsers & WebViews without browser confirm() blocks) -->
+<div class="modal-backdrop" id="confirmModal">
+  <div class="dialog-modal">
+    <h3 id="confirmTitle">Confirm Action</h3>
+    <p id="confirmMessage"></p>
+    <div class="dialog-actions">
+      <button class="btn" id="btnConfirmCancel" type="button">Cancel</button>
+      <button class="btn btn-danger" id="btnConfirmOk" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- IN-APP STADIUM & CITY RENAME MODAL -->
+<div class="modal-backdrop" id="renameVenueModal">
+  <div class="dialog-modal">
+    <h3>Rename Stadium & City</h3>
+    <div class="field"><label>Stadium Name</label><input type="text" id="renameStadiumInput" /></div>
+    <div class="field"><label>City Name</label><input type="text" id="renameCityInput" /></div>
+    <div class="dialog-actions" style="margin-top:12px;">
+      <button class="btn" id="btnRenameCancel" type="button">Cancel</button>
+      <button class="btn btn-gold" id="btnRenameSave" type="button">Save Name</button>
+    </div>
+  </div>
+</div>
+
 <nav class="bottom-nav">
   <button class="nav-btn active" data-tab="tab-hq">HQ/Match</button>
   <button class="nav-btn" data-tab="tab-worldcup">World Cup</button>
@@ -305,16 +331,26 @@
   <button class="nav-btn" data-tab="tab-stadiums">Venues</button>
 </nav>
 
-<script src="./abristan_data.js"></script>
-<script src="./asset_db.js"></script>
-<script src="./match_engine.js"></script>
-<script src="./app.js"></script>
+<script>
+  // On-screen diagnostic catcher so no silent JS crash can ever hide
+  window.addEventListener("error", function (e) {
+    var box = document.getElementById("bootWarning");
+    if (box) {
+      box.style.display = "block";
+      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 6 v5 files are uploaded together).";
+    }
+  });
+</script>
+<script src="./abristan_data.js?v=5"></script>
+<script src="./asset_db.js?v=5"></script>
+<script src="./match_engine.js?v=5"></script>
+<script src="./app.js?v=5"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing Files:</b> Upload all 6 files (index.html, style.css, abristan_data.js, asset_db.js, match_engine.js, app.js) into the same root folder.";
+      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 6 v5 files (index.html, style.css, abristan_data.js, asset_db.js, match_engine.js, app.js) are uploaded in the same root folder, then hard-refresh.";
     }
   });
 </script>

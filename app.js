@@ -3,7 +3,13 @@
   const HQ = window.AbristanHQ;
   const DB = HQ.AssetDB;
   const Engine = HQ.MatchEngine;
-  const STATE_KEY = "abristan_hq_v4_state";
+  const STATE_KEY = "abristan_hq_v5_state";
+  // Free up space from older versions so localStorage quota never blocks saving
+  try {
+    ["abristan_squad_v2", "abristan_hq_full_state_v2", "abristan_hq_v3_state", "abristan_hq_v4_state"].forEach((k) => {
+      localStorage.removeItem(k);
+    });
+  } catch {}
 
   function makeACLState(teams) {
     const table = teams.map((t) => ({ id: t.id, name: t.name, city: t.city, p: 0, w: 0, l: 0, pts: 0, nrr: 0, rf: 0, ra: 0 }));
@@ -87,16 +93,40 @@
   }
 
   function saveState() {
-    localStorage.setItem(STATE_KEY, JSON.stringify(state));
+    try {
+      localStorage.setItem(STATE_KEY, JSON.stringify(state));
+    } catch (err) {
+      console.warn("Storage save warning:", err);
+    }
     updateHeader();
   }
 
   function showToast(msg) {
     const t = document.getElementById("toast");
+    if (!t) return;
     t.textContent = msg;
     t.style.display = "block";
     clearTimeout(window._tt);
     window._tt = setTimeout(() => { t.style.display = "none"; }, 2600);
+  }
+
+  let confirmCallback = null;
+  function openConfirmDialog(title, message, okLabel, okClass, onConfirm) {
+    document.getElementById("confirmTitle").textContent = title;
+    document.getElementById("confirmMessage").textContent = message;
+    const okBtn = document.getElementById("btnConfirmOk");
+    okBtn.textContent = okLabel || "Confirm";
+    okBtn.className = "btn " + (okClass || "btn-danger");
+    confirmCallback = onConfirm;
+    document.getElementById("confirmModal").classList.add("open");
+  }
+
+  let renamingStadiumId = null;
+  function openRenameVenueDialog(stadium) {
+    renamingStadiumId = stadium.id;
+    document.getElementById("renameStadiumInput").value = stadium.name;
+    document.getElementById("renameCityInput").value = stadium.city;
+    document.getElementById("renameVenueModal").classList.add("open");
   }
 
   async function updateHeader() {
@@ -325,15 +355,7 @@
     `;
   }
 
-  function playQuickMatch() {
-    const abrSquad = state.playersByCountry["ABR"] || [];
-    if (abrSquad.length === 0) {
-      const goCreate = confirm("ABRISTAN squad abhi khali hai (0 players). Kya aap Squads tab me apne custom players create karna chahte hain? (Cancel dabane par temporary Reserve XI ke saath match chalega)");
-      if (goCreate) {
-        document.querySelector('.nav-btn[data-tab="tab-players"]').click();
-        return;
-      }
-    }
+  function executeQuickMatch() {
     const fmt = document.getElementById("matchFormat").value;
     const oppCode = document.getElementById("matchOpponent").value;
     const venId = document.getElementById("matchVenue").value;
@@ -352,6 +374,21 @@
     saveState();
     renderAll();
     showToast(res.summary);
+  }
+
+  function playQuickMatch() {
+    const abrSquad = state.playersByCountry["ABR"] || [];
+    if (abrSquad.length === 0) {
+      openConfirmDialog(
+        "ABRISTAN Squad Khali Hai (0 Players)",
+        "Abhi ABRISTAN squad me koi player nahi hai. Kya aap temporary Reserve XI ke saath match khelna chahte hain, ya pehle Squads tab me players banayenge?",
+        "Play with Reserve XI",
+        "btn-gold",
+        () => executeQuickMatch()
+      );
+      return;
+    }
+    executeQuickMatch();
   }
 
   // ==================== TAB 2: 24-TEAM WORLD CUP (POINT 5) ====================
@@ -1183,13 +1220,7 @@
         </div>
       `;
       c.querySelector(`[data-rename="${s.id}"]`).onclick = () => {
-        const newName = prompt("New Stadium Name:", s.name);
-        if (newName && newName.trim()) s.name = newName.trim();
-        const newCity = prompt("New City Name:", s.city);
-        if (newCity && newCity.trim()) s.city = newCity.trim();
-        saveState();
-        renderAll();
-        showToast("Stadium & City renamed!");
+        openRenameVenueDialog(s);
       };
       grid.appendChild(c);
     });
@@ -1255,19 +1286,57 @@
     openCreatePlayerModal(state.activeSquadCountry);
   };
 
-  document.getElementById("btnDeleteAllSquad").onclick = async () => {
+  document.getElementById("btnDeleteAllSquad").onclick = () => {
     const cc = state.activeSquadCountry;
     const list = state.playersByCountry[cc] || [];
     if (!list.length) return showToast("Squad pehle se khali hai!");
     const cname = state.countries.find((c) => c.code === cc)?.name || cc;
-    if (!confirm(`Kya aap ${cname} squad ke sare ${list.length} players delete karna chahte hain?`)) return;
-    for (const p of list) {
-      await DB.remove(DB.playerKey(p.id));
+    openConfirmDialog(
+      `Delete All ${cname} Players?`,
+      `Kya aap ${cname} squad ke sare ${list.length} players permanently delete karna chahte hain? Iske baad aap naye players create kar sakte hain.`,
+      "Yes, Delete All",
+      "btn-danger",
+      async () => {
+        const toRemove = [...(state.playersByCountry[cc] || [])];
+        state.playersByCountry[cc] = [];
+        saveState();
+        renderAll();
+        showToast(`${cname} ke sare ${toRemove.length} players delete ho gaye!`);
+        for (const p of toRemove) {
+          try { await DB.remove(DB.playerKey(p.id)); } catch {}
+        }
+      }
+    );
+  };
+
+  // Wire In-App Confirm & Stadium Rename Modals
+  document.getElementById("btnConfirmCancel").onclick = () => {
+    confirmCallback = null;
+    document.getElementById("confirmModal").classList.remove("open");
+  };
+  document.getElementById("btnConfirmOk").onclick = () => {
+    const fn = confirmCallback;
+    confirmCallback = null;
+    document.getElementById("confirmModal").classList.remove("open");
+    if (typeof fn === "function") fn();
+  };
+  document.getElementById("btnRenameCancel").onclick = () => {
+    renamingStadiumId = null;
+    document.getElementById("renameVenueModal").classList.remove("open");
+  };
+  document.getElementById("btnRenameSave").onclick = () => {
+    const st = state.stadiums.find((s) => s.id === renamingStadiumId);
+    if (st) {
+      const n = document.getElementById("renameStadiumInput").value.trim();
+      const c = document.getElementById("renameCityInput").value.trim();
+      if (n) st.name = n;
+      if (c) st.city = c;
+      saveState();
+      renderAll();
+      showToast("Stadium & City renamed!");
     }
-    state.playersByCountry[cc] = [];
-    saveState();
-    renderAll();
-    showToast(`${cname} ke sare players delete ho gaye!`);
+    renamingStadiumId = null;
+    document.getElementById("renameVenueModal").classList.remove("open");
   };
 
   ["pFullName", "pJerseyName", "pJerseyNumber", "pRole"].forEach((fid) => {
@@ -1378,9 +1447,9 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 3, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 5, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v3_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v5_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
@@ -1391,16 +1460,20 @@
     renderAll(); showToast("Backup restored!");
   };
 
+  function safeRun(fn) {
+    try { fn(); } catch (e) { console.error(e); }
+  }
+
   function renderAll() {
-    updateHeader();
-    renderHQTab();
-    renderWorldCupTab();
-    renderACLTab();
-    renderRankingsTab();
-    renderRecordsTab();
-    renderPlayersTab();
-    renderKitsTab();
-    renderStadiumsTab();
+    safeRun(updateHeader);
+    safeRun(renderHQTab);
+    safeRun(renderWorldCupTab);
+    safeRun(renderACLTab);
+    safeRun(renderRankingsTab);
+    safeRun(renderRecordsTab);
+    safeRun(renderPlayersTab);
+    safeRun(renderKitsTab);
+    safeRun(renderStadiumsTab);
   }
 
   window.__ABRISTAN_BOOTED__ = true;
