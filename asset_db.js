@@ -1,4 +1,4 @@
-// File: asset_db.js (v5 — Fault-Tolerant Offline Media Engine)
+// File: asset_db.js (v6 — Fault-Tolerant Offline Media Engine with Per-Format Front/Back Photos)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -30,10 +30,15 @@ window.AbristanHQ = window.AbristanHQ || {};
     });
   }
 
-  window.AbristanHQ.AssetDB = {
+  const AssetDB = {
     globalKey(slot) { return "global_" + slot; },
     formatKey(format, slot) { return "kit_" + String(format || "ODI").toUpperCase() + "_" + slot; },
     playerKey(id) { return "player_photo_" + id; },
+    playerPhotoKey(id, format, side) {
+      const f = String(format || "ODI").toUpperCase();
+      const s = side === "back" ? "back" : "front";
+      return "player_photo_" + id + "_" + f + "_" + s;
+    },
 
     async save(key, dataUrl) {
       memFallback[key] = dataUrl;
@@ -81,6 +86,40 @@ window.AbristanHQ = window.AbristanHQ || {};
       });
     },
 
+    async savePlayerPhoto(id, format, side, dataUrl) {
+      return this.save(this.playerPhotoKey(id, format, side), dataUrl);
+    },
+
+    async getPlayerPhoto(id, format, side) {
+      const exact = await this.get(this.playerPhotoKey(id, format, side));
+      if (exact) return exact;
+      // Legacy fallback: show old single photo as ODI front if no new format front exists
+      if (side === "front" && String(format || "").toUpperCase() === "ODI") {
+        return this.get(this.playerKey(id));
+      }
+      return null;
+    },
+
+    async removePlayerPhoto(id, format, side) {
+      await this.remove(this.playerPhotoKey(id, format, side));
+      if (side === "front" && String(format || "").toUpperCase() === "ODI") {
+        await this.remove(this.playerKey(id));
+      }
+      return true;
+    },
+
+    async removeAllPlayerPhotos(id) {
+      const fmts = ["TEST", "ODI", "T20I"];
+      const sides = ["front", "back"];
+      for (const f of fmts) {
+        for (const s of sides) {
+          await this.remove(this.playerPhotoKey(id, f, s));
+        }
+      }
+      await this.remove(this.playerKey(id));
+      return true;
+    },
+
     async getAll() {
       const db = await openDB();
       if (!db) return { ...memFallback };
@@ -107,4 +146,6 @@ window.AbristanHQ = window.AbristanHQ || {};
       });
     }
   };
+
+  window.AbristanHQ.AssetDB = AssetDB;
 })();

@@ -3,8 +3,7 @@
   const HQ = window.AbristanHQ;
   const DB = HQ.AssetDB;
   const Engine = HQ.MatchEngine;
-  const STATE_KEY = "abristan_hq_v5_state";
-  // Free up space from older versions so localStorage quota never blocks saving
+  const STATE_KEY = "abristan_hq_v6_state";
   try {
     ["abristan_squad_v2", "abristan_hq_full_state_v2", "abristan_hq_v3_state", "abristan_hq_v4_state"].forEach((k) => {
       localStorage.removeItem(k);
@@ -59,6 +58,7 @@
       activeMatchFormat: "ODI",
       activeRankFormat: "ODI",
       activeSquadCountry: "ABR",
+      activeSquadFormat: "ALL",
       activeVenueCountry: "ABR",
       activeRecSubTab: "CAREER",
       activeRecFormat: "ODI",
@@ -77,18 +77,61 @@
     };
   }
 
+  function normalizePlayer(p) {
+    if (!p.formats) p.formats = { TEST: true, ODI: true, T20I: true };
+    if (!p.xiByFormat) p.xiByFormat = { TEST: !!p.inXI, ODI: !!p.inXI, T20I: !!p.inXI };
+    if (!p.captainByFormat) p.captainByFormat = { TEST: !!p.isCaptain, ODI: !!p.isCaptain, T20I: !!p.isCaptain };
+    if (!p.vcByFormat) p.vcByFormat = { TEST: !!p.isVC, ODI: !!p.isVC, T20I: !!p.isVC };
+    if (!p.career) {
+      p.career = {
+        TEST: { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 },
+        ODI:  { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 },
+        T20I: { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 }
+      };
+    }
+    return p;
+  }
+
+  function normalizeStatePlayers(st) {
+    if (st && st.playersByCountry) {
+      Object.values(st.playersByCountry).forEach((arr) => {
+        if (Array.isArray(arr)) arr.forEach(normalizePlayer);
+      });
+    }
+    return st;
+  }
+
   let state = loadState();
   let editingPlayerRef = null;
-  let modalMode = 'EDIT'; // 'CREATE' or 'EDIT'
-  let pendingCreatePhoto = null;
+  let modalMode = "EDIT"; // "CREATE" or "EDIT"
+  let modalActiveFormat = "ODI";
+  let modalPromptSide = "front";
+  let modalDraftFlags = null; // { xiByFormat, captainByFormat, vcByFormat }
+  let pendingCreatePhotos = null; // { TEST:{front,back}, ODI:{front,back}, T20I:{front,back} }
+  const cardSideView = {}; // key: `${fmt}_${playerId}` -> "front" | "back"
+
+  function emptyPhotoDraft() {
+    return {
+      TEST: { front: null, back: null },
+      ODI:  { front: null, back: null },
+      T20I: { front: null, back: null }
+    };
+  }
 
   function loadState() {
     try {
       const raw = localStorage.getItem(STATE_KEY);
-      if (!raw) return getDefaultState();
-      return { ...getDefaultState(), ...JSON.parse(raw) };
+      if (raw) return normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(raw) });
+      // Seamless migration if user already created players in v5
+      const rawV5 = localStorage.getItem("abristan_hq_v5_state");
+      if (rawV5) {
+        const migrated = normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(rawV5) });
+        try { localStorage.removeItem("abristan_hq_v5_state"); } catch {}
+        return migrated;
+      }
+      return normalizeStatePlayers(getDefaultState());
     } catch {
-      return getDefaultState();
+      return normalizeStatePlayers(getDefaultState());
     }
   }
 
@@ -136,10 +179,13 @@
     box.innerHTML = logo ? `<img src="${logo}" alt="ACB" />` : "ACB";
   }
 
-  function getPlayingXI(countryCode) {
-    const sq = state.playersByCountry[countryCode] || [];
-    const xi = sq.filter((p) => p.inXI);
-    const rest = sq.filter((p) => !p.inXI);
+  function getPlayingXI(countryCode, format) {
+    const fmt = (format === "TEST" || format === "ODI" || format === "T20I") ? format : "ODI";
+    const allSq = (state.playersByCountry[countryCode] || []).map(normalizePlayer);
+    const fmtSq = allSq.filter((p) => p.formats && p.formats[fmt]);
+    const pool = fmtSq.length ? fmtSq : allSq;
+    const xi = pool.filter((p) => p.xiByFormat ? p.xiByFormat[fmt] : p.inXI);
+    const rest = pool.filter((p) => !(p.xiByFormat ? p.xiByFormat[fmt] : p.inXI));
     const chosen = [...xi, ...rest].slice(0, 11);
     // Safely pad temporary reserves ONLY for match simulation if squad has <11 players
     let idx = chosen.length + 1;
@@ -365,8 +411,8 @@
 
     const res = Engine.simulateMatch({
       format: fmt, teamA, teamB,
-      squadA: getPlayingXI("ABR"),
-      squadB: getPlayingXI(oppCode),
+      squadA: getPlayingXI("ABR", fmt),
+      squadB: getPlayingXI(oppCode, fmt),
       stadium
     });
     state.lastMatch = res;
@@ -377,7 +423,8 @@
   }
 
   function playQuickMatch() {
-    const abrSquad = state.playersByCountry["ABR"] || [];
+    const chosenFmt = document.getElementById("matchFormat").value;
+    const abrSquad = (state.playersByCountry["ABR"] || []).filter((p) => !p.formats || p.formats[chosenFmt]);
     if (abrSquad.length === 0) {
       openConfirmDialog(
         "ABRISTAN Squad Khali Hai (0 Players)",
@@ -498,7 +545,7 @@
         const st = hostVenues[vCounter++ % hostVenues.length];
         const tA = state.countries.find((c) => c.code === f.a);
         const tB = state.countries.find((c) => c.code === f.b);
-        const res = Engine.simulateMatch({ format: fmt, teamA: tA, teamB: tB, squadA: getPlayingXI(f.a), squadB: getPlayingXI(f.b), stadium: st });
+        const res = Engine.simulateMatch({ format: fmt, teamA: tA, teamB: tB, squadA: getPlayingXI(f.a, fmt), squadB: getPlayingXI(f.b, fmt), stadium: st });
         f.played = true;
         recordInternationalResult(res);
 
@@ -569,7 +616,7 @@
           format: wc.format,
           teamA: state.countries.find((c) => c.code === m.a),
           teamB: state.countries.find((c) => c.code === m.b),
-          squadA: getPlayingXI(m.a), squadB: getPlayingXI(m.b), stadium: st
+          squadA: getPlayingXI(m.a, wc.format), squadB: getPlayingXI(m.b, wc.format), stadium: st
         });
         recordInternationalResult(res);
         m.winner = res.winner.code;
@@ -588,7 +635,7 @@
           format: wc.format,
           teamA: state.countries.find((c) => c.code === m.a),
           teamB: state.countries.find((c) => c.code === m.b),
-          squadA: getPlayingXI(m.a), squadB: getPlayingXI(m.b), stadium: st
+          squadA: getPlayingXI(m.a, wc.format), squadB: getPlayingXI(m.b, wc.format), stadium: st
         });
         recordInternationalResult(res);
         m.winner = res.winner.code;
@@ -605,7 +652,7 @@
         format: wc.format,
         teamA: state.countries.find((c) => c.code === f.a),
         teamB: state.countries.find((c) => c.code === f.b),
-        squadA: getPlayingXI(f.a), squadB: getPlayingXI(f.b), stadium: st
+        squadA: getPlayingXI(f.a, wc.format), squadB: getPlayingXI(f.b, wc.format), stadium: st
       });
       recordInternationalResult(res);
       f.winner = res.winner.code;
@@ -986,7 +1033,7 @@
     }
   }
 
-  // ==================== TAB 6: SQUADS, CREATE NEW PLAYER & CLEAR SQUAD ====================
+  // ==================== TAB 6: 3-FORMAT SQUADS (TEST / ODI / T20I) & FRONT/BACK PHOTOS ====================
   async function renderPlayersTab() {
     const sel = document.getElementById("squadCountrySelect");
     if (!sel.options.length) {
@@ -998,69 +1045,235 @@
     }
     sel.value = state.activeSquadCountry;
 
-    const list = state.playersByCountry[state.activeSquadCountry] || [];
-    const xiCount = list.filter((p) => p.inXI).length;
-    const countryName = state.countries.find((c) => c.code === state.activeSquadCountry)?.name || state.activeSquadCountry;
+    document.querySelectorAll("#squadFormatPills .pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.format === state.activeSquadFormat);
+    });
+
+    const cc = state.activeSquadCountry;
+    const allList = (state.playersByCountry[cc] || []).map(normalizePlayer);
+    const countryName = state.countries.find((c) => c.code === cc)?.name || cc;
+
+    const testList = allList.filter((p) => p.formats.TEST);
+    const odiList  = allList.filter((p) => p.formats.ODI);
+    const t20List  = allList.filter((p) => p.formats.T20I);
+
     document.getElementById("squadCountText").innerHTML =
-      `<b>${countryName}</b> · Total Players: <b class="gold">${list.length}</b> · Playing XI: <b class="green">${xiCount}/11</b>`;
+      `<b>${countryName}</b> · TEST: <b class="gold">${testList.length}</b> · ODI: <b class="blue">${odiList.length}</b> · T20I: <b class="green">${t20List.length}</b>`;
 
-    const grid = document.getElementById("playersGrid");
-    grid.innerHTML = "";
+    const delBtn = document.getElementById("btnDeleteAllSquad");
+    delBtn.textContent = state.activeSquadFormat === "ALL"
+      ? "Delete All Squad"
+      : `Clear ${state.activeSquadFormat} Squad`;
 
-    if (!list.length) {
-      const emptyBox = document.createElement("div");
-      emptyBox.className = "empty-squad-box";
-      emptyBox.innerHTML = `
-        <h3>${countryName} Squad Khali Hai (0 Players)</h3>
-        <p>Sare purane default players hata diye gaye hain. Ab aap apni marzi ke naam, jersey number, skills aur full-body AI photo ke saath naye players create kar sakte hain.</p>
-        <button class="btn btn-gold" id="btnEmptyCreateFirst">+ Create New Player</button>
-      `;
-      emptyBox.querySelector("#btnEmptyCreateFirst").onclick = () => openCreatePlayerModal(state.activeSquadCountry);
-      grid.appendChild(emptyBox);
-      return;
-    }
+    const container = document.getElementById("squadSectionsContainer");
+    container.innerHTML = "";
 
-    for (const p of list) {
-      const photo = await DB.get(DB.playerKey(p.id));
-      const badge = p.isCaptain ? "C · XI" : p.isVC ? "VC · XI" : (p.inXI ? "XI" : "");
-      const card = document.createElement("div");
-      card.className = "player-card" + (p.inXI ? " in-xi" : "");
-      card.innerHTML = `
-        <div class="player-photo-box">
-          ${badge ? `<span class="xi-tag">${badge}</span>` : ""}
-          <span class="jersey-tag">#${p.jerseyNumber}</span>
-          ${photo ? `<img src="${photo}" alt="${p.fullName}" />` : `<div class="placeholder">Tap to edit / upload full-body AI photo</div>`}
+    const formatsToRender = state.activeSquadFormat === "ALL"
+      ? ["TEST", "ODI", "T20I"]
+      : [state.activeSquadFormat];
+
+    const sectionMeta = {
+      TEST: { title: "TEST Format Squad", sub: "White Kit · Front & Back Photos" },
+      ODI:  { title: "ODI Format Squad",  sub: "Blue & Gold Kit · Front & Back Photos" },
+      T20I: { title: "T20I Format Squad", sub: "Blue & Green Kit · Front & Back Photos" }
+    };
+
+    for (const fmt of formatsToRender) {
+      const fList = allList.filter((p) => p.formats[fmt]);
+      const xiCount = fList.filter((p) => p.xiByFormat[fmt]).length;
+
+      const sec = document.createElement("div");
+      sec.className = `squad-section-block fmt-${fmt}`;
+
+      const header = document.createElement("div");
+      header.className = "squad-section-header";
+      header.innerHTML = `
+        <div>
+          <span class="fmt-badge">
+            <span class="fmt-pill-tag ${fmt}">${fmt}</span>
+            <span>${sectionMeta[fmt].title}</span>
+          </span>
+          <div class="muted" style="margin-top:3px;">
+            Players: <b class="gold">${fList.length}</b> · ${fmt} Playing XI: <b class="green">${xiCount}/11</b> · ${sectionMeta[fmt].sub}
+          </div>
         </div>
-        <div class="player-meta">
-          <h3>${p.fullName}</h3>
-          <div class="sub">${p.role} · ${p.region}</div>
-          <div class="jname">${p.jerseyName} #${p.jerseyNumber}</div>
-          <div class="sub">ODI: ${p.career.ODI.runs}R/${p.career.ODI.wickets}W · T20I: ${p.career.T20I.runs}R</div>
-        </div>
+        <button class="btn btn-gold btn-sm" type="button">+ Add ${fmt} Player</button>
       `;
-      card.onclick = () => openPlayerModal(state.activeSquadCountry, p.id);
-      grid.appendChild(card);
+      header.querySelector("button").onclick = () => openCreatePlayerModal(cc, fmt);
+      sec.appendChild(header);
+
+      const grid = document.createElement("div");
+      grid.className = "grid-players";
+
+      if (!fList.length) {
+        const emptyBox = document.createElement("div");
+        emptyBox.className = "empty-squad-box";
+        emptyBox.innerHTML = `
+          <h3>${countryName} — ${fmt} Squad Khali Hai (0 Players)</h3>
+          <p>${fmt} format ke liye naya player create karein aur uski <b>${fmt} Front</b> + <b>${fmt} Back</b> jersey photo upload karein.</p>
+          <button class="btn btn-gold btn-sm" type="button">+ Create ${fmt} Player</button>
+        `;
+        emptyBox.querySelector("button").onclick = () => openCreatePlayerModal(cc, fmt);
+        grid.appendChild(emptyBox);
+      } else {
+        for (const p of fList) {
+          const frontPhoto = await DB.getPlayerPhoto(p.id, fmt, "front");
+          const backPhoto  = await DB.getPlayerPhoto(p.id, fmt, "back");
+          const viewKey = `${fmt}_${p.id}`;
+          if (!cardSideView[viewKey]) cardSideView[viewKey] = "front";
+          const activeSide = cardSideView[viewKey];
+          const activePhoto = activeSide === "back" ? backPhoto : frontPhoto;
+
+          const isCap = p.captainByFormat[fmt];
+          const isVC  = p.vcByFormat[fmt];
+          const inXI  = p.xiByFormat[fmt];
+          const badge = isCap ? "C · XI" : isVC ? "VC · XI" : (inXI ? "XI" : "");
+          const cStats = (p.career && p.career[fmt]) ? p.career[fmt] : { runs: 0, wickets: 0 };
+
+          const card = document.createElement("div");
+          card.className = "player-card" + (inXI ? " in-xi" : "");
+          card.innerHTML = `
+            <div class="player-photo-box">
+              ${badge ? `<span class="xi-tag">${badge}</span>` : ""}
+              <span class="jersey-tag">#${p.jerseyNumber}</span>
+              ${activePhoto
+                ? `<img src="${activePhoto}" alt="${p.fullName} ${fmt} ${activeSide}" />`
+                : `<div class="placeholder">Tap to upload ${fmt} ${activeSide.toUpperCase()} full photo</div>`}
+              <div class="card-side-toggle">
+                <button class="card-side-btn ${activeSide === "front" ? "active" : ""}" data-side="front" type="button">Front</button>
+                <button class="card-side-btn ${activeSide === "back" ? "active" : ""}" data-side="back" type="button">Back</button>
+              </div>
+            </div>
+            <div class="player-meta">
+              <h3>${p.fullName}</h3>
+              <div class="sub">${p.role} · ${p.region}</div>
+              <div class="jname">${p.jerseyName} #${p.jerseyNumber}</div>
+              <div class="sub">${fmt}: ${cStats.runs}R / ${cStats.wickets}W · BAT ${p.batSkill} · BOWL ${p.bowlSkill}</div>
+              <div class="photo-dots">
+                <span class="pdot ${frontPhoto ? "done" : ""}">Front ${frontPhoto ? "OK" : "-"}</span>
+                <span class="pdot ${backPhoto ? "done" : ""}">Back ${backPhoto ? "OK" : "-"}</span>
+              </div>
+            </div>
+          `;
+
+          card.querySelectorAll(".card-side-btn").forEach((sBtn) => {
+            sBtn.onclick = (e) => {
+              e.stopPropagation();
+              cardSideView[viewKey] = sBtn.dataset.side;
+              renderPlayersTab();
+            };
+          });
+
+          card.onclick = () => openPlayerModal(cc, p.id, fmt);
+          grid.appendChild(card);
+        }
+      }
+
+      sec.appendChild(grid);
+      container.appendChild(sec);
     }
   }
 
-  function updateModalAIPromptLive() {
+  function getModalDraftPlayerObj() {
     const cc = editingPlayerRef ? editingPlayerRef.countryCode : state.activeSquadCountry;
     const fn = document.getElementById("pFullName").value.trim() || "Player Name";
     const jn = (document.getElementById("pJerseyName").value.trim() || fn.split(" ").pop() || "PLAYER").toUpperCase();
-    const num = Number(document.getElementById("pJerseyNumber").value) || 7;
+    const num = Number(document.getElementById("pJerseyNumber").value) || 5;
     const role = document.getElementById("pRole").value.trim() || "All-Rounder";
-    document.getElementById("pAIPrompt").value = HQ.buildAIPrompt(
-      { countryCode: cc, fullName: fn, jerseyName: jn, jerseyNumber: num, role },
-      state.activeKitFormat
-    );
+    return { countryCode: cc, fullName: fn, jerseyName: jn, jerseyNumber: num, role };
   }
 
-  function openCreatePlayerModal(countryCode) {
+  function updateModalAIPromptLive() {
+    const pObj = getModalDraftPlayerObj();
+    document.getElementById("promptFmtLabel").textContent = modalActiveFormat;
+    document.getElementById("pAIPrompt").value = HQ.buildAIPrompt(pObj, modalActiveFormat, modalPromptSide);
+  }
+
+  function syncDraftFlagsFromUI() {
+    if (!modalDraftFlags) return;
+    modalDraftFlags.xiByFormat[modalActiveFormat] = document.getElementById("pInXI").checked;
+    modalDraftFlags.captainByFormat[modalActiveFormat] = document.getElementById("pIsCaptain").checked;
+    modalDraftFlags.vcByFormat[modalActiveFormat] = document.getElementById("pIsVC").checked;
+  }
+
+  function applyDraftFlagsToUI() {
+    if (!modalDraftFlags) return;
+    document.getElementById("modalRoleFmtLabel").textContent = modalActiveFormat;
+    document.getElementById("pInXI").checked = !!modalDraftFlags.xiByFormat[modalActiveFormat];
+    document.getElementById("pIsCaptain").checked = !!modalDraftFlags.captainByFormat[modalActiveFormat];
+    document.getElementById("pIsVC").checked = !!modalDraftFlags.vcByFormat[modalActiveFormat];
+  }
+
+  async function refreshModalPhotos() {
+    document.querySelectorAll("#modalFormatPills .pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.format === modalActiveFormat);
+    });
+    document.getElementById("frontSlotFmtLabel").textContent = modalActiveFormat;
+    document.getElementById("backSlotFmtLabel").textContent = modalActiveFormat;
+
+    const getSlot = async (fmt, side) => {
+      if (modalMode === "CREATE") return pendingCreatePhotos ? pendingCreatePhotos[fmt][side] : null;
+      return editingPlayerRef && editingPlayerRef.id ? await DB.getPlayerPhoto(editingPlayerRef.id, fmt, side) : null;
+    };
+
+    const frontImg = await getSlot(modalActiveFormat, "front");
+    const backImg  = await getSlot(modalActiveFormat, "back");
+
+    document.getElementById("modalFrontFrame").innerHTML = frontImg
+      ? `<img src="${frontImg}" alt="${modalActiveFormat} Front" />`
+      : `<div class="placeholder">Upload ${modalActiveFormat} Front Photo</div>`;
+
+    document.getElementById("modalBackFrame").innerHTML = backImg
+      ? `<img src="${backImg}" alt="${modalActiveFormat} Back" />`
+      : `<div class="placeholder">Upload ${modalActiveFormat} Back Photo</div>`;
+
+    // Update 6-slot matrix status (TEST / ODI / T20I x Front / Back)
+    const matrix = document.getElementById("modalPhotoMatrix");
+    matrix.innerHTML = "";
+    for (const f of ["TEST", "ODI", "T20I"]) {
+      const fOk = !!(await getSlot(f, "front"));
+      const bOk = !!(await getSlot(f, "back"));
+      const cell = document.createElement("div");
+      cell.className = "matrix-cell";
+      cell.innerHTML = `
+        <b>${f}</b>
+        <span class="${fOk ? "green" : "muted"}">F:${fOk ? "OK" : "-"}</span> ·
+        <span class="${bOk ? "green" : "muted"}">B:${bOk ? "OK" : "-"}</span>
+      `;
+      matrix.appendChild(cell);
+    }
+
+    updateModalAIPromptLive();
+  }
+
+  function openCreatePlayerModal(countryCode, preferredFormat) {
     modalMode = "CREATE";
-    pendingCreatePhoto = null;
+    pendingCreatePhotos = emptyPhotoDraft();
     editingPlayerRef = { countryCode, id: null };
-    const existing = state.playersByCountry[countryCode] || [];
+
+    const activeFmt = (preferredFormat && preferredFormat !== "ALL")
+      ? preferredFormat
+      : (state.activeSquadFormat !== "ALL" ? state.activeSquadFormat : "ODI");
+    modalActiveFormat = activeFmt;
+    modalPromptSide = "front";
+
+    const existing = (state.playersByCountry[countryCode] || []).map(normalizePlayer);
     const nextNum = Math.min(99, existing.length + 1);
+
+    const checkAll = !preferredFormat || preferredFormat === "ALL";
+    document.getElementById("pFmtTEST").checked = checkAll || preferredFormat === "TEST";
+    document.getElementById("pFmtODI").checked  = checkAll || preferredFormat === "ODI";
+    document.getElementById("pFmtT20I").checked = checkAll || preferredFormat === "T20I";
+
+    modalDraftFlags = {
+      xiByFormat: {
+        TEST: existing.filter((x) => x.formats.TEST && x.xiByFormat.TEST).length < 11,
+        ODI:  existing.filter((x) => x.formats.ODI  && x.xiByFormat.ODI).length < 11,
+        T20I: existing.filter((x) => x.formats.T20I && x.xiByFormat.T20I).length < 11
+      },
+      captainByFormat: { TEST: false, ODI: false, T20I: false },
+      vcByFormat: { TEST: false, ODI: false, T20I: false }
+    };
 
     document.getElementById("modalTitle").textContent = `Create New Player (${countryCode})`;
     document.getElementById("pFullName").value = "";
@@ -1068,27 +1281,36 @@
     document.getElementById("pJerseyNumber").value = nextNum;
     document.getElementById("pRole").value = "Batter";
     document.getElementById("pRegion").value = countryCode === "ABR" ? "Samayun" : countryCode;
-    document.getElementById("pBatSkill").value = 80;
+    document.getElementById("pBatSkill").value = 82;
     document.getElementById("pBowlSkill").value = 65;
-    document.getElementById("pInXI").checked = existing.filter((x) => x.inXI).length < 11;
-    document.getElementById("pIsCaptain").checked = existing.length === 0;
-    document.getElementById("pIsVC").checked = existing.length === 1;
-    document.getElementById("pCareerSummary").innerHTML = `<span class="gold">Naya player career 0 runs / 0 wickets se start hoga.</span>`;
-    document.getElementById("modalPhotoFrame").innerHTML = `<div class="placeholder">Upload Full-Body Jersey AI Photo (Optional)</div>`;
+    document.getElementById("pCareerSummary").innerHTML = `<span class="gold">Har format (TEST/ODI/T20I) ki Front & Back photo yahan upload kar sakte hain.</span>`;
     document.getElementById("btnSavePlayer").textContent = "Create Player";
     document.getElementById("btnDeletePlayer").style.display = "none";
 
-    updateModalAIPromptLive();
+    applyDraftFlagsToUI();
+    refreshModalPhotos();
     document.getElementById("playerModal").classList.add("open");
   }
 
-  async function openPlayerModal(countryCode, id) {
+  async function openPlayerModal(countryCode, id, preferredFormat) {
     modalMode = "EDIT";
-    pendingCreatePhoto = null;
+    pendingCreatePhotos = null;
     editingPlayerRef = { countryCode, id };
-    const p = (state.playersByCountry[countryCode] || []).find((x) => x.id === id);
+    const p = (state.playersByCountry[countryCode] || []).map(normalizePlayer).find((x) => x.id === id);
     if (!p) return;
-    document.getElementById("modalTitle").textContent = `${p.fullName} (${countryCode}) — Edit & Full Profile`;
+
+    modalActiveFormat = (preferredFormat && preferredFormat !== "ALL")
+      ? preferredFormat
+      : (p.formats.ODI ? "ODI" : p.formats.TEST ? "TEST" : "T20I");
+    modalPromptSide = "front";
+
+    modalDraftFlags = {
+      xiByFormat: { ...p.xiByFormat },
+      captainByFormat: { ...p.captainByFormat },
+      vcByFormat: { ...p.vcByFormat }
+    };
+
+    document.getElementById("modalTitle").textContent = `${p.fullName} (${countryCode}) — Profile & Front/Back Photos`;
     document.getElementById("pFullName").value = p.fullName;
     document.getElementById("pJerseyName").value = p.jerseyName;
     document.getElementById("pJerseyNumber").value = p.jerseyNumber;
@@ -1096,10 +1318,10 @@
     document.getElementById("pRegion").value = p.region;
     document.getElementById("pBatSkill").value = p.batSkill;
     document.getElementById("pBowlSkill").value = p.bowlSkill;
-    document.getElementById("pInXI").checked = !!p.inXI;
-    document.getElementById("pIsCaptain").checked = !!p.isCaptain;
-    document.getElementById("pIsVC").checked = !!p.isVC;
-    document.getElementById("pAIPrompt").value = HQ.buildAIPrompt(p, state.activeKitFormat);
+    document.getElementById("pFmtTEST").checked = !!p.formats.TEST;
+    document.getElementById("pFmtODI").checked  = !!p.formats.ODI;
+    document.getElementById("pFmtT20I").checked = !!p.formats.T20I;
+
     document.getElementById("btnSavePlayer").textContent = "Save Changes";
     document.getElementById("btnDeletePlayer").style.display = "inline-flex";
 
@@ -1108,14 +1330,10 @@
       <b>ODI:</b> ${p.career.ODI.runs}R / ${p.career.ODI.wickets}W ·
       <b>T20I:</b> ${p.career.T20I.runs}R / ${p.career.T20I.wickets}W
     `;
-    await refreshModalPhoto(id);
-    document.getElementById("playerModal").classList.add("open");
-  }
 
-  async function refreshModalPhoto(id) {
-    const frame = document.getElementById("modalPhotoFrame");
-    const photo = modalMode === "CREATE" ? pendingCreatePhoto : await DB.get(DB.playerKey(id));
-    frame.innerHTML = photo ? `<img src="${photo}" alt="Player" />` : `<div class="placeholder">Upload Full-Body Jersey AI Photo</div>`;
+    applyDraftFlagsToUI();
+    await refreshModalPhotos();
+    document.getElementById("playerModal").classList.add("open");
   }
 
   // ==================== TAB 7: GLOBAL IDENTITY + FORMAT-WISE KITS (POINT 8) ====================
@@ -1274,6 +1492,9 @@
   document.getElementById("squadCountrySelect").onchange = (e) => {
     state.activeSquadCountry = e.target.value; renderPlayersTab();
   };
+  document.querySelectorAll("#squadFormatPills .pill").forEach((b) => {
+    b.onclick = () => { state.activeSquadFormat = b.dataset.format; saveState(); renderPlayersTab(); };
+  });
   document.getElementById("venueCountrySelect").onchange = (e) => {
     state.activeVenueCountry = e.target.value; renderStadiumsTab();
   };
@@ -1283,30 +1504,67 @@
   });
 
   document.getElementById("btnAddPlayer").onclick = () => {
-    openCreatePlayerModal(state.activeSquadCountry);
+    openCreatePlayerModal(state.activeSquadCountry, state.activeSquadFormat);
   };
 
   document.getElementById("btnDeleteAllSquad").onclick = () => {
     const cc = state.activeSquadCountry;
-    const list = state.playersByCountry[cc] || [];
-    if (!list.length) return showToast("Squad pehle se khali hai!");
+    const fmt = state.activeSquadFormat;
+    const allList = (state.playersByCountry[cc] || []).map(normalizePlayer);
     const cname = state.countries.find((c) => c.code === cc)?.name || cc;
-    openConfirmDialog(
-      `Delete All ${cname} Players?`,
-      `Kya aap ${cname} squad ke sare ${list.length} players permanently delete karna chahte hain? Iske baad aap naye players create kar sakte hain.`,
-      "Yes, Delete All",
-      "btn-danger",
-      async () => {
-        const toRemove = [...(state.playersByCountry[cc] || [])];
-        state.playersByCountry[cc] = [];
-        saveState();
-        renderAll();
-        showToast(`${cname} ke sare ${toRemove.length} players delete ho gaye!`);
-        for (const p of toRemove) {
-          try { await DB.remove(DB.playerKey(p.id)); } catch {}
+
+    if (fmt === "ALL") {
+      if (!allList.length) return showToast("Squad pehle se khali hai!");
+      openConfirmDialog(
+        `Delete All ${cname} Players?`,
+        `Kya aap ${cname} ke teeno formats (TEST, ODI, T20I) ke sare ${allList.length} players permanently delete karna chahte hain?`,
+        "Yes, Delete All",
+        "btn-danger",
+        async () => {
+          const toRemove = [...allList];
+          state.playersByCountry[cc] = [];
+          saveState();
+          renderAll();
+          showToast(`${cname} ke sare ${toRemove.length} players delete ho gaye!`);
+          for (const p of toRemove) {
+            try { await DB.removeAllPlayerPhotos(p.id); } catch {}
+          }
         }
-      }
-    );
+      );
+    } else {
+      const targetList = allList.filter((p) => p.formats[fmt]);
+      if (!targetList.length) return showToast(`${fmt} squad pehle se khali hai!`);
+      openConfirmDialog(
+        `Clear ${cname} ${fmt} Squad?`,
+        `Kya aap ${cname} ke ${fmt} squad se sare ${targetList.length} players hatana chahte hain? (Jo players sirf ${fmt} me hain wo permanently delete ho jayenge)`,
+        `Yes, Clear ${fmt}`,
+        "btn-danger",
+        async () => {
+          const fullyDeletedIds = [];
+          const remaining = [];
+          allList.forEach((p) => {
+            if (p.formats[fmt]) {
+              p.formats[fmt] = false;
+              p.xiByFormat[fmt] = false;
+              p.captainByFormat[fmt] = false;
+              p.vcByFormat[fmt] = false;
+            }
+            if (p.formats.TEST || p.formats.ODI || p.formats.T20I) {
+              remaining.push(p);
+            } else {
+              fullyDeletedIds.push(p.id);
+            }
+          });
+          state.playersByCountry[cc] = remaining;
+          saveState();
+          renderAll();
+          showToast(`${cname} ${fmt} squad clear ho gaya!`);
+          for (const pid of fullyDeletedIds) {
+            try { await DB.removeAllPlayerPhotos(pid); } catch {}
+          }
+        }
+      );
+    }
   };
 
   // Wire In-App Confirm & Stadium Rename Modals
@@ -1339,50 +1597,80 @@
     document.getElementById("renameVenueModal").classList.remove("open");
   };
 
+  // Modal Format Switcher (TEST / ODI / T20I)
+  document.querySelectorAll("#modalFormatPills .pill").forEach((b) => {
+    b.onclick = () => {
+      syncDraftFlagsFromUI();
+      modalActiveFormat = b.dataset.format;
+      applyDraftFlagsToUI();
+      refreshModalPhotos();
+    };
+  });
+
   ["pFullName", "pJerseyName", "pJerseyNumber", "pRole"].forEach((fid) => {
     document.getElementById(fid).addEventListener("input", updateModalAIPromptLive);
   });
 
   document.getElementById("btnCloseModal").onclick = () => {
-    pendingCreatePhoto = null;
+    pendingCreatePhotos = null;
+    modalDraftFlags = null;
     document.getElementById("playerModal").classList.remove("open");
   };
 
-  document.getElementById("modalPhotoUpload").onchange = async (e) => {
-    const f = e.target.files[0]; if (!f || !editingPlayerRef) return;
+  async function handleSideUpload(side, fileInput) {
+    const f = fileInput.files[0];
+    if (!f || !editingPlayerRef) return;
     const dataUrl = await DB.readFile(f);
     if (modalMode === "CREATE") {
-      pendingCreatePhoto = dataUrl;
-      await refreshModalPhoto(null);
-      showToast("Photo attached! Create Player dabakar save karein.");
+      if (!pendingCreatePhotos) pendingCreatePhotos = emptyPhotoDraft();
+      pendingCreatePhotos[modalActiveFormat][side] = dataUrl;
+      await refreshModalPhotos();
+      showToast(`${modalActiveFormat} ${side.toUpperCase()} photo attached!`);
     } else {
-      await DB.save(DB.playerKey(editingPlayerRef.id), dataUrl);
-      await refreshModalPhoto(editingPlayerRef.id);
+      await DB.savePlayerPhoto(editingPlayerRef.id, modalActiveFormat, side, dataUrl);
+      await refreshModalPhotos();
       renderPlayersTab();
-      showToast("Full-body AI player photo saved!");
+      showToast(`${modalActiveFormat} ${side.toUpperCase()} photo saved!`);
     }
-    e.target.value = "";
-  };
+    fileInput.value = "";
+  }
 
-  document.getElementById("btnClearPlayerPhoto").onclick = async () => {
+  async function handleSideClear(side) {
     if (!editingPlayerRef) return;
     if (modalMode === "CREATE") {
-      pendingCreatePhoto = null;
-      await refreshModalPhoto(null);
+      if (pendingCreatePhotos) pendingCreatePhotos[modalActiveFormat][side] = null;
+      await refreshModalPhotos();
     } else {
-      await DB.remove(DB.playerKey(editingPlayerRef.id));
-      await refreshModalPhoto(editingPlayerRef.id);
+      await DB.removePlayerPhoto(editingPlayerRef.id, modalActiveFormat, side);
+      await refreshModalPhotos();
       renderPlayersTab();
     }
-    showToast("Photo removed");
-  };
+    showToast(`${modalActiveFormat} ${side.toUpperCase()} photo removed`);
+  }
+
+  document.getElementById("modalFrontUpload").onchange = (e) => handleSideUpload("front", e.target);
+  document.getElementById("modalBackUpload").onchange  = (e) => handleSideUpload("back", e.target);
+  document.getElementById("btnClearFrontPhoto").onclick = () => handleSideClear("front");
+  document.getElementById("btnClearBackPhoto").onclick  = () => handleSideClear("back");
 
   document.getElementById("btnSavePlayer").onclick = async () => {
     if (!editingPlayerRef) return;
+    syncDraftFlagsFromUI();
     const cc = editingPlayerRef.countryCode;
-    const list = state.playersByCountry[cc] || (state.playersByCountry[cc] = []);
+    const list = (state.playersByCountry[cc] || (state.playersByCountry[cc] = [])).map(normalizePlayer);
+    state.playersByCountry[cc] = list;
+
     const fullName = document.getElementById("pFullName").value.trim();
     if (!fullName) return showToast("Player ka Full Name likhein!");
+
+    const formats = {
+      TEST: document.getElementById("pFmtTEST").checked,
+      ODI:  document.getElementById("pFmtODI").checked,
+      T20I: document.getElementById("pFmtT20I").checked
+    };
+    if (!formats.TEST && !formats.ODI && !formats.T20I) {
+      return showToast("Kam se kam ek format (TEST, ODI ya T20I) select karein!");
+    }
 
     const jerseyName = (document.getElementById("pJerseyName").value.trim() || fullName.split(" ").pop() || "PLAYER").toUpperCase();
     const jerseyNumber = Math.min(99, Math.max(1, Number(document.getElementById("pJerseyNumber").value) || 1));
@@ -1390,27 +1678,53 @@
     const region = document.getElementById("pRegion").value.trim() || (cc === "ABR" ? "Samayun" : cc);
     const batSkill = Math.min(99, Math.max(20, Number(document.getElementById("pBatSkill").value) || 75));
     const bowlSkill = Math.min(99, Math.max(20, Number(document.getElementById("pBowlSkill").value) || 65));
-    const inXI = document.getElementById("pInXI").checked;
-    const isCap = document.getElementById("pIsCaptain").checked;
-    const isVC = document.getElementById("pIsVC").checked;
 
-    if (isCap) list.forEach((x) => { x.isCaptain = false; });
-    if (isVC) list.forEach((x) => { x.isVC = false; });
+    const xiByFormat = {
+      TEST: formats.TEST && !!modalDraftFlags.xiByFormat.TEST,
+      ODI:  formats.ODI  && !!modalDraftFlags.xiByFormat.ODI,
+      T20I: formats.T20I && !!modalDraftFlags.xiByFormat.T20I
+    };
+    const captainByFormat = {
+      TEST: formats.TEST && !!modalDraftFlags.captainByFormat.TEST,
+      ODI:  formats.ODI  && !!modalDraftFlags.captainByFormat.ODI,
+      T20I: formats.T20I && !!modalDraftFlags.captainByFormat.T20I
+    };
+    const vcByFormat = {
+      TEST: formats.TEST && !!modalDraftFlags.vcByFormat.TEST,
+      ODI:  formats.ODI  && !!modalDraftFlags.vcByFormat.ODI,
+      T20I: formats.T20I && !!modalDraftFlags.vcByFormat.T20I
+    };
+
+    // Ensure unique Captain / Vice-Captain per format
+    ["TEST", "ODI", "T20I"].forEach((f) => {
+      if (captainByFormat[f]) list.forEach((x) => { x.captainByFormat[f] = false; });
+      if (vcByFormat[f]) list.forEach((x) => { x.vcByFormat[f] = false; });
+    });
 
     if (modalMode === "CREATE") {
       const nid = cc + "_" + String(Date.now()).slice(-6);
-      list.push({
+      list.push(normalizePlayer({
         id: nid, countryCode: cc, fullName, jerseyName, jerseyNumber, role, region,
-        batSkill, bowlSkill, inXI, isCaptain: isCap, isVC: isVC,
+        batSkill, bowlSkill,
+        formats, xiByFormat, captainByFormat, vcByFormat,
+        inXI: xiByFormat.ODI || xiByFormat.TEST || xiByFormat.T20I,
+        isCaptain: captainByFormat.ODI || captainByFormat.TEST || captainByFormat.T20I,
+        isVC: vcByFormat.ODI || vcByFormat.TEST || vcByFormat.T20I,
         career: {
           TEST: { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 },
           ODI:  { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 },
           T20I: { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 }
         }
-      });
-      if (pendingCreatePhoto) {
-        await DB.save(DB.playerKey(nid), pendingCreatePhoto);
-        pendingCreatePhoto = null;
+      }));
+      if (pendingCreatePhotos) {
+        for (const f of ["TEST", "ODI", "T20I"]) {
+          for (const s of ["front", "back"]) {
+            if (pendingCreatePhotos[f][s]) {
+              await DB.savePlayerPhoto(nid, f, s, pendingCreatePhotos[f][s]);
+            }
+          }
+        }
+        pendingCreatePhotos = null;
       }
       saveState();
       document.getElementById("playerModal").classList.remove("open");
@@ -1422,34 +1736,49 @@
       list[idx] = {
         ...list[idx],
         fullName, jerseyName, jerseyNumber, role, region,
-        batSkill, bowlSkill, inXI, isCaptain: isCap, isVC: isVC
+        batSkill, bowlSkill,
+        formats, xiByFormat, captainByFormat, vcByFormat,
+        inXI: xiByFormat.ODI || xiByFormat.TEST || xiByFormat.T20I,
+        isCaptain: captainByFormat.ODI || captainByFormat.TEST || captainByFormat.T20I,
+        isVC: vcByFormat.ODI || vcByFormat.TEST || vcByFormat.T20I
       };
       saveState();
       document.getElementById("playerModal").classList.remove("open");
       renderAll();
-      showToast("Player profile updated!");
+      showToast("Player profile & format squads updated!");
     }
   };
 
   document.getElementById("btnDeletePlayer").onclick = async () => {
     if (!editingPlayerRef || modalMode === "CREATE") return;
-    state.playersByCountry[editingPlayerRef.countryCode] = (state.playersByCountry[editingPlayerRef.countryCode] || []).filter((x) => x.id !== editingPlayerRef.id);
-    await DB.remove(DB.playerKey(editingPlayerRef.id));
+    const targetId = editingPlayerRef.id;
+    const cc = editingPlayerRef.countryCode;
+    state.playersByCountry[cc] = (state.playersByCountry[cc] || []).filter((x) => x.id !== targetId);
+    await DB.removeAllPlayerPhotos(targetId);
     saveState();
     document.getElementById("playerModal").classList.remove("open");
     renderAll();
     showToast("Player deleted!");
   };
-  document.getElementById("btnCopyPrompt").onclick = async () => {
-    try { await navigator.clipboard.writeText(document.getElementById("pAIPrompt").value); showToast("AI Prompt copied!"); }
+
+  document.getElementById("btnCopyFrontPrompt").onclick = async () => {
+    modalPromptSide = "front";
+    updateModalAIPromptLive();
+    try { await navigator.clipboard.writeText(document.getElementById("pAIPrompt").value); showToast(`${modalActiveFormat} Front AI Prompt copied!`); }
+    catch { showToast("Select & copy prompt"); }
+  };
+  document.getElementById("btnCopyBackPrompt").onclick = async () => {
+    modalPromptSide = "back";
+    updateModalAIPromptLive();
+    try { await navigator.clipboard.writeText(document.getElementById("pAIPrompt").value); showToast(`${modalActiveFormat} Back AI Prompt copied!`); }
     catch { showToast("Select & copy prompt"); }
   };
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 5, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 6, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v5_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v6_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
