@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ — Official Cricket Management & World Cup</title>
-  <!-- Flat root path so mobile GitHub uploads NEVER break with 404 -->
+  <title>ABRISTAN Cricket HQ v3 — World Cup, ACL T10, Rankings & Record Book</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -15,7 +14,7 @@
       <div class="brand-logo-box" id="headerBoardLogo">ACB</div>
       <div class="brand">
         <h1>ABRISTAN CRICKET HQ</h1>
-        <p>15 Venues · 25 Nations · 24-Team World Cup · Format Kits</p>
+        <p>Rank #25 Climb · 24-Team Super 12 WC · ACL Auction · Record Book</p>
       </div>
     </div>
     <div class="header-actions">
@@ -35,34 +34,26 @@
   <!-- TAB 1: HQ & MATCH CENTER -->
   <section id="tab-hq" class="tab-panel active">
     <div class="kpi-grid">
-      <div class="kpi-box"><div class="k-label">Board Fund</div><div class="k-val gold" id="kpiFund">555M</div><div class="k-sub">Abristani Dinar</div></div>
-      <div class="kpi-box"><div class="k-label">Matches</div><div class="k-val" id="kpiMatches">0</div><div class="k-sub">International</div></div>
-      <div class="kpi-box"><div class="k-label">ABRISTAN Wins</div><div class="k-val green" id="kpiWins">0</div><div class="k-sub">All Formats</div></div>
-      <div class="kpi-box"><div class="k-label">Playing XI</div><div class="k-val blue" id="kpiXI">11/11</div><div class="k-sub" id="kpiCaptain">SHAAN #7</div></div>
+      <div class="kpi-box"><div class="k-label">TEST Rank</div><div class="k-val gold" id="kpiTestRank">#25</div><div class="k-sub">ABRISTAN</div></div>
+      <div class="kpi-box"><div class="k-label">ODI Rank</div><div class="k-val gold" id="kpiOdiRank">#25</div><div class="k-sub">ABRISTAN</div></div>
+      <div class="kpi-box"><div class="k-label">T20I Rank</div><div class="k-val gold" id="kpiT20Rank">#25</div><div class="k-sub">ABRISTAN</div></div>
+      <div class="kpi-box"><div class="k-label">Matches Logged</div><div class="k-val green" id="kpiTotalMatches">0</div><div class="k-sub">Record Book</div></div>
     </div>
 
     <div class="card">
-      <div class="section-title">
-        <span>International Match Center</span>
-        <button class="btn btn-sm" id="btnSponsorBoost">+25M Sponsor Deal</button>
-      </div>
+      <div class="section-title"><span>International Match Center (Live Milestone Commentary)</span></div>
       <div class="form-grid">
         <div class="field">
           <label>Format</label>
           <select id="matchFormat">
             <option value="T20I">T20I (20 Overs)</option>
             <option value="ODI" selected>ODI (50 Overs)</option>
-            <option value="TEST">TEST (2 Innings Each)</option>
+            <option value="TEST">TEST (2 Innings)</option>
           </select>
         </div>
-        <div class="field">
-          <label>Opponent (24 Rivals)</label>
-          <select id="matchOpponent"></select>
-        </div>
-        <div class="field">
-          <label>Official ABRISTAN Stadium (15 Venues)</label>
-          <select id="matchVenue"></select>
-        </div>
+        <div class="field"><label>Opponent (24 Real Squads)</label><select id="matchOpponent"></select></div>
+        <div class="field"><label>Host Country</label><select id="matchHostCountry"></select></div>
+        <div class="field"><label>Venue (5–15 Stadiums)</label><select id="matchVenue"></select></div>
       </div>
       <button class="btn btn-gold" id="btnPlayMatch" style="width:100%;">Play International Match</button>
     </div>
@@ -70,130 +61,160 @@
     <div class="card" id="liveMatchContainer"></div>
   </section>
 
-  <!-- TAB 2: 24-TEAM WORLD CUP (FROM 25 NATIONS) -->
+  <!-- TAB 2: 24-TEAM WORLD CUP (HOST SELECT + 4x6 GROUPS -> SUPER 12 (4x3) -> QF -> SF -> FINAL) -->
   <section id="tab-worldcup" class="tab-panel">
     <div class="card">
       <div class="section-title">
-        <span>25 Nations -> 24-Team World Cup</span>
-        <span class="gold" id="wcStageBadge" style="font-size:0.78rem;">Stage: GROUPS</span>
+        <span>24-Team World Cup</span>
+        <span class="gold" id="wcStageBadge" style="font-size:0.75rem;"></span>
       </div>
       <div class="form-grid">
+        <div class="field"><label>Host Country (5–15 Stadiums)</label><select id="wcHostSelect"></select></div>
         <div class="field">
-          <label>World Cup Format</label>
-          <select id="wcFormatSelect">
-            <option value="ODI" selected>ODI World Cup</option>
-            <option value="T20I">T20 World Cup</option>
-          </select>
+          <label>Format</label>
+          <select id="wcFormatSelect"><option value="ODI" selected>ODI World Cup</option><option value="T20I">T20 World Cup</option></select>
         </div>
-        <div class="field">
-          <label>25th Country (Sits Out of 24-Team WC)</label>
-          <select id="excludeSelect"></select>
-        </div>
+        <div class="field"><label>25th Team (Sits Out)</label><select id="wcExcludeSelect"></select></div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-gold" id="btnAdvanceWC">Simulate Next World Cup Stage</button>
+        <button class="btn btn-gold" id="btnAdvanceWC">Simulate Next Stage</button>
         <button class="btn" id="btnDrawWC">New 24-Team Draw</button>
       </div>
     </div>
 
     <div class="card">
-      <div class="section-title"><span>All 25 Registered Countries</span></div>
-      <div class="country-grid" id="countriesGrid"></div>
+      <div class="section-title"><span>Host Country Stadiums & Records</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Stadium</th><th>City</th><th>Matches</th><th>Highest Total</th><th>Top Scorer</th></tr></thead>
+          <tbody id="wcHostVenuesBody"></tbody>
+        </table>
+      </div>
     </div>
 
     <div class="card">
-      <div class="section-title">
-        <span>Group Stage (6 Groups × 4 Teams)</span>
-        <span class="muted">Top 2 + 4 Best 3rd -> R16 -> QF -> SF -> Final</span>
-      </div>
+      <div class="section-title"><span>Stage 1: 4 Groups × 6 Teams (3 In -> Super 12 · 3 Out)</span></div>
       <div class="wc-groups" id="wcGroupsGrid"></div>
     </div>
 
     <div class="card">
-      <div class="section-title"><span>Knockout Stage & Official Finals Venues</span></div>
+      <div class="section-title"><span>Stage 2: Super 12 — 4 Groups × 3 Teams (2 In -> QF · 1 Out)</span></div>
+      <div class="wc-groups" id="wcSuper12Grid"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span>Stage 3: Knockouts (Quarter-Finals -> Semi-Finals -> Final)</span></div>
       <div id="wcKnockoutsBox"></div>
     </div>
   </section>
 
-  <!-- TAB 3: SQUAD & FULL-PHOTO PROFILES -->
-  <section id="tab-players" class="tab-panel">
-    <div class="section-title">
-      <span>ABRISTAN Squad & Full-Photo Profiles</span>
-      <button class="btn btn-gold" id="btnAddPlayer">+ Add Player</button>
-    </div>
-    <div class="grid-players" id="playersGrid"></div>
-  </section>
-
-  <!-- TAB 4: FORMAT-WISE KITS & MEDIA -->
-  <section id="tab-kits" class="tab-panel">
-    <div class="section-title">
-      <span>Format-Wise Kit & Media Uploader</span>
-      <span class="muted">TEST, ODI aur T20I ki alag photos offline IndexedDB me save hoti hain</span>
-    </div>
-    <div class="pill-row" id="formatPills">
-      <button class="pill" data-format="TEST">TEST Format</button>
-      <button class="pill active" data-format="ODI">ODI Format</button>
-      <button class="pill" data-format="T20I">T20I Format</button>
-    </div>
-    <div class="grid-assets" id="assetsGrid"></div>
-  </section>
-
-  <!-- TAB 5: OFFICIAL 15 STADIUMS -->
-  <section id="tab-stadiums" class="tab-panel">
-    <div class="section-title">
-      <span>ABRISTAN Official Venues (5 Regions · 15 Stadiums)</span>
-    </div>
-    <div class="pill-row" id="regionPills"></div>
-    <div class="grid-stadiums" id="stadiumsGrid"></div>
-  </section>
-
-  <!-- TAB 6: RANKINGS, ACL T10 & RECORD BOOK -->
-  <section id="tab-more" class="tab-panel">
+  <!-- TAB 3: DEDICATED ACL T10 (AUCTION, SCHEDULE, POINTS TABLE/RANKINGS, RECORDS) -->
+  <section id="tab-acl" class="tab-panel">
     <div class="card">
-      <div class="section-title"><span>25-Nation ICC / ACB World Rankings</span></div>
+      <div class="section-title">
+        <span>ABRISTAN Champions League (ACL T10)</span>
+        <select id="aclUserTeamSelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:5px 8px;border-radius:7px;font-size:0.76rem;"></select>
+      </div>
+      <div class="pill-row" id="aclSubPills">
+        <button class="pill active" data-sub="AUCTION">Live Auction</button>
+        <button class="pill" data-sub="SCHEDULE">Schedule</button>
+        <button class="pill" data-sub="TABLE">Points Table / Rankings</button>
+        <button class="pill" data-sub="RECORDS">ACL Records</button>
+      </div>
+      <div id="aclContentBox"></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: DEDICATED INTERNATIONAL RANKINGS (ABRISTAN STARTS #25 LAST) -->
+  <section id="tab-rankings" class="tab-panel">
+    <div class="card">
+      <div class="section-title"><span>International Team Rankings (25 Nations)</span></div>
       <div class="pill-row" id="rankPills">
-        <button class="pill" data-format="TEST">TEST Rankings</button>
-        <button class="pill active" data-format="ODI">ODI Rankings</button>
-        <button class="pill" data-format="T20I">T20I Rankings</button>
+        <button class="pill" data-format="TEST">TEST</button>
+        <button class="pill active" data-format="ODI">ODI</button>
+        <button class="pill" data-format="T20I">T20I</button>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Rank</th><th>Country</th><th>Tier</th><th>Rating</th></tr></thead>
+          <thead><tr><th>Rank</th><th>Country</th><th>Status</th><th>Rating</th></tr></thead>
           <tbody id="rankingsBody"></tbody>
         </table>
       </div>
     </div>
 
-    <div class="card">
-      <div class="section-title">
-        <span>ABRISTAN Champions League (10-Team T10)</span>
-        <button class="btn btn-gold btn-sm" id="btnSimACL">Simulate T10 Season</button>
+    <div class="row-2">
+      <div class="card">
+        <div class="section-title"><span>Top 10 Batters</span></div>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>Runs</th><th>Skill</th></tr></thead><tbody id="topBatRankBody"></tbody></table></div>
       </div>
-      <div class="muted" id="aclChampionText" style="margin-bottom:8px;"></div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>#</th><th>Franchise</th><th>Home City</th><th>Squad Rule</th><th>Rating</th></tr></thead>
-          <tbody id="aclBody"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="section-title"><span>Universal Record Book & Match History</span></div>
-      <div style="font-size:0.8rem;margin-bottom:10px;">
-        Highest Individual Score: <b class="gold" id="recHighScore"></b>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Format</th><th>Match</th><th>Venue</th><th>Result</th></tr></thead>
-          <tbody id="historyBody"></tbody>
-        </table>
+      <div class="card">
+        <div class="section-title"><span>Top 10 Bowlers</span></div>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>Wkts</th><th>Skill</th></tr></thead><tbody id="topBowlRankBody"></tbody></table></div>
       </div>
     </div>
   </section>
+
+  <!-- TAB 5: DEDICATED UNIVERSAL RECORD BOOK -->
+  <section id="tab-records" class="tab-panel">
+    <div class="card">
+      <div class="section-title"><span>Universal Record Book (All Formats · All Players · H2H · Venues)</span></div>
+      <div class="pill-row" id="recSubPills">
+        <button class="pill active" data-sub="CAREER">Player Career</button>
+        <button class="pill" data-sub="H2H">Head-to-Head</button>
+        <button class="pill" data-sub="STADIUMS">Stadium Records</button>
+        <button class="pill" data-sub="HISTORY">Match History</button>
+      </div>
+      <div id="recordsContentBox"></div>
+    </div>
+  </section>
+
+  <!-- TAB 6: SQUADS (ALL 25 COUNTRIES — RENAME ANY PLAYER + FULL PHOTO PROFILE) -->
+  <section id="tab-players" class="tab-panel">
+    <div class="section-title">
+      <span>Squads & Full-Photo Profiles (Rename Any Player)</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <select id="squadCountrySelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
+        <button class="btn btn-gold btn-sm" id="btnAddPlayer">+ Add Player</button>
+      </div>
+    </div>
+    <div class="grid-players" id="playersGrid"></div>
+  </section>
+
+  <!-- TAB 7: GLOBAL IDENTITY (1 UPLOAD = ALL FORMATS) + FORMAT-WISE KITS -->
+  <section id="tab-kits" class="tab-panel">
+    <div class="card">
+      <div class="section-title">
+        <span>National Identity (Same Across ALL Formats)</span>
+        <span class="muted">Flag, Symbol & Board Logo ek hi baar upload hoga</span>
+      </div>
+      <div class="grid-assets" id="globalAssetsGrid"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>Format-Wise Playing Kit & Gear</span>
+        <span class="muted">Jersey, Helmet, Bat aur Ball har format ke alag</span>
+      </div>
+      <div class="pill-row" id="formatPills">
+        <button class="pill" data-format="TEST">TEST Kit</button>
+        <button class="pill active" data-format="ODI">ODI Kit</button>
+        <button class="pill" data-format="T20I">T20I Kit</button>
+      </div>
+      <div class="grid-assets" id="formatAssetsGrid"></div>
+    </div>
+  </section>
+
+  <!-- TAB 8: VENUES (ALL 25 COUNTRIES — RENAME ANY STADIUM OR CITY) -->
+  <section id="tab-stadiums" class="tab-panel">
+    <div class="section-title">
+      <span>Official Stadiums & Cities (Rename Any Venue / City)</span>
+      <select id="venueCountrySelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
+    </div>
+    <div class="grid-stadiums" id="stadiumsGrid"></div>
+  </section>
 </main>
 
-<!-- PLAYER FULL-PHOTO PROFILE MODAL -->
+<!-- PLAYER FULL-PHOTO & RENAME MODAL -->
 <div class="modal-backdrop" id="playerModal">
   <div class="modal">
     <div class="section-title">
@@ -202,56 +223,42 @@
     </div>
     <div class="modal-grid">
       <div>
-        <div class="full-photo-frame" id="modalPhotoFrame">
-          <div class="placeholder">Full-body ABRISTAN jersey AI photo upload karein</div>
-        </div>
+        <div class="full-photo-frame" id="modalPhotoFrame"><div class="placeholder">Upload Full-Body AI Photo</div></div>
         <div style="display:flex;gap:6px;margin-top:8px;">
           <label class="file-label" for="modalPhotoUpload">Upload Full AI Photo</label>
           <input type="file" id="modalPhotoUpload" accept="image/*" />
           <button class="btn btn-danger btn-sm" id="btnClearPlayerPhoto">Remove</button>
         </div>
-        <div style="margin-top:10px;">
-          <div class="muted">Active Kit (<span id="modalKitFormat">ODI</span>):</div>
-          <div class="mini-kit-strip" id="modalKitStrip"></div>
-        </div>
+        <div class="muted" id="pCareerSummary" style="margin-top:9px;line-height:1.5;"></div>
       </div>
 
       <div>
-        <div class="field"><label>Full Player Name</label><input type="text" id="pFullName" /></div>
+        <div class="field"><label>Player Full Name (Rename)</label><input type="text" id="pFullName" /></div>
         <div class="row-2">
           <div class="field"><label>Jersey Name</label><input type="text" id="pJerseyName" maxlength="16" /></div>
-          <div class="field"><label>Jersey Number (1-99)</label><input type="number" id="pJerseyNumber" min="1" max="99" /></div>
+          <div class="field"><label>Jersey Number</label><input type="number" id="pJerseyNumber" min="1" max="99" /></div>
         </div>
         <div class="row-2">
           <div class="field"><label>Role</label><input type="text" id="pRole" /></div>
-          <div class="field">
-            <label>Region</label>
-            <select id="pRegion">
-              <option value="Samayun">Samayun</option>
-              <option value="Paristan">Paristan</option>
-              <option value="Kohistan">Kohistan</option>
-              <option value="Al Nooriz">Al Nooriz</option>
-              <option value="Zanooriz">Zanooriz</option>
-            </select>
-          </div>
+          <div class="field"><label>Region / City</label><input type="text" id="pRegion" /></div>
         </div>
         <div class="row-2">
           <div class="field"><label>Batting Skill (20-99)</label><input type="number" id="pBatSkill" min="20" max="99" /></div>
           <div class="field"><label>Bowling Skill (20-99)</label><input type="number" id="pBowlSkill" min="20" max="99" /></div>
         </div>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 10px;font-size:0.78rem;">
+        <div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 9px;font-size:0.78rem;">
           <label><input type="checkbox" id="pInXI" /> Playing XI</label>
           <label><input type="checkbox" id="pIsCaptain" /> Captain</label>
           <label><input type="checkbox" id="pIsVC" /> Vice-Captain</label>
         </div>
         <div class="field">
-          <label>AI Photo Generator Prompt (ABRISTAN Jersey · Full Body)</label>
+          <label>AI Photo Generator Prompt</label>
           <textarea id="pAIPrompt" rows="3" readonly></textarea>
-          <button class="btn btn-sm" id="btnCopyPrompt" style="margin-top:6px;">Copy AI Photo Prompt</button>
+          <button class="btn btn-sm" id="btnCopyPrompt" style="margin-top:5px;">Copy AI Prompt</button>
         </div>
-        <div style="display:flex;gap:8px;justify-content:space-between;margin-top:10px;">
+        <div style="display:flex;gap:8px;justify-content:space-between;margin-top:8px;">
           <button class="btn btn-danger" id="btnDeletePlayer">Delete</button>
-          <button class="btn btn-primary" id="btnSavePlayer">Save Profile</button>
+          <button class="btn btn-primary" id="btnSavePlayer">Save Changes</button>
         </div>
       </div>
     </div>
@@ -261,24 +268,24 @@
 <nav class="bottom-nav">
   <button class="nav-btn active" data-tab="tab-hq">HQ/Match</button>
   <button class="nav-btn" data-tab="tab-worldcup">World Cup</button>
-  <button class="nav-btn" data-tab="tab-players">Players</button>
+  <button class="nav-btn" data-tab="tab-acl">ACL T10</button>
+  <button class="nav-btn" data-tab="tab-rankings">Rankings</button>
+  <button class="nav-btn" data-tab="tab-records">Records</button>
+  <button class="nav-btn" data-tab="tab-players">Squads</button>
   <button class="nav-btn" data-tab="tab-kits">Kits</button>
-  <button class="nav-btn" data-tab="tab-stadiums">Stadiums</button>
-  <button class="nav-btn" data-tab="tab-more">Rank/ACL</button>
+  <button class="nav-btn" data-tab="tab-stadiums">Venues</button>
 </nav>
 
-<!-- Flat root JS files: upload all 6 files directly into your GitHub repo root -->
 <script src="./abristan_data.js"></script>
 <script src="./asset_db.js"></script>
 <script src="./match_engine.js"></script>
 <script src="./app.js"></script>
 <script>
-  // Safety check in case any file was missed during upload
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing Files Detected:</b> Ensure all 6 files (<code>index.html</code>, <code>style.css</code>, <code>abristan_data.js</code>, <code>asset_db.js</code>, <code>match_engine.js</code>, <code>app.js</code>) are uploaded together in the <b>same root folder</b> of your GitHub repository.";
+      box.innerHTML = "<b>Missing Files:</b> Upload all 6 files (index.html, style.css, abristan_data.js, asset_db.js, match_engine.js, app.js) into the same root folder.";
     }
   });
 </script>

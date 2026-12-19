@@ -1,238 +1,259 @@
-// File: match_engine.js (Place in same root folder as index.html)
+// File: match_engine.js (Flat root file)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
-  function rand(min, max) {
-    return Math.random() * (max - min) + min;
+  const RUN_MILESTONES = [500, 1000, 2000, 3000, 4000, 5000, 7500, 10000, 12000, 15000];
+  const WKT_MILESTONES = [25, 50, 100, 150, 200, 250, 300, 400, 500];
+
+  function fmtOvers(balls) { return `${Math.floor(balls / 6)}.${balls % 6}`; }
+
+  function nextMilestone(val, list) {
+    for (const m of list) {
+      if (val < m) return m;
+    }
+    return null;
   }
 
-  function formatOvers(balls) {
-    return `${Math.floor(balls / 6)}.${balls % 6}`;
-  }
-
-  function simulateInnings(battingTeamName, batRating, bowlRating, maxOvers, pitch, target, squadPlayers) {
+  function simulateInnings(teamName, batSquad, bowlSquad, format, maxOvers, pitch, target) {
     const maxBalls = maxOvers * 6;
-    let runs = 0;
-    let wickets = 0;
-    let balls = 0;
+    let runs = 0, wickets = 0, balls = 0;
     const commentary = [];
 
-    // Build 11 batters
-    const batters = (squadPlayers && squadPlayers.length >= 11)
-      ? squadPlayers.slice(0, 11).map((p) => ({
-          id: p.id, name: p.fullName, runs: 0, balls: 0, fours: 0, sixes: 0, out: false, batSkill: p.batSkill
-        }))
-      : Array.from({ length: 11 }, (_, i) => ({
-          id: `${battingTeamName}_${i + 1}`,
-          name: `${battingTeamName} Batter ${i + 1}`,
-          runs: 0, balls: 0, fours: 0, sixes: 0, out: false,
-          batSkill: Math.max(45, Math.round(batRating - i * 3 + rand(-4, 4)))
-        }));
+    const batters = batSquad.slice(0, 11).map((p) => {
+      const priorRuns = (p.career && p.career[format]) ? p.career[format].runs : 0;
+      const targetCareerM = nextMilestone(priorRuns, RUN_MILESTONES);
+      return {
+        id: p.id, name: p.fullName, batSkill: p.batSkill,
+        runs: 0, balls: 0, fours: 0, sixes: 0, out: false,
+        priorRuns, targetCareerM, nearCareerWarned: false, hitCareerDone: false,
+        near50Warned: false, hit50: false, near100Warned: false, hit100: false
+      };
+    });
 
-    let striker = 0;
-    let nonStriker = 1;
-    let nextBatter = 2;
+    const bowlersPool = [...bowlSquad]
+      .sort((a, b) => b.bowlSkill - a.bowlSkill)
+      .slice(0, 6)
+      .map((p) => {
+        const priorW = (p.career && p.career[format]) ? p.career[format].wickets : 0;
+        const targetWktM = nextMilestone(priorW, WKT_MILESTONES);
+        return {
+          id: p.id, name: p.fullName, bowlSkill: p.bowlSkill,
+          balls: 0, runs: 0, wickets: 0,
+          priorW, targetWktM, nearWktWarned: false, hitWktDone: false, near5ferWarned: false, hit5fer: false
+        };
+      });
 
+    // Pre-innings milestone watch commentary
+    batters.slice(0, 5).forEach((b) => {
+      if (b.targetCareerM && (b.targetCareerM - b.priorRuns) <= 45) {
+        commentary.push({
+          type: "milestone-near",
+          text: `[MILESTONE WATCH] ${b.name} needs just ${b.targetCareerM - b.priorRuns} runs to reach ${b.targetCareerM} ${format} career runs!`
+        });
+      }
+    });
+    bowlersPool.slice(0, 4).forEach((bw) => {
+      if (bw.targetWktM && (bw.targetWktM - bw.priorW) <= 3) {
+        commentary.push({
+          type: "milestone-near",
+          text: `[MILESTONE WATCH] ${bw.name} is ${bw.targetWktM - bw.priorW} wicket(s) away from ${bw.targetWktM} ${format} career wickets!`
+        });
+      }
+    });
+
+    let striker = 0, nonStriker = 1, nextBat = 2;
+    const isTest = format === "TEST";
+    const isT20 = format === "T20I" || format === "T10";
     const pitchBatBoost = (pitch.batting - 6) * 0.012;
-    const pitchWicketBoost = ((pitch.pace + pitch.spin + pitch.swing) / 3 - 6) * 0.004;
-    const isTest = maxOvers >= 90;
-    const isT20 = maxOvers <= 20;
+    const pitchBowlBoost = ((pitch.pace + pitch.spin + pitch.swing) / 3 - 6) * 0.004;
 
     while (balls < maxBalls && wickets < 10) {
       if (target !== null && runs >= target) break;
 
+      const overIdx = Math.floor(balls / 6);
+      const bowler = bowlersPool[overIdx % bowlersPool.length];
       balls++;
+      bowler.balls++;
+
       const cur = batters[striker];
       cur.balls++;
 
-      const skillEdge = (cur.batSkill - bowlRating) / 250;
-      let wicketChance = (isTest ? 0.022 : isT20 ? 0.052 : 0.032) + pitchWicketBoost - skillEdge * 0.6;
-      wicketChance = Math.min(0.11, Math.max(0.012, wicketChance));
+      const edge = (cur.batSkill - bowler.bowlSkill) / 240;
+      let wChance = (isTest ? 0.023 : isT20 ? 0.05 : 0.032) + pitchBowlBoost - edge * 0.65;
+      wChance = Math.min(0.11, Math.max(0.012, wChance));
 
-      const r = Math.random();
-      if (r < wicketChance) {
+      if (Math.random() < wChance) {
         wickets++;
         cur.out = true;
-        if (commentary.length < 40 || wickets >= 8) {
-          commentary.unshift({ type: "wicket", text: `${formatOvers(balls)} ov — WICKET! ${cur.name} departs for ${cur.runs} (${cur.balls}). Score: ${runs}/${wickets}` });
+        bowler.wickets++;
+        const totW = bowler.priorW + bowler.wickets;
+
+        commentary.unshift({
+          type: "wicket",
+          text: `${fmtOvers(balls)} ov — WICKET! ${bowler.name} removes ${cur.name} for ${cur.runs} (${cur.balls}). Score: ${runs}/${wickets}`
+        });
+
+        // Bowler Milestone Watch & Achieved
+        if (bowler.targetWktM && !bowler.hitWktDone && totW === bowler.targetWktM) {
+          bowler.hitWktDone = true;
+          commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] ${bowler.name} claims ${bowler.targetWktM} career ${format} wickets!` });
+        } else if (bowler.targetWktM && !bowler.nearWktWarned && (bowler.targetWktM - totW) === 1) {
+          bowler.nearWktWarned = true;
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${bowler.name} is now just 1 wicket away from ${bowler.targetWktM} ${format} wickets!` });
         }
-        if (nextBatter < 11) {
-          striker = nextBatter++;
-        } else {
-          break;
-        }
-      } else {
-        const scoringRoll = Math.random() + pitchBatBoost + skillEdge;
-        let run = 0;
-        if (isT20) {
-          if (scoringRoll > 0.92) run = 6;
-          else if (scoringRoll > 0.78) run = 4;
-          else if (scoringRoll > 0.68) run = 2;
-          else if (scoringRoll > 0.36) run = 1;
-        } else if (isTest) {
-          if (scoringRoll > 0.97) run = 6;
-          else if (scoringRoll > 0.87) run = 4;
-          else if (scoringRoll > 0.78) run = 2;
-          else if (scoringRoll > 0.54) run = 1;
-        } else {
-          if (scoringRoll > 0.95) run = 6;
-          else if (scoringRoll > 0.83) run = 4;
-          else if (scoringRoll > 0.73) run = 2;
-          else if (scoringRoll > 0.43) run = 1;
+        if (bowler.wickets === 4 && !bowler.near5ferWarned) {
+          bowler.near5ferWarned = true;
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${bowler.name} has 4/${bowler.runs} — 1 wicket away from a 5-wicket haul!` });
+        } else if (bowler.wickets === 5 && !bowler.hit5fer) {
+          bowler.hit5fer = true;
+          commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] FIVE-FOR! ${bowler.name} completes 5/${bowler.runs}!` });
         }
 
-        runs += run;
-        cur.runs += run;
-        if (run === 4) {
+        if (nextBat < 11) striker = nextBat++;
+        else break;
+      } else {
+        const roll = Math.random() + pitchBatBoost + edge;
+        let r = 0;
+        if (isT20) {
+          if (roll > 0.91) r = 6; else if (roll > 0.77) r = 4; else if (roll > 0.66) r = 2; else if (roll > 0.35) r = 1;
+        } else if (isTest) {
+          if (roll > 0.97) r = 6; else if (roll > 0.86) r = 4; else if (roll > 0.77) r = 2; else if (roll > 0.52) r = 1;
+        } else {
+          if (roll > 0.95) r = 6; else if (roll > 0.82) r = 4; else if (roll > 0.72) r = 2; else if (roll > 0.42) r = 1;
+        }
+
+        runs += r;
+        cur.runs += r;
+        bowler.runs += r;
+
+        if (r === 4) {
           cur.fours++;
-          if (commentary.length < 30) commentary.unshift({ type: "boundary", text: `${formatOvers(balls)} ov — FOUR! ${cur.name} drives it past cover.` });
-        } else if (run === 6) {
+          if (commentary.length < 36) commentary.unshift({ type: "boundary", text: `${fmtOvers(balls)} ov — FOUR! ${cur.name} strokes ${bowler.name} to the fence.` });
+        } else if (r === 6) {
           cur.sixes++;
-          if (commentary.length < 30) commentary.unshift({ type: "boundary", text: `${formatOvers(balls)} ov — SIX! Massive strike by ${cur.name}!` });
+          if (commentary.length < 36) commentary.unshift({ type: "boundary", text: `${fmtOvers(balls)} ov — SIX! Huge hit by ${cur.name} off ${bowler.name}!` });
         }
-        if (run % 2 === 1) {
-          [striker, nonStriker] = [nonStriker, striker];
+
+        // Batter Innings & Career Milestone Alerts
+        if (!cur.hit50 && cur.runs >= 50) {
+          cur.hit50 = true;
+          commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] FIFTY for ${cur.name}! (${cur.runs} off ${cur.balls} balls)` });
+        } else if (!cur.near50Warned && cur.runs >= 44 && cur.runs < 50) {
+          cur.near50Warned = true;
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${cur.name} moves to ${cur.runs} — closing in on a half-century!` });
         }
+
+        if (!cur.hit100 && cur.runs >= 100) {
+          cur.hit100 = true;
+          commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] CENTURY! Brilliant hundred by ${cur.name} (${cur.runs} off ${cur.balls})!` });
+        } else if (!cur.near100Warned && cur.runs >= 92 && cur.runs < 100) {
+          cur.near100Warned = true;
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] Nervous 90s! ${cur.name} on ${cur.runs} — just ${100 - cur.runs} away from a century!` });
+        }
+
+        const totalCareerR = cur.priorRuns + cur.runs;
+        if (cur.targetCareerM && !cur.hitCareerDone && totalCareerR >= cur.targetCareerM) {
+          cur.hitCareerDone = true;
+          commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] ${cur.name} crosses ${cur.targetCareerM} ${format} career runs!` });
+        } else if (cur.targetCareerM && !cur.nearCareerWarned && (cur.targetCareerM - totalCareerR) > 0 && (cur.targetCareerM - totalCareerR) <= 10) {
+          cur.nearCareerWarned = true;
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${cur.name} is only ${cur.targetCareerM - totalCareerR} runs away from ${cur.targetCareerM} ${format} career runs!` });
+        }
+
+        if (r % 2 === 1) [striker, nonStriker] = [nonStriker, striker];
       }
-      if (balls % 6 === 0) {
-        [striker, nonStriker] = [nonStriker, striker];
-      }
+      if (balls % 6 === 0) [striker, nonStriker] = [nonStriker, striker];
     }
 
-    return {
-      team: battingTeamName,
-      runs,
-      wickets,
-      balls,
-      oversText: formatOvers(balls),
-      batters,
-      commentary: commentary.slice(0, 28)
-    };
-  }
-
-  function ratingToSkill(rating, format) {
-    if (format === "T20I") return Math.min(95, Math.max(58, Math.round(rating / 2.95)));
-    return Math.min(95, Math.max(58, Math.round(rating * 0.75)));
+    return { team: teamName, runs, wickets, balls, oversText: fmtOvers(balls), batters, bowlers: bowlersPool, commentary: commentary.slice(0, 40) };
   }
 
   window.AbristanHQ.MatchEngine = {
-    simulateMatch({ format, teamA, teamB, stadium, abristanXI }) {
-      const overs = format === "T20I" ? 20 : format === "ODI" ? 50 : 90;
-      const aSkill = teamA.code === "ABR" && abristanXI.length >= 11
-        ? Math.round(abristanXI.reduce((s, p) => s + (p.batSkill + p.bowlSkill) / 2, 0) / abristanXI.length)
-        : ratingToSkill(teamA.ratings[format], format);
-      const bSkill = teamB.code === "ABR" && abristanXI.length >= 11
-        ? Math.round(abristanXI.reduce((s, p) => s + (p.batSkill + p.bowlSkill) / 2, 0) / abristanXI.length)
-        : ratingToSkill(teamB.ratings[format], format);
-
+    simulateMatch({ format, teamA, teamB, squadA, squadB, stadium }) {
+      const overs = format === "T10" ? 10 : format === "T20I" ? 20 : format === "ODI" ? 50 : 90;
       const tossWinner = Math.random() < 0.5 ? teamA : teamB;
-      const tossDecision = stadium.pitch.dew >= 7 && format !== "TEST" ? "Bowl" : (Math.random() < 0.55 ? "Bat" : "Bowl");
-      const firstBat = (tossDecision === "Bat") ? tossWinner : (tossWinner.code === teamA.code ? teamB : teamA);
-      const secondBat = firstBat.code === teamA.code ? teamB : teamA;
-
-      const firstSkill = firstBat.code === teamA.code ? aSkill : bSkill;
-      const secondSkill = secondBat.code === teamA.code ? aSkill : bSkill;
+      const decision = (stadium.pitch.dew >= 7 && format !== "TEST") ? "Bowl" : (Math.random() < 0.52 ? "Bat" : "Bowl");
+      const first = decision === "Bat" ? tossWinner : (tossWinner.code === teamA.code ? teamB : teamA);
+      const second = first.code === teamA.code ? teamB : teamA;
+      const firstSq = first.code === teamA.code ? squadA : squadB;
+      const secondSq = second.code === teamA.code ? squadA : squadB;
 
       if (format === "TEST") {
-        // 2-innings per side Test simulation
-        const inn1 = simulateInnings(firstBat.name, firstSkill, secondSkill, 95, stadium.pitch, null, firstBat.code === "ABR" ? abristanXI : null);
-        const inn2 = simulateInnings(secondBat.name, secondSkill, firstSkill, 95, stadium.pitch, null, secondBat.code === "ABR" ? abristanXI : null);
-        const inn3 = simulateInnings(firstBat.name, firstSkill - 3, secondSkill + 2, 75, stadium.pitch, null, firstBat.code === "ABR" ? abristanXI : null);
+        const inn1 = simulateInnings(first.name, firstSq, secondSq, "TEST", 90, stadium.pitch, null);
+        const inn2 = simulateInnings(second.name, secondSq, firstSq, "TEST", 90, stadium.pitch, null);
+        const inn3 = simulateInnings(first.name, firstSq, secondSq, "TEST", 70, stadium.pitch, null);
         const target = Math.max(1, inn1.runs + inn3.runs - inn2.runs + 1);
-        const inn4 = simulateInnings(secondBat.name, secondSkill - 4, firstSkill + 3, 75, stadium.pitch, target, secondBat.code === "ABR" ? abristanXI : null);
+        const inn4 = simulateInnings(second.name, secondSq, firstSq, "TEST", 70, stadium.pitch, target);
 
-        const totalFirst = inn1.runs + inn3.runs;
-        const totalSecond = inn2.runs + inn4.runs;
-        let winner = null;
-        let summary = "Match Drawn";
-        if (totalSecond >= totalFirst + 1) {
-          winner = secondBat;
-          summary = `${secondBat.name} won by ${10 - inn4.wickets} wickets`;
-        } else if (inn4.wickets >= 10 && totalFirst > totalSecond) {
-          winner = firstBat;
-          summary = `${firstBat.name} won by ${totalFirst - totalSecond} runs`;
-        } else if (totalFirst === totalSecond && inn4.wickets >= 10) {
-          summary = "Test Match Tied";
-        } else {
-          summary = `Test Match Drawn (${secondBat.name} ${inn4.runs}/${inn4.wickets} chasing ${target})`;
-        }
+        const t1 = inn1.runs + inn3.runs;
+        const t2 = inn2.runs + inn4.runs;
+        let winner = null, summary = "Test Match Drawn";
+        if (t2 >= t1 + 1) { winner = second; summary = `${second.name} won by ${10 - inn4.wickets} wickets`; }
+        else if (inn4.wickets >= 10 && t1 > t2) { winner = first; summary = `${first.name} won by ${t1 - t2} runs`; }
+        else if (t1 === t2 && inn4.wickets >= 10) { summary = "Test Match Tied"; }
 
-        const topBat = [...inn1.batters, ...inn2.batters, ...inn3.batters, ...inn4.batters].sort((a, b) => b.runs - a.runs)[0];
+        const allBats = [...inn1.batters, ...inn2.batters, ...inn3.batters, ...inn4.batters].sort((a, b) => b.runs - a.runs);
         return {
-          format,
-          stadium,
-          teamA,
-          teamB,
-          toss: `${tossWinner.name} won the toss and elected to ${tossDecision.toLowerCase()}`,
+          format, stadium, teamA, teamB,
+          toss: `${tossWinner.name} won toss & elected to ${decision.toLowerCase()}`,
           innings: [inn1, inn2, inn3, inn4],
-          winner,
-          summary,
-          motm: topBat ? `${topBat.name} (${topBat.runs} runs)` : "Team Effort"
+          winner, summary,
+          motm: allBats[0] ? `${allBats[0].name} (${allBats[0].runs})` : "-"
         };
       } else {
-        const inn1 = simulateInnings(firstBat.name, firstSkill, secondSkill, overs, stadium.pitch, null, firstBat.code === "ABR" ? abristanXI : null);
-        const inn2 = simulateInnings(secondBat.name, secondSkill, firstSkill, overs, stadium.pitch, inn1.runs + 1, secondBat.code === "ABR" ? abristanXI : null);
+        const inn1 = simulateInnings(first.name, firstSq, secondSq, format, overs, stadium.pitch, null);
+        const inn2 = simulateInnings(second.name, secondSq, firstSq, format, overs, stadium.pitch, inn1.runs + 1);
 
-        let winner = null;
-        let summary = "";
-        if (inn2.runs > inn1.runs) {
-          winner = secondBat;
-          summary = `${secondBat.name} won by ${10 - inn2.wickets} wickets (${inn2.oversText} ov)`;
-        } else if (inn1.runs > inn2.runs) {
-          winner = firstBat;
-          summary = `${firstBat.name} won by ${inn1.runs - inn2.runs} runs`;
-        } else {
-          winner = Math.random() < 0.5 ? firstBat : secondBat;
-          summary = `Match Tied! ${winner.name} won via Super Over`;
-        }
+        let winner = null, summary = "";
+        if (inn2.runs > inn1.runs) { winner = second; summary = `${second.name} won by ${10 - inn2.wickets} wickets`; }
+        else if (inn1.runs > inn2.runs) { winner = first; summary = `${first.name} won by ${inn1.runs - inn2.runs} runs`; }
+        else { winner = Math.random() < 0.5 ? first : second; summary = `Match Tied! ${winner.name} won Super Over`; }
 
-        const topBat = [...inn1.batters, ...inn2.batters].sort((a, b) => b.runs - a.runs)[0];
+        const allBats = [...inn1.batters, ...inn2.batters].sort((a, b) => b.runs - a.runs);
         return {
-          format,
-          stadium,
-          teamA,
-          teamB,
-          toss: `${tossWinner.name} won the toss and elected to ${tossDecision.toLowerCase()}`,
+          format, stadium, teamA, teamB,
+          toss: `${tossWinner.name} won toss & elected to ${decision.toLowerCase()}`,
           innings: [inn1, inn2],
-          winner,
-          summary,
-          motm: topBat ? `${topBat.name} (${topBat.runs} off ${topBat.balls})` : "Team Effort"
+          winner, summary,
+          motm: allBats[0] ? `${allBats[0].name} (${allBats[0].runs} off ${allBats[0].balls})` : "-"
         };
       }
     },
 
-    createWorldCupState(countries, excludedCode, format) {
-      const safeEx = excludedCode === "ABR" ? "HKG" : (excludedCode || "HKG");
+    // POINT 5: 24 Teams -> 4 Groups of 6 (Top 3 in, 3 out) -> Super 12 (4 Groups of 3, Top 2 in, 1 out) -> QF -> SF -> Final
+    createWorldCupState(countries, hostCode, excludedCode, format) {
+      const safeEx = excludedCode === hostCode
+        ? (countries.find((c) => c.code !== hostCode && c.code !== "ABR")?.code || "HKG")
+        : excludedCode;
+
       const sorted = [...countries].sort((a, b) => b.ratings[format] - a.ratings[format]);
       const teams24 = sorted.filter((c) => c.code !== safeEx).slice(0, 24);
 
       const shuffle = (arr) => {
-        const copy = [...arr];
-        for (let i = copy.length - 1; i > 0; i--) {
+        const a = [...arr];
+        for (let i = a.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
-          [copy[i], copy[j]] = [copy[j], copy[i]];
+          [a[i], a[j]] = [a[j], a[i]];
         }
-        return copy;
+        return a;
       };
 
-      const host = teams24.find((c) => c.code === "ABR");
-      const pot1 = [host, ...shuffle(teams24.filter((c) => c.code !== "ABR").slice(0, 5))];
-      const remaining = teams24.filter((c) => !pot1.some((p) => p.code === c.code));
-      const pot2 = shuffle(remaining.slice(0, 6));
-      const pot3 = shuffle(remaining.slice(6, 12));
-      const pot4 = shuffle(remaining.slice(12, 18));
+      const hostObj = teams24.find((c) => c.code === hostCode);
+      const others = shuffle(teams24.filter((c) => c.code !== hostCode));
+      const ordered = [hostObj, ...others];
 
-      const gNames = ["Group A", "Group B", "Group C", "Group D", "Group E", "Group F"];
-      const groups = gNames.map((name, idx) => {
-        const tList = [pot1[idx], pot2[idx], pot3[idx], pot4[idx]];
+      const groupNames = ["Group A", "Group B", "Group C", "Group D"];
+      const groups = groupNames.map((name, gIdx) => {
+        const tList = [];
+        for (let k = 0; k < 6; k++) tList.push(ordered[gIdx + k * 4]);
         const table = tList.map((t) => ({
-          code: t.code, name: t.name, isHost: !!t.isHost,
-          p: 0, w: 0, l: 0, pts: 0, runsFor: 0, oversFor: 0, runsAg: 0, oversAg: 0, nrr: 0
+          code: t.code, name: t.name, isHost: t.code === hostCode, isUser: t.code === "ABR",
+          p: 0, w: 0, l: 0, pts: 0, rf: 0, of: 0, ra: 0, oa: 0, nrr: 0
         }));
         const fixtures = [];
         for (let i = 0; i < tList.length; i++) {
           for (let j = i + 1; j < tList.length; j++) {
-            fixtures.push({ a: tList[i].code, b: tList[j].code, played: false, result: "" });
+            fixtures.push({ a: tList[i].code, b: tList[j].code, played: false });
           }
         }
         return { name, table, fixtures };
@@ -240,10 +261,12 @@ window.AbristanHQ = window.AbristanHQ || {};
 
       return {
         format,
+        hostCode,
         excludedCode: safeEx,
-        stage: "GROUPS",
+        stage: "GROUP_STAGE", // GROUP_STAGE -> SUPER_12 -> QUARTER_FINALS -> SEMI_FINALS -> FINAL -> COMPLETED
         groups,
-        knockouts: { r16: [], qf: [], sf: [], final: null },
+        super12: [],
+        knockouts: { qf: [], sf: [], final: null },
         champion: null
       };
     }

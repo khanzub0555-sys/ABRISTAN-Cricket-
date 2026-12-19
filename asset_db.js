@@ -1,4 +1,4 @@
-// File: asset_db.js (Place in same root folder as index.html)
+// File: asset_db.js (Flat root file)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -9,9 +9,8 @@ window.AbristanHQ = window.AbristanHQ || {};
     return new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = (e) => {
-        const db = e.target.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME);
+        if (!e.target.result.objectStoreNames.contains(STORE_NAME)) {
+          e.target.result.createObjectStore(STORE_NAME);
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -20,7 +19,8 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   window.AbristanHQ.AssetDB = {
-    kitKey(format, slot) { return `kit_${format.toUpperCase()}_${slot}`; },
+    globalKey(slot) { return `global_${slot}`; },
+    formatKey(format, slot) { return `kit_${format.toUpperCase()}_${slot}`; },
     playerKey(id) { return `player_photo_${id}`; },
 
     async save(key, dataUrl) {
