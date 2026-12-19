@@ -3,7 +3,7 @@
   const HQ = window.AbristanHQ;
   const DB = HQ.AssetDB;
   const Engine = HQ.MatchEngine;
-  const STATE_KEY = "abristan_hq_v6_state";
+  const STATE_KEY = "abristan_hq_v7_state";
   try {
     ["abristan_squad_v2", "abristan_hq_full_state_v2", "abristan_hq_v3_state", "abristan_hq_v4_state"].forEach((k) => {
       localStorage.removeItem(k);
@@ -77,11 +77,51 @@
     };
   }
 
+  function makeDefaultShots(batSkill) {
+    const out = {};
+    for (let i = 1; i <= 12; i++) out[String(i)] = Math.min(97, Math.max(40, (Number(batSkill) || 75) + ((i % 3) - 1) * 4));
+    return out;
+  }
+
+  function makeDefaultBowlVars(style, bowlSkill) {
+    const grp = HQ.getBowlingGroup(style);
+    if (grp === "NONE" || !HQ.BOWLING_VARIATION_CATALOG[grp]) return {};
+    const out = {};
+    HQ.BOWLING_VARIATION_CATALOG[grp].variations.forEach((v) => {
+      out[String(v.num)] = Math.min(97, Math.max(40, (Number(bowlSkill) || 70) + (v.num === 1 ? 5 : ((v.num % 3) - 1) * 4)));
+    });
+    return out;
+  }
+
   function normalizePlayer(p) {
     if (!p.formats) p.formats = { TEST: true, ODI: true, T20I: true };
     if (!p.xiByFormat) p.xiByFormat = { TEST: !!p.inXI, ODI: !!p.inXI, T20I: !!p.inXI };
     if (!p.captainByFormat) p.captainByFormat = { TEST: !!p.isCaptain, ODI: !!p.isCaptain, T20I: !!p.isCaptain };
     if (!p.vcByFormat) p.vcByFormat = { TEST: !!p.isVC, ODI: !!p.isVC, T20I: !!p.isVC };
+    if (!p.battingHand || (p.battingHand !== "RHB" && p.battingHand !== "LHB")) p.battingHand = "RHB";
+    const validStyles = HQ.BOWLING_SUBCATEGORIES.map((x) => x.id);
+    if (!p.bowlingStyle || !validStyles.includes(p.bowlingStyle)) {
+      const r = (p.role || "").toLowerCase();
+      if (r.includes("leg")) p.bowlingStyle = "RA Leg Spinner";
+      else if (r.includes("off")) p.bowlingStyle = "RA Off Spinner";
+      else if (r.includes("orthodox")) p.bowlingStyle = "Left Arm Orthodox";
+      else if (r.includes("wrist")) p.bowlingStyle = "Left Arm Wrist Spinner";
+      else if (r.includes("fast") || r.includes("swing") || r.includes("seam")) p.bowlingStyle = "Right Arm Fast";
+      else if (r.includes("all-rounder")) p.bowlingStyle = "Right Arm Fast Medium";
+      else p.bowlingStyle = "None (Non-Bowler)";
+    }
+    if (!p.shotSkills || Object.keys(p.shotSkills).length < 12) {
+      p.shotSkills = makeDefaultShots(p.batSkill);
+    }
+    const grp = HQ.getBowlingGroup(p.bowlingStyle);
+    if (grp !== "NONE") {
+      const expected = HQ.BOWLING_VARIATION_CATALOG[grp].variations.length;
+      if (!p.bowlVariations || Object.keys(p.bowlVariations).length !== expected) {
+        p.bowlVariations = makeDefaultBowlVars(p.bowlingStyle, p.bowlSkill);
+      }
+    } else if (!p.bowlVariations) {
+      p.bowlVariations = {};
+    }
     if (!p.career) {
       p.career = {
         TEST: { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 },
@@ -107,6 +147,8 @@
   let modalActiveFormat = "ODI";
   let modalPromptSide = "front";
   let modalDraftFlags = null; // { xiByFormat, captainByFormat, vcByFormat }
+  let modalDraftShotSkills = {};
+  let modalDraftBowlVars = {};
   let pendingCreatePhotos = null; // { TEST:{front,back}, ODI:{front,back}, T20I:{front,back} }
   const cardSideView = {}; // key: `${fmt}_${playerId}` -> "front" | "back"
 
@@ -122,12 +164,13 @@
     try {
       const raw = localStorage.getItem(STATE_KEY);
       if (raw) return normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(raw) });
-      // Seamless migration if user already created players in v5
-      const rawV5 = localStorage.getItem("abristan_hq_v5_state");
-      if (rawV5) {
-        const migrated = normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(rawV5) });
-        try { localStorage.removeItem("abristan_hq_v5_state"); } catch {}
-        return migrated;
+      for (const oldKey of ["abristan_hq_v6_state", "abristan_hq_v5_state"]) {
+        const oldRaw = localStorage.getItem(oldKey);
+        if (oldRaw) {
+          const migrated = normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(oldRaw) });
+          try { localStorage.removeItem(oldKey); } catch {}
+          return migrated;
+        }
       }
       return normalizeStatePlayers(getDefaultState());
     } catch {
@@ -332,6 +375,116 @@
     renderLiveMatch();
   }
 
+  // ==================== SVG RENDERERS: BATTING SHOT MAP & BOWLING SKILL MAP ====================
+  function buildBattingShotMapSVG(hand, shotSkills) {
+    const map = HQ.BATTING_SHOT_MAPS[hand === "LHB" ? "LHB" : "RHB"];
+    const bx = 160, by = 108;
+    const lines = map.shots.map((s) => {
+      const val = Number(shotSkills[String(s.num)]) || 70;
+      const color = val >= 85 ? "#eab308" : val >= 70 ? "#38bdf8" : "#64748b";
+      const sw = val >= 85 ? 2.6 : val >= 70 ? 2 : 1.4;
+      const dash = s.dashed ? 'stroke-dasharray="5,4"' : "";
+      return `
+        <line x1="${bx}" y1="${by}" x2="${s.x}" y2="${s.y}" stroke="${color}" stroke-width="${sw}" ${dash} opacity="0.92" />
+        <g class="shot-node" data-shot="${s.num}" style="cursor:pointer;">
+          <circle cx="${s.x}" cy="${s.y}" r="11.5" fill="${color}" stroke="#060e1a" stroke-width="1.8" />
+          <text x="${s.x}" y="${s.y + 3.5}" text-anchor="middle" fill="#060e1a" font-size="9.5" font-weight="800">${s.num}</text>
+        </g>
+      `;
+    }).join("");
+
+    return `
+      <svg viewBox="0 0 320 260" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="160" cy="134" rx="148" ry="116" fill="#0c2a42" stroke="#38bdf8" stroke-width="2" />
+        <ellipse cx="160" cy="134" rx="88" ry="66" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.3" stroke-dasharray="4,4" />
+        <rect x="150" y="96" width="20" height="76" rx="3" fill="#d4b483" stroke="#9a7b4f" stroke-width="1.2" />
+        <text x="58" y="20" text-anchor="middle" fill="#93c5fd" font-size="10.5" font-weight="800">${map.leftSideLabel}</text>
+        <text x="262" y="20" text-anchor="middle" fill="#93c5fd" font-size="10.5" font-weight="800">${map.rightSideLabel}</text>
+        <text x="160" y="90" text-anchor="middle" fill="#facc15" font-size="9.5" font-weight="800">${hand} (Batter)</text>
+        ${lines}
+        <circle cx="${bx}" cy="${by}" r="5.5" fill="#ffffff" stroke="#060e1a" stroke-width="1.5" />
+      </svg>
+    `;
+  }
+
+  function buildBowlingSkillMapSVG(styleName, bowlVars) {
+    const grp = HQ.getBowlingGroup(styleName);
+    const meta = HQ.BOWLING_SUBCATEGORIES.find((x) => x.id === styleName) || HQ.BOWLING_SUBCATEGORIES[0];
+    if (grp === "NONE" || !HQ.BOWLING_VARIATION_CATALOG[grp]) {
+      return `
+        <svg viewBox="0 0 240 280" xmlns="http://www.w3.org/2000/svg">
+          <rect x="14" y="14" width="212" height="252" rx="12" fill="#0b243b" stroke="#20395c" stroke-width="1.5" />
+          <rect x="78" y="34" width="84" height="212" rx="5" fill="#c7a97b" opacity="0.45" />
+          <text x="120" y="138" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="700">Non-Bowler Selected</text>
+          <text x="120" y="156" text-anchor="middle" fill="#eab308" font-size="9.5">Upar 8 sub-categories me se chunein</text>
+        </svg>
+      `;
+    }
+
+    const cat = HQ.BOWLING_VARIATION_CATALOG[grp];
+    const isLeftArm = meta.arm === "Left";
+    const relX = isLeftArm ? 142 : 98;
+    const relY = 252;
+
+    const paths = cat.variations.map((v) => {
+      const val = Number(bowlVars[String(v.num)]) || 70;
+      const color = val >= 85 ? "#eab308" : val >= 70 ? "#10b981" : "#64748b";
+      const sw = val >= 85 ? 2.4 : 1.7;
+      // Mirror pitch X cleanly for Left-Arm bowlers
+      const px = isLeftArm ? (240 - v.pitchX) : v.pitchX;
+      const ex = isLeftArm ? (240 - v.endX) : v.endX;
+      return `
+        <path d="M ${relX} ${relY} Q ${px} ${(relY + v.pitchY) / 2} ${px} ${v.pitchY} L ${ex} ${v.endY}" fill="none" stroke="${color}" stroke-width="${sw}" opacity="0.88" />
+        <g class="bowl-node" data-var="${v.num}" style="cursor:pointer;">
+          <circle cx="${px}" cy="${v.pitchY}" r="9.5" fill="${color}" stroke="#060e1a" stroke-width="1.6" />
+          <text x="${px}" y="${v.pitchY + 3.2}" text-anchor="middle" fill="#060e1a" font-size="8.5" font-weight="800">${v.num}</text>
+        </g>
+      `;
+    }).join("");
+
+    return `
+      <svg viewBox="0 0 240 280" xmlns="http://www.w3.org/2000/svg">
+        <rect x="8" y="8" width="224" height="264" rx="12" fill="#0b2a22" stroke="#20395c" stroke-width="1.5" />
+        <rect x="76" y="34" width="88" height="222" rx="4" fill="#d2b48c" stroke="#8b6f47" stroke-width="1.4" />
+        <!-- Length Zones -->
+        <rect x="76" y="42"  width="88" height="28" fill="rgba(239,68,68,0.22)" />
+        <rect x="76" y="70"  width="88" height="36" fill="rgba(234,179,8,0.18)" />
+        <rect x="76" y="106" width="88" height="40" fill="rgba(16,185,129,0.18)" />
+        <rect x="76" y="146" width="88" height="44" fill="rgba(59,130,246,0.18)" />
+        <text x="38" y="59"  text-anchor="middle" fill="#fca5a5" font-size="8" font-weight="700">YORKER</text>
+        <text x="38" y="90"  text-anchor="middle" fill="#fde047" font-size="8" font-weight="700">FULL</text>
+        <text x="38" y="128" text-anchor="middle" fill="#6ee7b7" font-size="8" font-weight="700">GOOD</text>
+        <text x="38" y="170" text-anchor="middle" fill="#93c5fd" font-size="8" font-weight="700">SHORT</text>
+        <!-- Creases & Stumps -->
+        <line x1="68" y1="42" x2="172" y2="42" stroke="#fff" stroke-width="1.5" />
+        <line x1="68" y1="244" x2="172" y2="244" stroke="#fff" stroke-width="1.5" />
+        <rect x="112" y="35" width="16" height="5" fill="#facc15" />
+        <text x="120" y="24" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="800">${styleName} (${meta.speed})</text>
+        ${paths}
+        <circle cx="${relX}" cy="${relY}" r="5" fill="#fff" stroke="#060e1a" stroke-width="1.5" />
+        <text x="120" y="268" text-anchor="middle" fill="#94a3b8" font-size="8.5">Release (${meta.arm} Arm)</text>
+      </svg>
+    `;
+  }
+
+  function buildMatchWagonWheelSVG(inn) {
+    const events = inn.shotEvents || [];
+    const lines = events.map((ev) => {
+      const col = ev.runs === 6 ? "#eab308" : "#38bdf8";
+      return `<line x1="160" y1="108" x2="${ev.x}" y2="${ev.y}" stroke="${col}" stroke-width="${ev.runs === 6 ? 2.2 : 1.5}" opacity="0.82" />
+              <circle cx="${ev.x}" cy="${ev.y}" r="3.5" fill="${col}" />`;
+    }).join("");
+    return `
+      <svg viewBox="0 0 320 260" xmlns="http://www.w3.org/2000/svg" style="max-width:250px;">
+        <ellipse cx="160" cy="134" rx="146" ry="114" fill="#0c2a42" stroke="#2563eb" stroke-width="1.8" />
+        <ellipse cx="160" cy="134" rx="84" ry="62" fill="none" stroke="rgba(255,255,255,0.22)" stroke-dasharray="4,4" />
+        <rect x="152" y="98" width="16" height="72" rx="2" fill="#d4b483" />
+        ${lines || '<text x="160" y="138" text-anchor="middle" fill="#94a3b8" font-size="11">No boundaries logged</text>'}
+        <circle cx="160" cy="108" r="4" fill="#fff" />
+      </svg>
+    `;
+  }
+
   async function renderLiveMatch() {
     const box = document.getElementById("liveMatchContainer");
     const m = state.lastMatch;
@@ -379,7 +532,17 @@
         </div>
         ${kitThumbs.length ? `<div class="sb-kit-row">${kitThumbs.join("")}</div>` : ""}
       </div>
-      <div class="section-title" style="margin-bottom:4px;"><span>Live Commentary & Milestone Alerts</span></div>
+      <div class="match-maps-grid">
+        <div class="svg-stage">
+          <div style="font-size:0.75rem;font-weight:700;color:var(--gold);margin-bottom:4px;">${m.innings[0].team} Boundary Shot Map (4s Blue · 6s Gold)</div>
+          ${buildMatchWagonWheelSVG(m.innings[0])}
+        </div>
+        <div class="svg-stage">
+          <div style="font-size:0.75rem;font-weight:700;color:var(--gold);margin-bottom:4px;">${m.innings[1].team} Boundary Shot Map (4s Blue · 6s Gold)</div>
+          ${buildMatchWagonWheelSVG(m.innings[1])}
+        </div>
+      </div>
+      <div class="section-title" style="margin-bottom:4px;"><span>Live Commentary (Shot Map · Bowling Variations · Milestones)</span></div>
       <div class="commentary-box">
         ${comm.map((c) => `<div class="comm-line ${c.type || ""}">${c.text}</div>`).join("")}
       </div>
@@ -1147,6 +1310,7 @@
             <div class="player-meta">
               <h3>${p.fullName}</h3>
               <div class="sub">${p.role} · ${p.region}</div>
+              <div class="style-chip">${p.battingHand || "RHB"} · ${p.bowlingStyle || "None (Non-Bowler)"}</div>
               <div class="jname">${p.jerseyName} #${p.jerseyNumber}</div>
               <div class="sub">${fmt}: ${cStats.runs}R / ${cStats.wickets}W · BAT ${p.batSkill} · BOWL ${p.bowlSkill}</div>
               <div class="photo-dots">
@@ -1246,6 +1410,126 @@
     updateModalAIPromptLive();
   }
 
+  function setModalSubtab(paneId) {
+    document.querySelectorAll("#modalSubtabs .modal-subtab-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.pane === paneId);
+    });
+    document.querySelectorAll("#playerModal .modal-pane").forEach((p) => {
+      p.classList.toggle("active", p.id === paneId);
+    });
+    if (paneId === "pane-shotmap") renderModalShotMap();
+    if (paneId === "pane-bowlmap") renderModalBowlMap();
+  }
+
+  function renderModalShotMap() {
+    const hand = document.getElementById("pBattingHand").value === "LHB" ? "LHB" : "RHB";
+    const map = HQ.BATTING_SHOT_MAPS[hand];
+    document.getElementById("shotMapHeading").textContent = `${map.label} — 360° Shot Map (12 Shots)`;
+    document.getElementById("btnHandRHB").classList.toggle("active", hand === "RHB");
+    document.getElementById("btnHandLHB").classList.toggle("active", hand === "LHB");
+
+    const svgBox = document.getElementById("shotMapSvgBox");
+    svgBox.innerHTML = buildBattingShotMapSVG(hand, modalDraftShotSkills);
+    svgBox.querySelectorAll(".shot-node").forEach((node) => {
+      node.onclick = () => {
+        const sNum = node.dataset.shot;
+        const cur = Number(modalDraftShotSkills[sNum]) || 70;
+        modalDraftShotSkills[sNum] = cur >= 90 ? 60 : Math.min(98, cur + 10);
+        renderModalShotMap();
+      };
+    });
+
+    const listEl = document.getElementById("shotSkillsList");
+    listEl.innerHTML = "";
+    map.shots.forEach((s) => {
+      const val = Number(modalDraftShotSkills[String(s.num)]) || 70;
+      const item = document.createElement("div");
+      item.className = "skill-row-item" + (val >= 85 ? " master" : "");
+      item.innerHTML = `
+        <div class="skill-row-head">
+          <span>#${s.num} ${s.name}</span>
+          <span class="skill-val-pill">${val}</span>
+        </div>
+        <div class="skill-row-desc">${s.desc}</div>
+        <div class="skill-slider-wrap">
+          <input type="range" min="35" max="99" value="${val}" data-shot-range="${s.num}" />
+        </div>
+      `;
+      const rng = item.querySelector("input");
+      rng.oninput = (e) => {
+        const nv = Number(e.target.value);
+        modalDraftShotSkills[String(s.num)] = nv;
+        item.querySelector(".skill-val-pill").textContent = nv;
+        item.classList.toggle("master", nv >= 85);
+        document.getElementById("shotMapSvgBox").innerHTML = buildBattingShotMapSVG(hand, modalDraftShotSkills);
+      };
+      listEl.appendChild(item);
+    });
+  }
+
+  function renderModalBowlMap() {
+    const style = document.getElementById("pBowlingStyle").value;
+    document.getElementById("bowlMapStyleSelect").value = style;
+    const grp = HQ.getBowlingGroup(style);
+    const meta = HQ.BOWLING_SUBCATEGORIES.find((x) => x.id === style) || HQ.BOWLING_SUBCATEGORIES[0];
+
+    document.getElementById("bowlMapHeading").textContent = `${style} (${meta.type})`;
+    document.getElementById("bowlMapSubtitle").textContent = grp === "NONE"
+      ? "Non-bowler selected. Variations dekhne ke liye 8 sub-categories me se koi select karein."
+      : `${HQ.BOWLING_VARIATION_CATALOG[grp].subtitle} · Speed: ${meta.speed}`;
+
+    if (grp !== "NONE") {
+      const vars = HQ.BOWLING_VARIATION_CATALOG[grp].variations;
+      const baseBowl = Number(document.getElementById("pBowlSkill").value) || 70;
+      if (Object.keys(modalDraftBowlVars).length !== vars.length) {
+        modalDraftBowlVars = makeDefaultBowlVars(style, baseBowl);
+      }
+    }
+
+    const svgBox = document.getElementById("bowlMapSvgBox");
+    svgBox.innerHTML = buildBowlingSkillMapSVG(style, modalDraftBowlVars);
+    svgBox.querySelectorAll(".bowl-node").forEach((node) => {
+      node.onclick = () => {
+        const vNum = node.dataset.var;
+        const cur = Number(modalDraftBowlVars[vNum]) || 70;
+        modalDraftBowlVars[vNum] = cur >= 90 ? 60 : Math.min(98, cur + 10);
+        renderModalBowlMap();
+      };
+    });
+
+    const listEl = document.getElementById("bowlSkillsList");
+    listEl.innerHTML = "";
+    if (grp === "NONE") {
+      listEl.innerHTML = `<div class="muted" style="padding:14px;text-align:center;">Upar dropdown se <b>Right Arm Fast</b>, <b>RA Off Spinner</b>, <b>Left Arm Orthodox</b> etc. choose karein taaki us bowler ke variations aur pitch map unlock ho sakein.</div>`;
+      return;
+    }
+
+    HQ.BOWLING_VARIATION_CATALOG[grp].variations.forEach((v) => {
+      const val = Number(modalDraftBowlVars[String(v.num)]) || 70;
+      const item = document.createElement("div");
+      item.className = "skill-row-item" + (val >= 85 ? " master" : "");
+      item.innerHTML = `
+        <div class="skill-row-head">
+          <span>#${v.num} ${v.name}</span>
+          <span class="skill-val-pill">${val}</span>
+        </div>
+        <div class="skill-row-desc">${v.desc}</div>
+        <div class="skill-slider-wrap">
+          <input type="range" min="35" max="99" value="${val}" data-var-range="${v.num}" />
+        </div>
+      `;
+      const rng = item.querySelector("input");
+      rng.oninput = (e) => {
+        const nv = Number(e.target.value);
+        modalDraftBowlVars[String(v.num)] = nv;
+        item.querySelector(".skill-val-pill").textContent = nv;
+        item.classList.toggle("master", nv >= 85);
+        document.getElementById("bowlMapSvgBox").innerHTML = buildBowlingSkillMapSVG(style, modalDraftBowlVars);
+      };
+      listEl.appendChild(item);
+    });
+  }
+
   function openCreatePlayerModal(countryCode, preferredFormat) {
     modalMode = "CREATE";
     pendingCreatePhotos = emptyPhotoDraft();
@@ -1281,8 +1565,13 @@
     document.getElementById("pJerseyNumber").value = nextNum;
     document.getElementById("pRole").value = "Batter";
     document.getElementById("pRegion").value = countryCode === "ABR" ? "Samayun" : countryCode;
+    document.getElementById("pBattingHand").value = "RHB";
+    document.getElementById("pBowlingStyle").value = "Right Arm Fast Medium";
     document.getElementById("pBatSkill").value = 82;
     document.getElementById("pBowlSkill").value = 65;
+    modalDraftShotSkills = makeDefaultShots(82);
+    modalDraftBowlVars = makeDefaultBowlVars("Right Arm Fast Medium", 65);
+    setModalSubtab("pane-profile");
     document.getElementById("pCareerSummary").innerHTML = `<span class="gold">Har format (TEST/ODI/T20I) ki Front & Back photo yahan upload kar sakte hain.</span>`;
     document.getElementById("btnSavePlayer").textContent = "Create Player";
     document.getElementById("btnDeletePlayer").style.display = "none";
@@ -1316,8 +1605,13 @@
     document.getElementById("pJerseyNumber").value = p.jerseyNumber;
     document.getElementById("pRole").value = p.role;
     document.getElementById("pRegion").value = p.region;
+    document.getElementById("pBattingHand").value = p.battingHand || "RHB";
+    document.getElementById("pBowlingStyle").value = p.bowlingStyle || "None (Non-Bowler)";
     document.getElementById("pBatSkill").value = p.batSkill;
     document.getElementById("pBowlSkill").value = p.bowlSkill;
+    modalDraftShotSkills = { ...p.shotSkills };
+    modalDraftBowlVars = { ...p.bowlVariations };
+    setModalSubtab("pane-profile");
     document.getElementById("pFmtTEST").checked = !!p.formats.TEST;
     document.getElementById("pFmtODI").checked  = !!p.formats.ODI;
     document.getElementById("pFmtT20I").checked = !!p.formats.T20I;
@@ -1597,6 +1891,33 @@
     document.getElementById("renameVenueModal").classList.remove("open");
   };
 
+  // Modal Sub-Tabs (Profile / Batting Shot Map / Bowling Skill Map)
+  document.querySelectorAll("#modalSubtabs .modal-subtab-btn").forEach((b) => {
+    b.onclick = () => setModalSubtab(b.dataset.pane);
+  });
+  document.getElementById("btnHandRHB").onclick = () => {
+    document.getElementById("pBattingHand").value = "RHB";
+    renderModalShotMap();
+  };
+  document.getElementById("btnHandLHB").onclick = () => {
+    document.getElementById("pBattingHand").value = "LHB";
+    renderModalShotMap();
+  };
+  document.getElementById("pBattingHand").onchange = () => {
+    if (document.getElementById("pane-shotmap").classList.contains("active")) renderModalShotMap();
+  };
+  document.getElementById("pBowlingStyle").onchange = (e) => {
+    const st = e.target.value;
+    modalDraftBowlVars = makeDefaultBowlVars(st, Number(document.getElementById("pBowlSkill").value) || 70);
+    if (document.getElementById("pane-bowlmap").classList.contains("active")) renderModalBowlMap();
+  };
+  document.getElementById("bowlMapStyleSelect").onchange = (e) => {
+    const st = e.target.value;
+    document.getElementById("pBowlingStyle").value = st;
+    modalDraftBowlVars = makeDefaultBowlVars(st, Number(document.getElementById("pBowlSkill").value) || 70);
+    renderModalBowlMap();
+  };
+
   // Modal Format Switcher (TEST / ODI / T20I)
   document.querySelectorAll("#modalFormatPills .pill").forEach((b) => {
     b.onclick = () => {
@@ -1676,8 +1997,13 @@
     const jerseyNumber = Math.min(99, Math.max(1, Number(document.getElementById("pJerseyNumber").value) || 1));
     const role = document.getElementById("pRole").value.trim() || "All-Rounder";
     const region = document.getElementById("pRegion").value.trim() || (cc === "ABR" ? "Samayun" : cc);
+    const battingHand = document.getElementById("pBattingHand").value === "LHB" ? "LHB" : "RHB";
+    const bowlingStyle = document.getElementById("pBowlingStyle").value || "None (Non-Bowler)";
     const batSkill = Math.min(99, Math.max(20, Number(document.getElementById("pBatSkill").value) || 75));
     const bowlSkill = Math.min(99, Math.max(20, Number(document.getElementById("pBowlSkill").value) || 65));
+    const grpCheck = HQ.getBowlingGroup(bowlingStyle);
+    const savedShotSkills = { ...modalDraftShotSkills };
+    const savedBowlVars = grpCheck === "NONE" ? {} : { ...modalDraftBowlVars };
 
     const xiByFormat = {
       TEST: formats.TEST && !!modalDraftFlags.xiByFormat.TEST,
@@ -1705,7 +2031,9 @@
       const nid = cc + "_" + String(Date.now()).slice(-6);
       list.push(normalizePlayer({
         id: nid, countryCode: cc, fullName, jerseyName, jerseyNumber, role, region,
+        battingHand, bowlingStyle,
         batSkill, bowlSkill,
+        shotSkills: savedShotSkills, bowlVariations: savedBowlVars,
         formats, xiByFormat, captainByFormat, vcByFormat,
         inXI: xiByFormat.ODI || xiByFormat.TEST || xiByFormat.T20I,
         isCaptain: captainByFormat.ODI || captainByFormat.TEST || captainByFormat.T20I,
@@ -1736,7 +2064,9 @@
       list[idx] = {
         ...list[idx],
         fullName, jerseyName, jerseyNumber, role, region,
+        battingHand, bowlingStyle,
         batSkill, bowlSkill,
+        shotSkills: savedShotSkills, bowlVariations: savedBowlVars,
         formats, xiByFormat, captainByFormat, vcByFormat,
         inXI: xiByFormat.ODI || xiByFormat.TEST || xiByFormat.T20I,
         isCaptain: captainByFormat.ODI || captainByFormat.TEST || captainByFormat.T20I,
@@ -1776,9 +2106,9 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 6, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 7, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v6_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v7_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {

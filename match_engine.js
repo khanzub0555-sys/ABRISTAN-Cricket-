@@ -1,4 +1,4 @@
-// File: match_engine.js (Flat root file)
+// File: match_engine.js (v7 — Shot Map Wagon Wheel + 8 Bowling Sub-Categories & Variations)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -8,22 +8,73 @@ window.AbristanHQ = window.AbristanHQ || {};
   function fmtOvers(balls) { return `${Math.floor(balls / 6)}.${balls % 6}`; }
 
   function nextMilestone(val, list) {
-    for (const m of list) {
-      if (val < m) return m;
-    }
+    for (const m of list) { if (val < m) return m; }
     return null;
+  }
+
+  function pickWeighted(items, weightFn) {
+    let total = 0;
+    const weights = items.map((it) => {
+      const w = Math.max(1, Number(weightFn(it)) || 1);
+      total += w;
+      return w;
+    });
+    let r = Math.random() * total;
+    for (let i = 0; i < items.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return items[i];
+    }
+    return items[0];
+  }
+
+  function getBowlerVariations(player) {
+    const HQ = window.AbristanHQ;
+    const grp = HQ.getBowlingGroup(player.bowlingStyle);
+    if (grp === "NONE" || !HQ.BOWLING_VARIATION_CATALOG[grp]) {
+      return HQ.BOWLING_VARIATION_CATALOG.MEDIUM_FAST.variations;
+    }
+    return HQ.BOWLING_VARIATION_CATALOG[grp].variations;
+  }
+
+  function pickDelivery(bowler, pitch, isOldBall) {
+    const vars = bowler.varList;
+    return pickWeighted(vars, (v) => {
+      const skill = (bowler.bowlVariations && bowler.bowlVariations[String(v.num)]) || bowler.bowlSkill || 70;
+      let bonus = 0;
+      if (v.tag === "spin") bonus += (pitch.spin - 5) * 4;
+      if (v.tag === "swing") bonus += (pitch.swing - 5) * 4 + (v.name.includes("Reverse") && isOldBall ? 15 : 0);
+      if (v.tag === "pace" || v.tag === "seam") bonus += (pitch.pace - 5) * 4;
+      return Math.max(10, skill + bonus);
+    });
+  }
+
+  function pickBattingShot(batter, runs) {
+    const HQ = window.AbristanHQ;
+    const hand = batter.battingHand === "LHB" ? "LHB" : "RHB";
+    const map = HQ.BATTING_SHOT_MAPS[hand].shots;
+    return pickWeighted(map, (s) => {
+      const skill = (batter.shotSkills && batter.shotSkills[String(s.num)]) || batter.batSkill || 70;
+      let bonus = 0;
+      if (runs === 6 && (s.num === 1 || s.num === 6 || s.num === 7 || s.num === 11 || s.num === 12)) bonus += 16;
+      if (runs === 4 && (s.num === 2 || s.num === 3 || s.num === 4 || s.num === 10)) bonus += 14;
+      return Math.max(10, skill + bonus);
+    });
   }
 
   function simulateInnings(teamName, batSquad, bowlSquad, format, maxOvers, pitch, target) {
     const maxBalls = maxOvers * 6;
     let runs = 0, wickets = 0, balls = 0;
     const commentary = [];
+    const shotEvents = [];
+    const variationWickets = {};
 
     const batters = batSquad.slice(0, 11).map((p) => {
       const priorRuns = (p.career && p.career[format]) ? p.career[format].runs : 0;
       const targetCareerM = nextMilestone(priorRuns, RUN_MILESTONES);
       return {
         id: p.id, name: p.fullName, batSkill: p.batSkill,
+        battingHand: p.battingHand === "LHB" ? "LHB" : "RHB",
+        shotSkills: p.shotSkills || {},
         runs: 0, balls: 0, fours: 0, sixes: 0, out: false,
         priorRuns, targetCareerM, nearCareerWarned: false, hitCareerDone: false,
         near50Warned: false, hit50: false, near100Warned: false, hit100: false
@@ -31,24 +82,31 @@ window.AbristanHQ = window.AbristanHQ || {};
     });
 
     const bowlersPool = [...bowlSquad]
-      .sort((a, b) => b.bowlSkill - a.bowlSkill)
+      .sort((a, b) => {
+        const aIsB = a.bowlingStyle && a.bowlingStyle !== "None (Non-Bowler)" ? 1 : 0;
+        const bIsB = b.bowlingStyle && b.bowlingStyle !== "None (Non-Bowler)" ? 1 : 0;
+        if (bIsB !== aIsB) return bIsB - aIsB;
+        return b.bowlSkill - a.bowlSkill;
+      })
       .slice(0, 6)
       .map((p) => {
         const priorW = (p.career && p.career[format]) ? p.career[format].wickets : 0;
         const targetWktM = nextMilestone(priorW, WKT_MILESTONES);
         return {
           id: p.id, name: p.fullName, bowlSkill: p.bowlSkill,
+          bowlingStyle: p.bowlingStyle || "Right Arm Fast Medium",
+          bowlVariations: p.bowlVariations || {},
+          varList: getBowlerVariations(p),
           balls: 0, runs: 0, wickets: 0,
           priorW, targetWktM, nearWktWarned: false, hitWktDone: false, near5ferWarned: false, hit5fer: false
         };
       });
 
-    // Pre-innings milestone watch commentary
     batters.slice(0, 5).forEach((b) => {
       if (b.targetCareerM && (b.targetCareerM - b.priorRuns) <= 45) {
         commentary.push({
           type: "milestone-near",
-          text: `[MILESTONE WATCH] ${b.name} needs just ${b.targetCareerM - b.priorRuns} runs to reach ${b.targetCareerM} ${format} career runs!`
+          text: `[MILESTONE WATCH] ${b.name} (${b.battingHand}) needs ${b.targetCareerM - b.priorRuns} runs for ${b.targetCareerM} ${format} career runs!`
         });
       }
     });
@@ -56,7 +114,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (bw.targetWktM && (bw.targetWktM - bw.priorW) <= 3) {
         commentary.push({
           type: "milestone-near",
-          text: `[MILESTONE WATCH] ${bw.name} is ${bw.targetWktM - bw.priorW} wicket(s) away from ${bw.targetWktM} ${format} career wickets!`
+          text: `[MILESTONE WATCH] ${bw.name} (${bw.bowlingStyle}) is ${bw.targetWktM - bw.priorW} wicket(s) away from ${bw.targetWktM} ${format} career wickets!`
         });
       }
     });
@@ -78,7 +136,11 @@ window.AbristanHQ = window.AbristanHQ || {};
       const cur = batters[striker];
       cur.balls++;
 
-      const edge = (cur.batSkill - bowler.bowlSkill) / 240;
+      const delivery = pickDelivery(bowler, pitch, balls > maxBalls * 0.55);
+      const varSkill = (bowler.bowlVariations && bowler.bowlVariations[String(delivery.num)]) || bowler.bowlSkill;
+      const effectiveBowl = Math.round((bowler.bowlSkill * 0.65) + (varSkill * 0.35));
+      const edge = (cur.batSkill - effectiveBowl) / 240;
+
       let wChance = (isTest ? 0.023 : isT20 ? 0.05 : 0.032) + pitchBowlBoost - edge * 0.65;
       wChance = Math.min(0.11, Math.max(0.012, wChance));
 
@@ -87,26 +149,27 @@ window.AbristanHQ = window.AbristanHQ || {};
         cur.out = true;
         bowler.wickets++;
         const totW = bowler.priorW + bowler.wickets;
+        const vKey = `#${delivery.num} ${delivery.name}`;
+        variationWickets[vKey] = (variationWickets[vKey] || 0) + 1;
 
         commentary.unshift({
           type: "wicket",
-          text: `${fmtOvers(balls)} ov — WICKET! ${bowler.name} removes ${cur.name} for ${cur.runs} (${cur.balls}). Score: ${runs}/${wickets}`
+          text: `${fmtOvers(balls)} ov — WICKET! ${bowler.name} (${bowler.bowlingStyle}) bowls a sharp #${delivery.num} ${delivery.name} to dismiss ${cur.name} for ${cur.runs} (${cur.balls}). Score: ${runs}/${wickets}`
         });
 
-        // Bowler Milestone Watch & Achieved
         if (bowler.targetWktM && !bowler.hitWktDone && totW === bowler.targetWktM) {
           bowler.hitWktDone = true;
           commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] ${bowler.name} claims ${bowler.targetWktM} career ${format} wickets!` });
         } else if (bowler.targetWktM && !bowler.nearWktWarned && (bowler.targetWktM - totW) === 1) {
           bowler.nearWktWarned = true;
-          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${bowler.name} is now just 1 wicket away from ${bowler.targetWktM} ${format} wickets!` });
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${bowler.name} is 1 wicket away from ${bowler.targetWktM} ${format} wickets!` });
         }
         if (bowler.wickets === 4 && !bowler.near5ferWarned) {
           bowler.near5ferWarned = true;
-          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${bowler.name} has 4/${bowler.runs} — 1 wicket away from a 5-wicket haul!` });
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${bowler.name} has 4/${bowler.runs} — 1 wicket away from a 5-fer!` });
         } else if (bowler.wickets === 5 && !bowler.hit5fer) {
           bowler.hit5fer = true;
-          commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] FIVE-FOR! ${bowler.name} completes 5/${bowler.runs}!` });
+          commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] FIVE-FOR! ${bowler.name} finishes 5/${bowler.runs}!` });
         }
 
         if (nextBat < 11) striker = nextBat++;
@@ -126,21 +189,39 @@ window.AbristanHQ = window.AbristanHQ || {};
         cur.runs += r;
         bowler.runs += r;
 
-        if (r === 4) {
-          cur.fours++;
-          if (commentary.length < 36) commentary.unshift({ type: "boundary", text: `${fmtOvers(balls)} ov — FOUR! ${cur.name} strokes ${bowler.name} to the fence.` });
-        } else if (r === 6) {
-          cur.sixes++;
-          if (commentary.length < 36) commentary.unshift({ type: "boundary", text: `${fmtOvers(balls)} ov — SIX! Huge hit by ${cur.name} off ${bowler.name}!` });
+        if (r >= 4) {
+          const shot = pickBattingShot(cur, r);
+          if (shotEvents.length < 45) {
+            shotEvents.push({
+              runs: r, num: shot.num, name: shot.name, x: shot.x, y: shot.y,
+              hand: cur.battingHand, batter: cur.name, delivery: delivery.name
+            });
+          }
+          if (r === 4) {
+            cur.fours++;
+            if (commentary.length < 40) {
+              commentary.unshift({
+                type: "boundary",
+                text: `${fmtOvers(balls)} ov — FOUR! ${cur.name} (${cur.battingHand}) executes #${shot.num} ${shot.name} off ${bowler.name}'s #${delivery.num} ${delivery.name}.`
+              });
+            }
+          } else if (r === 6) {
+            cur.sixes++;
+            if (commentary.length < 40) {
+              commentary.unshift({
+                type: "boundary",
+                text: `${fmtOvers(balls)} ov — SIX! Massive #${shot.num} ${shot.name} by ${cur.name} off ${bowler.name}'s #${delivery.num} ${delivery.name}!`
+              });
+            }
+          }
         }
 
-        // Batter Innings & Career Milestone Alerts
         if (!cur.hit50 && cur.runs >= 50) {
           cur.hit50 = true;
           commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] FIFTY for ${cur.name}! (${cur.runs} off ${cur.balls} balls)` });
         } else if (!cur.near50Warned && cur.runs >= 44 && cur.runs < 50) {
           cur.near50Warned = true;
-          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${cur.name} moves to ${cur.runs} — closing in on a half-century!` });
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${cur.name} on ${cur.runs} — closing in on a half-century!` });
         }
 
         if (!cur.hit100 && cur.runs >= 100) {
@@ -148,7 +229,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] CENTURY! Brilliant hundred by ${cur.name} (${cur.runs} off ${cur.balls})!` });
         } else if (!cur.near100Warned && cur.runs >= 92 && cur.runs < 100) {
           cur.near100Warned = true;
-          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] Nervous 90s! ${cur.name} on ${cur.runs} — just ${100 - cur.runs} away from a century!` });
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] Nervous 90s! ${cur.name} on ${cur.runs} — ${100 - cur.runs} away from a century!` });
         }
 
         const totalCareerR = cur.priorRuns + cur.runs;
@@ -157,7 +238,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           commentary.unshift({ type: "milestone-hit", text: `[MILESTONE REACHED] ${cur.name} crosses ${cur.targetCareerM} ${format} career runs!` });
         } else if (cur.targetCareerM && !cur.nearCareerWarned && (cur.targetCareerM - totalCareerR) > 0 && (cur.targetCareerM - totalCareerR) <= 10) {
           cur.nearCareerWarned = true;
-          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${cur.name} is only ${cur.targetCareerM - totalCareerR} runs away from ${cur.targetCareerM} ${format} career runs!` });
+          commentary.unshift({ type: "milestone-near", text: `[MILESTONE WATCH] ${cur.name} needs just ${cur.targetCareerM - totalCareerR} runs for ${cur.targetCareerM} ${format} career runs!` });
         }
 
         if (r % 2 === 1) [striker, nonStriker] = [nonStriker, striker];
@@ -165,7 +246,11 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (balls % 6 === 0) [striker, nonStriker] = [nonStriker, striker];
     }
 
-    return { team: teamName, runs, wickets, balls, oversText: fmtOvers(balls), batters, bowlers: bowlersPool, commentary: commentary.slice(0, 40) };
+    return {
+      team: teamName, runs, wickets, balls, oversText: fmtOvers(balls),
+      batters, bowlers: bowlersPool, commentary: commentary.slice(0, 42),
+      shotEvents, variationWickets
+    };
   }
 
   window.AbristanHQ.MatchEngine = {
@@ -220,7 +305,6 @@ window.AbristanHQ = window.AbristanHQ || {};
       }
     },
 
-    // POINT 5: 24 Teams -> 4 Groups of 6 (Top 3 in, 3 out) -> Super 12 (4 Groups of 3, Top 2 in, 1 out) -> QF -> SF -> Final
     createWorldCupState(countries, hostCode, excludedCode, format) {
       const safeEx = excludedCode === hostCode
         ? (countries.find((c) => c.code !== hostCode && c.code !== "ABR")?.code || "HKG")
@@ -260,14 +344,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       });
 
       return {
-        format,
-        hostCode,
-        excludedCode: safeEx,
-        stage: "GROUP_STAGE", // GROUP_STAGE -> SUPER_12 -> QUARTER_FINALS -> SEMI_FINALS -> FINAL -> COMPLETED
-        groups,
-        super12: [],
-        knockouts: { qf: [], sf: [], final: null },
-        champion: null
+        format, hostCode, excludedCode: safeEx, stage: "GROUP_STAGE",
+        groups, super12: [], knockouts: { qf: [], sf: [], final: null }, champion: null
       };
     }
   };

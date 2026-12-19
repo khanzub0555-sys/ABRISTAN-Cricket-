@@ -353,3 +353,143 @@ tr.elim-row { border-left: 3px solid var(--red); opacity: 0.72; }
   font-size: 0.77rem;
 }
 .fmt-check-row label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+
+/* v7: Modal Sub-Tabs, 360 Batting Shot Map & Bowling Pitch Skill Map */
+.modal-subtabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.modal-subtab-btn {
+  flex: 1;
+  min-width: 110px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #071222;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.modal-subtab-btn.active {
+  background: var(--gold);
+  color: #09111d;
+  border-color: var(--gold);
+}
+.modal-pane { display: none; }
+.modal-pane.active { display: block; }
+
+.map-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: start;
+}
+@media (min-width: 720px) {
+  .map-layout { grid-template-columns: 320px 1fr; }
+}
+.svg-stage {
+  background: radial-gradient(circle at center, #0e2544, #060f1e);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 10px;
+  text-align: center;
+}
+.svg-stage svg {
+  width: 100%;
+  max-width: 310px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+.legend-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 0.67rem;
+  color: var(--muted);
+}
+.legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+
+.skill-list-scroll {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-right: 2px;
+}
+.skill-row-item {
+  background: #071325;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 7px 9px;
+}
+.skill-row-item.master { border-color: rgba(234, 179, 8, 0.7); background: rgba(234, 179, 8, 0.08); }
+.skill-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #fff;
+}
+.skill-row-desc {
+  font-size: 0.67rem;
+  color: var(--muted);
+  margin: 2px 0 5px;
+  line-height: 1.3;
+}
+.skill-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.skill-slider-wrap input[type="range"] {
+  flex: 1;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.skill-val-pill {
+  min-width: 34px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #0e1f38;
+  color: var(--gold);
+}
+.style-chip {
+  display: inline-block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.22);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  margin-top: 3px;
+}
+.match-maps-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin: 10px 0;
+}
+@media (min-width: 680px) {
+  .match-maps-grid { grid-template-columns: 1fr 1fr; }
+}
