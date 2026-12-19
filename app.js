@@ -3,7 +3,7 @@
   const HQ = window.AbristanHQ;
   const DB = HQ.AssetDB;
   const Engine = HQ.MatchEngine;
-  const STATE_KEY = "abristan_hq_v7_state";
+  const STATE_KEY = "abristan_hq_v8_state";
   try {
     ["abristan_squad_v2", "abristan_hq_full_state_v2", "abristan_hq_v3_state", "abristan_hq_v4_state"].forEach((k) => {
       localStorage.removeItem(k);
@@ -129,6 +129,9 @@
         T20I: { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 }
       };
     }
+    if (p.age === undefined) p.age = null;
+    if (p.city === undefined) p.city = "";
+    if (p.region === undefined) p.region = "";
     return p;
   }
 
@@ -164,14 +167,10 @@
     try {
       const raw = localStorage.getItem(STATE_KEY);
       if (raw) return normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(raw) });
-      for (const oldKey of ["abristan_hq_v6_state", "abristan_hq_v5_state"]) {
-        const oldRaw = localStorage.getItem(oldKey);
-        if (oldRaw) {
-          const migrated = normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(oldRaw) });
-          try { localStorage.removeItem(oldKey); } catch {}
-          return migrated;
-        }
-      }
+      // Clean up older pre-v8 keys so new 22-player ABR roster & 15 v3 stadiums load as default
+      ["abristan_hq_v7_state", "abristan_hq_v6_state", "abristan_hq_v5_state"].forEach((k) => {
+        try { localStorage.removeItem(k); } catch {}
+      });
       return normalizeStatePlayers(getDefaultState());
     } catch {
       return normalizeStatePlayers(getDefaultState());
@@ -1298,7 +1297,7 @@
           card.innerHTML = `
             <div class="player-photo-box">
               ${badge ? `<span class="xi-tag">${badge}</span>` : ""}
-              <span class="jersey-tag">#${p.jerseyNumber}</span>
+              <span class="jersey-tag">${p.jerseyNumber ? "#" + p.jerseyNumber : "#-"}</span>
               ${activePhoto
                 ? `<img src="${activePhoto}" alt="${p.fullName} ${fmt} ${activeSide}" />`
                 : `<div class="placeholder">Tap to upload ${fmt} ${activeSide.toUpperCase()} full photo</div>`}
@@ -1309,9 +1308,9 @@
             </div>
             <div class="player-meta">
               <h3>${p.fullName}</h3>
-              <div class="sub">${p.role} · ${p.region}</div>
+              <div class="sub">${p.role}${p.age ? " · Age " + p.age : ""}${p.city ? " · " + p.city : (p.region ? " · " + p.region : "")}</div>
               <div class="style-chip">${p.battingHand || "RHB"} · ${p.bowlingStyle || "None (Non-Bowler)"}</div>
-              <div class="jname">${p.jerseyName} #${p.jerseyNumber}</div>
+              <div class="jname">${p.jerseyName} ${p.jerseyNumber ? "#" + p.jerseyNumber : "#-"}</div>
               <div class="sub">${fmt}: ${cStats.runs}R / ${cStats.wickets}W · BAT ${p.batSkill} · BOWL ${p.bowlSkill}</div>
               <div class="photo-dots">
                 <span class="pdot ${frontPhoto ? "done" : ""}">Front ${frontPhoto ? "OK" : "-"}</span>
@@ -1561,9 +1560,11 @@
 
     document.getElementById("modalTitle").textContent = `Create New Player (${countryCode})`;
     document.getElementById("pFullName").value = "";
+    document.getElementById("pAge").value = 22;
     document.getElementById("pJerseyName").value = "";
     document.getElementById("pJerseyNumber").value = nextNum;
-    document.getElementById("pRole").value = "Batter";
+    document.getElementById("pRole").value = "Batsman";
+    document.getElementById("pCity").value = "";
     document.getElementById("pRegion").value = countryCode === "ABR" ? "Samayun" : countryCode;
     document.getElementById("pBattingHand").value = "RHB";
     document.getElementById("pBowlingStyle").value = "Right Arm Fast Medium";
@@ -1601,10 +1602,12 @@
 
     document.getElementById("modalTitle").textContent = `${p.fullName} (${countryCode}) — Profile & Front/Back Photos`;
     document.getElementById("pFullName").value = p.fullName;
+    document.getElementById("pAge").value = p.age || "";
     document.getElementById("pJerseyName").value = p.jerseyName;
-    document.getElementById("pJerseyNumber").value = p.jerseyNumber;
+    document.getElementById("pJerseyNumber").value = p.jerseyNumber || "";
     document.getElementById("pRole").value = p.role;
-    document.getElementById("pRegion").value = p.region;
+    document.getElementById("pCity").value = p.city || "";
+    document.getElementById("pRegion").value = p.region || "";
     document.getElementById("pBattingHand").value = p.battingHand || "RHB";
     document.getElementById("pBowlingStyle").value = p.bowlingStyle || "None (Non-Bowler)";
     document.getElementById("pBatSkill").value = p.batSkill;
@@ -1715,7 +1718,7 @@
       c.innerHTML = `
         <div class="stadium-top">
           <h3>${s.name}</h3>
-          ${s.rank ? `<span class="rank-badge">TOP #${s.rank}</span>` : ""}
+          ${(s.rankLabel || s.rank) ? `<span class="rank-badge">${s.rankLabel || ("TOP #" + s.rank)}</span>` : ""}
         </div>
         <div class="stadium-sub">${s.city} · ${s.region} · Capacity: ${s.capacity}</div>
         <div class="stadium-pitch">${s.pitchSummary}</div>
@@ -1796,6 +1799,34 @@
   document.querySelectorAll("#formatPills .pill").forEach((b) => {
     b.onclick = () => { state.activeKitFormat = b.dataset.format; saveState(); renderKitsTab(); };
   });
+
+  document.getElementById("btnDownloadSquadPDF").onclick = () => {
+    const cc = state.activeSquadCountry;
+    const fmt = state.activeSquadFormat;
+    const cname = state.countries.find((c) => c.code === cc)?.name || cc;
+    const allList = (state.playersByCountry[cc] || []).map(normalizePlayer);
+    const filtered = fmt === "ALL" ? allList : allList.filter((p) => p.formats[fmt]);
+    const label = fmt === "ALL" ? "All Formats" : fmt;
+    const fname = HQ.PDFExporter.exportSquadPDF({
+      countryName: cname,
+      countryCode: cc,
+      formatLabel: label,
+      players: filtered
+    });
+    showToast(`PDF Downloaded: ${fname}`);
+  };
+
+  document.getElementById("btnDownloadVenuesPDF").onclick = () => {
+    const cc = state.activeVenueCountry;
+    const cname = state.countries.find((c) => c.code === cc)?.name || cc;
+    const list = state.stadiums.filter((s) => s.countryCode === cc);
+    const fname = HQ.PDFExporter.exportStadiumsPDF({
+      countryName: cname,
+      countryCode: cc,
+      stadiums: list
+    });
+    showToast(`Venues PDF Downloaded: ${fname}`);
+  };
 
   document.getElementById("btnAddPlayer").onclick = () => {
     openCreatePlayerModal(state.activeSquadCountry, state.activeSquadFormat);
@@ -1993,10 +2024,14 @@
       return showToast("Kam se kam ek format (TEST, ODI ya T20I) select karein!");
     }
 
+    const ageRaw = document.getElementById("pAge").value.trim();
+    const age = ageRaw ? Math.min(55, Math.max(14, Number(ageRaw))) : null;
     const jerseyName = (document.getElementById("pJerseyName").value.trim() || fullName.split(" ").pop() || "PLAYER").toUpperCase();
-    const jerseyNumber = Math.min(99, Math.max(1, Number(document.getElementById("pJerseyNumber").value) || 1));
-    const role = document.getElementById("pRole").value.trim() || "All-Rounder";
-    const region = document.getElementById("pRegion").value.trim() || (cc === "ABR" ? "Samayun" : cc);
+    const jRaw = document.getElementById("pJerseyNumber").value.trim();
+    const jerseyNumber = jRaw ? Math.min(99, Math.max(1, Number(jRaw))) : null;
+    const role = document.getElementById("pRole").value.trim() || "Batsman";
+    const city = document.getElementById("pCity").value.trim();
+    const region = document.getElementById("pRegion").value.trim();
     const battingHand = document.getElementById("pBattingHand").value === "LHB" ? "LHB" : "RHB";
     const bowlingStyle = document.getElementById("pBowlingStyle").value || "None (Non-Bowler)";
     const batSkill = Math.min(99, Math.max(20, Number(document.getElementById("pBatSkill").value) || 75));
@@ -2030,7 +2065,7 @@
     if (modalMode === "CREATE") {
       const nid = cc + "_" + String(Date.now()).slice(-6);
       list.push(normalizePlayer({
-        id: nid, countryCode: cc, fullName, jerseyName, jerseyNumber, role, region,
+        id: nid, countryCode: cc, fullName, age, jerseyName, jerseyNumber, role, city, region,
         battingHand, bowlingStyle,
         batSkill, bowlSkill,
         shotSkills: savedShotSkills, bowlVariations: savedBowlVars,
@@ -2063,7 +2098,7 @@
       if (idx === -1) return;
       list[idx] = {
         ...list[idx],
-        fullName, jerseyName, jerseyNumber, role, region,
+        fullName, age, jerseyName, jerseyNumber, role, city, region,
         battingHand, bowlingStyle,
         batSkill, bowlSkill,
         shotSkills: savedShotSkills, bowlVariations: savedBowlVars,
@@ -2106,9 +2141,9 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 7, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 8, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v7_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v8_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {

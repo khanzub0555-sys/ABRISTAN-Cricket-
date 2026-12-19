@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v7 — Batting Shot Map, Bowling Skill Map & 8 Bowling Sub-Categories</title>
-  <link rel="stylesheet" href="./style.css?v=7" />
+  <title>ABRISTAN Cricket HQ v8 — 22-Player Roster, 15 Stadiums v3 & Offline PDF Export</title>
+  <link rel="stylesheet" href="./style.css?v=8" />
 </head>
 <body>
 
@@ -174,6 +174,7 @@
       <span>Squads (TEST · ODI · T20I) & Full Front/Back Photos</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <select id="squadCountrySelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
+        <button class="btn btn-green btn-sm" id="btnDownloadSquadPDF">Download Squad PDF</button>
         <button class="btn btn-gold btn-sm" id="btnAddPlayer">+ Create New Player</button>
         <button class="btn btn-danger btn-sm" id="btnDeleteAllSquad">Delete Squad</button>
       </div>
@@ -222,7 +223,10 @@
   <section id="tab-stadiums" class="tab-panel">
     <div class="section-title">
       <span>Official Stadiums & Cities (Rename Any Venue / City)</span>
-      <select id="venueCountrySelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <select id="venueCountrySelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
+        <button class="btn btn-green btn-sm" id="btnDownloadVenuesPDF">Download Venues PDF</button>
+      </div>
     </div>
     <div class="grid-stadiums" id="stadiumsGrid"></div>
   </section>
@@ -280,26 +284,51 @@
         </div>
 
         <div>
-          <div class="field"><label>Player Full Name</label><input type="text" id="pFullName" placeholder="e.g. Zubaid Khan" /></div>
           <div class="row-2">
-            <div class="field"><label>Jersey Name (Back)</label><input type="text" id="pJerseyName" maxlength="16" placeholder="e.g. ZUBAID" /></div>
-            <div class="field"><label>Jersey Number (1-99)</label><input type="number" id="pJerseyNumber" min="1" max="99" placeholder="5" /></div>
+            <div class="field"><label>Player Full Name</label><input type="text" id="pFullName" placeholder="e.g. Zubaid Khan" /></div>
+            <div class="field"><label>Age</label><input type="number" id="pAge" min="14" max="55" placeholder="e.g. 25" /></div>
+          </div>
+          <div class="row-2">
+            <div class="field"><label>Jersey Name (Back)</label><input type="text" id="pJerseyName" maxlength="16" placeholder="e.g. ZUBAID KHAN" /></div>
+            <div class="field"><label>Jersey Number (1-99)</label><input type="number" id="pJerseyNumber" min="1" max="99" placeholder="Pending (-)" /></div>
+          </div>
+          <div class="field">
+            <label>Primary Role</label>
+            <input type="text" id="pRole" list="roleOptions" placeholder="Batsman / Bowling Allrounder / Fast Bowler..." />
+            <datalist id="roleOptions">
+              <option value="Batsman"></option>
+              <option value="Opening Batter"></option>
+              <option value="Wicketkeeper"></option>
+              <option value="Batting Allrounder"></option>
+              <option value="Bowling Allrounder"></option>
+              <option value="Fast Bowler"></option>
+              <option value="Spin Bowler"></option>
+            </datalist>
           </div>
           <div class="row-2">
             <div class="field">
-              <label>Primary Role</label>
-              <input type="text" id="pRole" list="roleOptions" placeholder="Batter / Bowler / All-Rounder" />
-              <datalist id="roleOptions">
-                <option value="Opening Batter"></option>
-                <option value="Top-Order Batter"></option>
-                <option value="Middle-Order Batter"></option>
-                <option value="Wicketkeeper"></option>
-                <option value="All-Rounder"></option>
-                <option value="Bowler"></option>
+              <label>City</label>
+              <input type="text" id="pCity" list="cityOptions" placeholder="Samayun City / Madinat-Ul-Fatah..." />
+              <datalist id="cityOptions">
+                <option value="Samayun City"></option>
+                <option value="New Samayun"></option>
+                <option value="Shaan City"></option>
+                <option value="Abriyah"></option>
+                <option value="Zarah"></option>
+                <option value="Mohammaddan"></option>
+                <option value="Zayd"></option>
+                <option value="Saba"></option>
+                <option value="Koh-E-Qaf"></option>
+                <option value="Koh-e-Nidah"></option>
+                <option value="Madinat-Ul-Fatah"></option>
+                <option value="Al Noor City"></option>
+                <option value="Al Zahra"></option>
+                <option value="Arabian City"></option>
+                <option value="Zariz"></option>
               </datalist>
             </div>
             <div class="field">
-              <label>Region / City</label>
+              <label>Region</label>
               <input type="text" id="pRegion" list="regionOptions" placeholder="Samayun / Paristan / Kohistan..." />
               <datalist id="regionOptions">
                 <option value="Samayun"></option>
@@ -478,20 +507,21 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 6 v7 files are uploaded together).";
+      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 6 v8 files are uploaded together).";
     }
   });
 </script>
-<script src="./abristan_data.js?v=7"></script>
-<script src="./asset_db.js?v=7"></script>
-<script src="./match_engine.js?v=7"></script>
-<script src="./app.js?v=7"></script>
+<script src="./abristan_data.js?v=8"></script>
+<script src="./asset_db.js?v=8"></script>
+<script src="./match_engine.js?v=8"></script>
+<script src="./pdf_export.js?v=8"></script>
+<script src="./app.js?v=8"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 6 v7 files (index.html, style.css, abristan_data.js, asset_db.js, match_engine.js, app.js) are uploaded in the same root folder, then hard-refresh.";
+      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 7 v8 files (index.html, style.css, abristan_data.js, asset_db.js, match_engine.js, pdf_export.js, app.js) are uploaded in the same root folder, then hard-refresh.";
     }
   });
 </script>
