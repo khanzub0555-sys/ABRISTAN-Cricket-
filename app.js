@@ -1,235 +1,367 @@
-// File: app.js
-// Master Application Controller, Home HQ Dashboard, Season Progression, Modals & Save Backup
+// File: js/ui/app.js
+// Main UI Controller for Kits, Full-Photo Players, 15 Official Stadiums & 24-Team World Cup
 
-window.App = (() => {
-  const state = window.GameStorage.load();
-  let currentTab = 'home';
+(function () {
+  const HQ = window.AbristanHQ;
+  const DB = HQ.AssetDB;
+  const PLAYERS_STORAGE_KEY = "abristan_squad_v2";
 
-  function toast(msg) {
-    const wrap = document.getElementById('toast-container');
-    if (!wrap) return;
-    const div = document.createElement('div');
-    div.className = 'toast';
-    div.textContent = msg;
-    wrap.appendChild(div);
-    setTimeout(() => { div.remove(); }, 3400);
+  let activeFormat = "TEST";
+  let activeRegion = "All";
+  let excludedCountry = "HKG";
+  let players = JSON.parse(localStorage.getItem(PLAYERS_STORAGE_KEY) || "null") || HQ.DEFAULT_ABRISTAN_SQUAD;
+  let editingPlayerId = null;
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.display = "block";
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 2400);
   }
 
-  function openModal(title, html) {
-    document.getElementById('modal-title').textContent = title;
-    document.getElementById('modal-body').innerHTML = html;
-    document.getElementById('modal-backdrop').classList.remove('hidden');
+  function savePlayersList() {
+    localStorage.setItem(PLAYERS_STORAGE_KEY, JSON.stringify(players));
   }
 
-  function closeModal() {
-    document.getElementById('modal-backdrop').classList.add('hidden');
-  }
-
-  function updateBadges() {
-    const unread = state.mail.filter(m => !m.read).length;
-    ['hdr-mail-badge', 'nav-mail-badge'].forEach(id => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.style.display = unread > 0 ? 'inline-block' : 'none';
-      el.textContent = String(unread);
-    });
-  }
-
-  function updateHeader() {
-    const myNat = state.nations.find(n => n.id === state.userNation) || state.nations[0];
-    document.getElementById('hdr-season-info').textContent = `Season ${state.season} • Week ${state.week} • ${myNat.name}`;
-    document.getElementById('hdr-budget').textContent = `₹${state.budget} Cr`;
-    document.getElementById('hdr-morale').textContent = `Morale ${state.morale}%`;
-    updateBadges();
-  }
-
-  function saveAndRefreshHeader() {
-    window.GameStorage.save(state);
-    updateHeader();
-  }
-
-  function openTab(tabName) {
-    currentTab = tabName;
-    document.querySelectorAll('.tab-view').forEach(el => el.classList.remove('active'));
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
-    });
-    const target = document.getElementById(`tab-${tabName}`);
-    if (target) target.classList.add('active');
-
-    if (tabName === 'home') renderHome();
-    else if (tabName === 'match') window.MatchEngine.render();
-    else if (tabName === 'tournaments') window.Tournaments.render();
-    else if (tabName === 'acl') window.ACL.render();
-    else if (tabName === 'records') window.RecordsUI.render();
-    else if (tabName === 'custom') window.CustomUI.render();
-    else if (tabName === 'mail') window.MailSystem.render();
-  }
-
-  function changeUserNation(id) {
-    state.userNation = id;
-    saveAndRefreshHeader();
-    renderHome();
-  }
-
-  // Advance Season: age players, heal injuries, restore stamina, retire 37+ legends into Hall of Fame, send new Sponsor offer
-  function advanceSeason() {
-    state.season += 1;
-    state.week = 1;
-    let retiredNames = [];
-
-    state.players.forEach(p => {
-      if (p.retired) return;
-      p.age += 1;
-      p.stamina = 100;
-      p.injuredMatches = 0;
-      if (p.age >= 38 || (p.age >= 37 && Math.random() < 0.45)) {
-        p.retired = true;
-        retiredNames.push(p.name);
-        if (p.career.runs >= 300 || p.career.wickets >= 15 || p.ovr >= 88) {
-          state.records.hallOfFame.unshift({
-            name: p.name, country: p.country, runs: p.career.runs, wickets: p.career.wickets, season: state.season
-          });
-        }
+  // ====== TAB 1: FORMAT-WISE KITS & MEDIA ======
+  async function renderKits() {
+    const grid = document.getElementById("assetsGrid");
+    grid.innerHTML = "";
+    for (const slot of HQ.ASSET_SLOTS) {
+      const key = DB.getKitAssetKey(activeFormat, slot.key);
+      const imgData = await DB.get(key);
+      const card = document.createElement("div");
+      card.className = "asset-card";
+      const inputId = `up_${activeFormat}_${slot.key}`;
+      card.innerHTML = `
+        <div class="asset-label">${slot.label} <span class="gold-text" style="font-size:0.7rem;">(${activeFormat})</span></div>
+        <div class="asset-preview">
+          ${imgData ? `<img src="${imgData}" alt="${slot.label}" />` : `<div class="placeholder">No ${activeFormat} ${slot.label}</div>`}
+        </div>
+        <div class="asset-actions">
+          <label class="file-label" for="${inputId}">Upload</label>
+          <input type="file" id="${inputId}" accept="image/*" />
+          ${imgData ? `<button class="btn btn-danger btn-sm" data-del="${key}">X</button>` : ""}
+        </div>
+      `;
+      card.querySelector(`#${inputId}`).addEventListener("change", async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        const dataUrl = await DB.readFileAsDataURL(f);
+        await DB.save(key, dataUrl);
+        showToast(`${activeFormat} ${slot.label} saved!`);
+        renderKits();
+      });
+      const delBtn = card.querySelector("[data-del]");
+      if (delBtn) {
+        delBtn.addEventListener("click", async () => {
+          await DB.remove(key);
+          showToast(`${activeFormat} ${slot.label} removed`);
+          renderKits();
+        });
       }
+      grid.appendChild(card);
+    }
+  }
+
+  // ====== TAB 2: PLAYERS & FULL-BODY AI PHOTO PROFILES ======
+  async function renderPlayers() {
+    const grid = document.getElementById("playersGrid");
+    grid.innerHTML = "";
+    for (const p of players) {
+      const photo = await DB.get(DB.getPlayerPhotoKey(p.id));
+      const card = document.createElement("div");
+      card.className = "player-card";
+      card.innerHTML = `
+        <div class="player-photo-box">
+          <span class="jersey-tag">#${p.jerseyNumber}</span>
+          ${photo ? `<img src="${photo}" alt="${p.fullName}" />` : `<div class="placeholder">Tap to upload full-body ABRISTAN AI photo</div>`}
+        </div>
+        <div class="player-meta">
+          <h3>${p.fullName}</h3>
+          <div class="sub">${p.role} · ${p.region}</div>
+          <div class="jname">JERSEY: ${p.jerseyName} #${p.jerseyNumber}</div>
+        </div>
+      `;
+      card.addEventListener("click", () => openPlayerModal(p.id));
+      grid.appendChild(card);
+    }
+  }
+
+  async function openPlayerModal(id) {
+    editingPlayerId = id;
+    const p = players.find((x) => x.id === id);
+    if (!p) return;
+    document.getElementById("modalTitle").textContent = `${p.fullName} — Full Profile`;
+    document.getElementById("pFullName").value = p.fullName;
+    document.getElementById("pJerseyName").value = p.jerseyName;
+    document.getElementById("pJerseyNumber").value = p.jerseyNumber;
+    document.getElementById("pRole").value = p.role;
+    document.getElementById("pRegion").value = p.region;
+    document.getElementById("pBatStyle").value = p.battingStyle || "";
+    document.getElementById("pBowlStyle").value = p.bowlingStyle || "";
+    document.getElementById("pAIPrompt").value = HQ.buildPlayerAIPrompt(p, activeFormat);
+
+    await refreshModalPhoto(p.id);
+    await refreshModalKitStrip();
+    document.getElementById("playerModal").classList.add("open");
+  }
+
+  async function refreshModalPhoto(id) {
+    const frame = document.getElementById("modalPhotoFrame");
+    const photo = await DB.get(DB.getPlayerPhotoKey(id));
+    frame.innerHTML = photo
+      ? `<img src="${photo}" alt="Player Full Photo" />`
+      : `<div class="placeholder">Full-body ABRISTAN jersey AI photo upload karein</div>`;
+  }
+
+  async function refreshModalKitStrip() {
+    document.getElementById("modalKitFormat").textContent = activeFormat;
+    const strip = document.getElementById("modalKitStrip");
+    strip.innerHTML = "";
+    for (const s of HQ.ASSET_SLOTS) {
+      const img = await DB.get(DB.getKitAssetKey(activeFormat, s.key));
+      const item = document.createElement("div");
+      item.className = "mini-kit-item";
+      item.title = `${activeFormat} ${s.label}`;
+      item.innerHTML = img
+        ? `<img src="${img}" alt="${s.label}" />`
+        : `<span style="font-size:0.55rem;color:var(--muted);">${s.key.slice(0, 3)}</span>`;
+      strip.appendChild(item);
+    }
+  }
+
+  // ====== TAB 3: 15 OFFICIAL STADIUMS ======
+  function renderStadiums() {
+    const regions = ["All", "Top 5", "Samayun", "Paristan", "Kohistan", "Al Nooriz", "Zanooriz"];
+    const pills = document.getElementById("regionPills");
+    pills.innerHTML = "";
+    regions.forEach((r) => {
+      const b = document.createElement("button");
+      b.className = "pill" + (activeRegion === r ? " active" : "");
+      b.textContent = r;
+      b.onclick = () => { activeRegion = r; renderStadiums(); };
+      pills.appendChild(b);
     });
 
-    // Fresh Sponsor Offer for new season
-    const sponsors = ['Abristan Energy', 'Crescent Motors', 'Royal Bank', 'SkyNet 5G'];
-    const sp = sponsors[state.season % sponsors.length];
-    window.MailSystem.pushMail('SPONSOR', `Season ${state.season} Sponsor Offer: ${sp}`,
-      `${sp} naye season ke liye ₹12 Cr upfront + 4 wins par ₹18 Cr bonus offer kar raha hai.`,
-      { name: sp, upfront: 12, bonus: 18, winsNeeded: 4 });
-
-    if (retiredNames.length > 0) {
-      window.MailSystem.pushMail('BOARD', `Season ${state.season} Retirements & Hall of Fame`,
-        `Farewell to retiring stars: ${retiredNames.slice(0, 6).join(', ')}. Youth Academy mein naye trials khul gaye hain!`);
+    let list = HQ.ABRISTAN_STADIUMS;
+    if (activeRegion === "Top 5") {
+      list = HQ.ABRISTAN_STADIUMS.filter((s) => s.rank !== null).sort((a, b) => a.rank - b.rank);
+    } else if (activeRegion !== "All") {
+      list = HQ.ABRISTAN_STADIUMS.filter((s) => s.region === activeRegion);
     }
 
-    toast(`Welcome to Season ${state.season}! Youth Trials & New Sponsor ready.`);
-    saveAndRefreshHeader();
-    renderHome();
+    const grid = document.getElementById("stadiumsGrid");
+    grid.innerHTML = "";
+    list.forEach((s) => {
+      const c = document.createElement("div");
+      c.className = "stadium-card";
+      c.innerHTML = `
+        <div class="stadium-top">
+          <h3>${s.name}</h3>
+          ${s.rank ? `<span class="rank-badge">TOP #${s.rank}</span>` : ""}
+        </div>
+        <div class="stadium-sub">${s.city} · ${s.region} Region · Capacity: ${s.capacity}</div>
+        <div class="stadium-pitch">${s.pitchSummary}</div>
+        <div class="bars">
+          <div class="bar-item">BAT<b>${s.pitch.batting}</b></div>
+          <div class="bar-item">PACE<b>${s.pitch.pace}</b></div>
+          <div class="bar-item">SPIN<b>${s.pitch.spin}</b></div>
+          <div class="bar-item">SWING<b>${s.pitch.swing}</b></div>
+          <div class="bar-item">DEW<b>${s.pitch.dew}</b></div>
+        </div>
+      `;
+      grid.appendChild(c);
+    });
   }
 
-  function importSaveFile(file) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const parsed = JSON.parse(e.target.result);
-        const migrated = window.GameStorage.migrateState(parsed);
-        Object.assign(state, migrated);
-        saveAndRefreshHeader();
-        toast('Save file imported successfully!');
-        renderHome();
-      } catch (err) {
-        toast('Invalid JSON save file.');
-      }
+  // ====== TAB 4: 25 COUNTRIES & 24-TEAM WORLD CUP ======
+  function renderCountriesAndWC() {
+    const sel = document.getElementById("excludeSelect");
+    if (!sel.options.length) {
+      HQ.WORLD_COUNTRIES.filter((c) => !c.isHost).forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c.code;
+        opt.textContent = `#${c.rank} ${c.name} (${c.code})`;
+        if (c.code === excludedCountry) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+
+    const cGrid = document.getElementById("countriesGrid");
+    cGrid.innerHTML = "";
+    HQ.WORLD_COUNTRIES.forEach((c) => {
+      const div = document.createElement("div");
+      const isEx = c.code === excludedCountry;
+      div.className = "country-chip" + (c.isHost ? " host" : "") + (isEx ? " excluded" : "");
+      div.innerHTML = `
+        <span><b>#${c.rank}</b> ${c.name}</span>
+        <span style="font-size:0.68rem;color:${c.isHost ? "var(--gold)" : isEx ? "var(--red)" : "var(--muted)"};">
+          ${c.isHost ? "HOST" : isEx ? "OUT" : c.code}
+        </span>
+      `;
+      cGrid.appendChild(div);
+    });
+
+    const groups = HQ.generateWorldCupGroups(excludedCountry);
+    const gGrid = document.getElementById("wcGroupsGrid");
+    gGrid.innerHTML = "";
+    groups.forEach((g) => {
+      const card = document.createElement("div");
+      card.className = "group-card";
+      card.innerHTML = `
+        <h4>${g.name}</h4>
+        ${g.teams.map((t, i) => `
+          <div class="group-team">
+            <span>${i + 1}. <b style="${t.isHost ? "color:var(--gold);" : ""}">${t.name}</b></span>
+            <span style="color:var(--muted);">${t.code}</span>
+          </div>
+        `).join("")}
+      `;
+      gGrid.appendChild(card);
+    });
+  }
+
+  // ====== EVENTS ======
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById(btn.dataset.tab).classList.add("active");
+    });
+  });
+
+  document.querySelectorAll("#formatPills .pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#formatPills .pill").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeFormat = btn.dataset.format;
+      renderKits();
+    });
+  });
+
+  document.getElementById("btnAddPlayer").addEventListener("click", () => {
+    const newId = "ABR" + String(Date.now()).slice(-4);
+    const newP = HQ.createAbristanPlayer({
+      id: newId,
+      fullName: "New Abristan Player",
+      jerseyName: "PLAYER",
+      jerseyNumber: Math.min(99, players.length + 1),
+      role: "All-Rounder",
+      region: "Samayun"
+    });
+    players.push(newP);
+    savePlayersList();
+    renderPlayers();
+    openPlayerModal(newId);
+  });
+
+  document.getElementById("btnCloseModal").addEventListener("click", () => {
+    document.getElementById("playerModal").classList.remove("open");
+  });
+
+  document.getElementById("modalPhotoUpload").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f || !editingPlayerId) return;
+    const dataUrl = await DB.readFileAsDataURL(f);
+    await DB.save(DB.getPlayerPhotoKey(editingPlayerId), dataUrl);
+    await refreshModalPhoto(editingPlayerId);
+    renderPlayers();
+    showToast("Full-body player photo saved!");
+  });
+
+  document.getElementById("btnClearPlayerPhoto").addEventListener("click", async () => {
+    if (!editingPlayerId) return;
+    await DB.remove(DB.getPlayerPhotoKey(editingPlayerId));
+    await refreshModalPhoto(editingPlayerId);
+    renderPlayers();
+    showToast("Player photo removed");
+  });
+
+  document.getElementById("btnSavePlayer").addEventListener("click", () => {
+    const idx = players.findIndex((x) => x.id === editingPlayerId);
+    if (idx === -1) return;
+    players[idx] = {
+      ...players[idx],
+      fullName: document.getElementById("pFullName").value.trim() || "Player",
+      jerseyName: (document.getElementById("pJerseyName").value.trim() || "PLAYER").toUpperCase(),
+      jerseyNumber: Number(document.getElementById("pJerseyNumber").value) || 1,
+      role: document.getElementById("pRole").value.trim() || "All-Rounder",
+      region: document.getElementById("pRegion").value,
+      battingStyle: document.getElementById("pBatStyle").value.trim(),
+      bowlingStyle: document.getElementById("pBowlStyle").value.trim()
     };
-    reader.readAsText(file);
-  }
+    savePlayersList();
+    document.getElementById("pAIPrompt").value = HQ.buildPlayerAIPrompt(players[idx], activeFormat);
+    renderPlayers();
+    showToast("Player profile updated!");
+  });
 
-  function resetAllData() {
-    if (!confirm('Reset poora save data aur naye Season 2026 se shuru karein?')) return;
-    const fresh = window.GameStorage.reset();
-    Object.assign(state, fresh);
-    saveAndRefreshHeader();
-    toast('Fresh Career Started!');
-    renderHome();
-  }
+  document.getElementById("btnDeletePlayer").addEventListener("click", async () => {
+    if (!editingPlayerId) return;
+    players = players.filter((x) => x.id !== editingPlayerId);
+    await DB.remove(DB.getPlayerPhotoKey(editingPlayerId));
+    savePlayersList();
+    document.getElementById("playerModal").classList.remove("open");
+    renderPlayers();
+    showToast("Player deleted");
+  });
 
-  function renderHome() {
-    const root = document.getElementById('tab-home');
-    if (!root) return;
-    const myNat = state.nations.find(n => n.id === state.userNation) || state.nations[0];
-    const myAcl = state.aclTeams.find(t => t.id === state.userAclTeam) || state.aclTeams[0];
-    const t20Rank = state.rankings.T20I.findIndex(r => r.id === myNat.id) + 1;
-    const odiRank = state.rankings.ODI.findIndex(r => r.id === myNat.id) + 1;
-    const testRank = state.rankings.TEST.findIndex(r => r.id === myNat.id) + 1;
+  document.getElementById("btnCopyPrompt").addEventListener("click", async () => {
+    const txt = document.getElementById("pAIPrompt").value;
+    try {
+      await navigator.clipboard.writeText(txt);
+      showToast("AI Prompt copied!");
+    } catch {
+      showToast("Prompt select karke copy karein");
+    }
+  });
 
-    root.innerHTML = `
-      <div class="hero">
-        <div>
-          <span class="pill pill-gold" style="margin-bottom:6px;display:inline-block;">2D PRO DOT ENGINE • 300 PLAYERS • 20 NATIONS</span>
-          <h2><span class="team-dot" style="background:${myNat.color};width:14px;height:14px;"></span>${myNat.name} Cricket HQ</h2>
-          <p>Rankings: T20I #${t20Rank} • ODI #${odiRank} • TEST #${testRank} • ACL Franchise: <strong>${myAcl.name}</strong></p>
-        </div>
-        <div class="btn-group">
-          <button class="btn btn-primary" onclick="window.App.openTab('match')">${window.MatchEngine.hasActiveMatch() ? 'Resume 2D Match' : 'Play 2D Match'}</button>
-          <button class="btn btn-gold" onclick="window.App.openTab('acl')">ACL T10 Auction</button>
-          <button class="btn" onclick="window.App.openTab('tournaments')">20-Nation World Cup</button>
-        </div>
-      </div>
+  document.getElementById("excludeSelect").addEventListener("change", (e) => {
+    excludedCountry = e.target.value;
+    renderCountriesAndWC();
+  });
 
-      <div class="grid-4">
-        <div class="stat-box">
-          <div class="stat-label">Board Budget</div>
-          <div class="stat-val" style="color:#facc15;">₹${state.budget} Cr</div>
-          <div class="card-sub">${state.activeSponsor ? state.activeSponsor.name : 'No Sponsor'}</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Team Morale</div>
-          <div class="stat-val">${state.morale}%</div>
-          <div class="progress-bar"><div class="progress-fill" style="width:${state.morale}%;"></div></div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Board Trust</div>
-          <div class="stat-val">${state.boardTrust}%</div>
-          <div class="progress-bar"><div class="progress-fill" style="width:${state.boardTrust}%;background:#22c55e;"></div></div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Fan Support</div>
-          <div class="stat-val">${state.fanSupport}%</div>
-          <div class="progress-bar"><div class="progress-fill" style="width:${state.fanSupport}%;background:#a855f7;"></div></div>
-        </div>
-      </div>
+  document.getElementById("btnDrawWC").addEventListener("click", () => {
+    renderCountriesAndWC();
+    showToast("Fresh 24-team World Cup draw ready!");
+  });
 
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-header"><div class="card-title">Career & Season Control</div></div>
-          <div class="form-row">
-            <label>Manage National Team (20 Nations)</label>
-            <select onchange="window.App.changeUserNation(this.value)">
-              ${state.nations.map(n => `<option value="${n.id}" ${n.id === state.userNation ? 'selected' : ''}>${n.name} (${n.code})</option>`).join('')}
-            </select>
-          </div>
-          <div class="btn-group">
-            <button class="btn btn-success" onclick="window.App.advanceSeason()">Advance to Season ${state.season + 1}</button>
-            <button class="btn" onclick="window.App.openTab('custom')">Youth Academy & Squad</button>
-          </div>
-        </div>
+  document.getElementById("btnExportBackup").addEventListener("click", async () => {
+    const assets = await DB.getAll();
+    const payload = { version: 2, exportedAt: new Date().toISOString(), players, assets };
+    const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "abristan_cricket_backup.json";
+    a.click();
+    showToast("Full backup downloaded!");
+  });
 
-        <div class="card">
-          <div class="card-header"><div class="card-title">Offline Save & Backup</div></div>
-          <p class="card-sub" style="margin-bottom:10px;">Poora game 100% offline auto-save hota hai. Chahein toh JSON backup export ya restore karein.</p>
-          <div class="btn-group">
-            <button class="btn btn-primary btn-sm" onclick="window.GameStorage.exportJSON(window.App.state)">Export Save JSON</button>
-            <label class="btn btn-sm" style="cursor:pointer;">Import Save JSON<input type="file" accept=".json" style="display:none;" onchange="window.App.importSaveFile(this.files[0])" /></label>
-            <button class="btn btn-danger btn-sm" onclick="window.App.resetAllData()">Reset Career</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
+  document.getElementById("importBackupInput").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const text = await f.text();
+    const data = JSON.parse(text);
+    if (Array.isArray(data.players)) {
+      players = data.players;
+      savePlayersList();
+    }
+    if (data.assets) {
+      for (const [k, v] of Object.entries(data.assets)) {
+        await DB.save(k, v);
+      }
+    }
+    renderKits();
+    renderPlayers();
+    showToast("Backup restored successfully!");
+  });
 
-  function init() {
-    updateHeader();
-    renderHome();
-  }
-
-  window.addEventListener('DOMContentLoaded', init);
-
-  return {
-    state,
-    toast,
-    openModal,
-    closeModal,
-    updateBadges,
-    saveAndRefreshHeader,
-    openTab,
-    changeUserNation,
-    advanceSeason,
-    importSaveFile,
-    resetAllData
-  };
+  // ====== INIT ======
+  renderKits();
+  renderPlayers();
+  renderStadiums();
+  renderCountriesAndWC();
 })();
