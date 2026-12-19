@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v3 — World Cup, ACL T10, Rankings & Record Book</title>
+  <title>ABRISTAN Cricket HQ v4 — Custom Squad Builder, World Cup & ACL T10</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -168,14 +168,19 @@
     </div>
   </section>
 
-  <!-- TAB 6: SQUADS (ALL 25 COUNTRIES — RENAME ANY PLAYER + FULL PHOTO PROFILE) -->
+  <!-- TAB 6: SQUADS (ALL 25 COUNTRIES — CREATE / DELETE / RENAME ANY PLAYER + FULL PHOTO PROFILE) -->
   <section id="tab-players" class="tab-panel">
     <div class="section-title">
-      <span>Squads & Full-Photo Profiles (Rename Any Player)</span>
+      <span>Squads & Custom Player Builder</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <select id="squadCountrySelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
-        <button class="btn btn-gold btn-sm" id="btnAddPlayer">+ Add Player</button>
+        <button class="btn btn-gold btn-sm" id="btnAddPlayer">+ Create New Player</button>
+        <button class="btn btn-danger btn-sm" id="btnDeleteAllSquad">Delete All Squad</button>
       </div>
+    </div>
+    <div class="squad-status-bar">
+      <span id="squadCountText">Total Players: <b>0</b> · Playing XI: <b>0/11</b></span>
+      <span class="muted">Naye players banao, Full AI Photo lagao ya sabhi players clear karo</span>
     </div>
     <div class="grid-players" id="playersGrid"></div>
   </section>
@@ -233,14 +238,38 @@
       </div>
 
       <div>
-        <div class="field"><label>Player Full Name (Rename)</label><input type="text" id="pFullName" /></div>
+        <div class="field"><label>Player Full Name</label><input type="text" id="pFullName" placeholder="e.g. Shaan Khan" /></div>
         <div class="row-2">
-          <div class="field"><label>Jersey Name</label><input type="text" id="pJerseyName" maxlength="16" /></div>
-          <div class="field"><label>Jersey Number</label><input type="number" id="pJerseyNumber" min="1" max="99" /></div>
+          <div class="field"><label>Jersey Name (Back)</label><input type="text" id="pJerseyName" maxlength="16" placeholder="e.g. SHAAN" /></div>
+          <div class="field"><label>Jersey Number (1-99)</label><input type="number" id="pJerseyNumber" min="1" max="99" placeholder="7" /></div>
         </div>
         <div class="row-2">
-          <div class="field"><label>Role</label><input type="text" id="pRole" /></div>
-          <div class="field"><label>Region / City</label><input type="text" id="pRegion" /></div>
+          <div class="field">
+            <label>Role</label>
+            <input type="text" id="pRole" list="roleOptions" placeholder="Batter / Bowler / All-Rounder" />
+            <datalist id="roleOptions">
+              <option value="Opening Batter"></option>
+              <option value="Top-Order Batter"></option>
+              <option value="Middle-Order Batter"></option>
+              <option value="Wicketkeeper"></option>
+              <option value="All-Rounder"></option>
+              <option value="Fast Bowler"></option>
+              <option value="Swing Bowler"></option>
+              <option value="Leg Spinner"></option>
+              <option value="Off Spinner"></option>
+            </datalist>
+          </div>
+          <div class="field">
+            <label>Region / City</label>
+            <input type="text" id="pRegion" list="regionOptions" placeholder="Samayun / Paristan / Kohistan..." />
+            <datalist id="regionOptions">
+              <option value="Samayun"></option>
+              <option value="Paristan"></option>
+              <option value="Kohistan"></option>
+              <option value="Al Nooriz"></option>
+              <option value="Zanooriz"></option>
+            </datalist>
+          </div>
         </div>
         <div class="row-2">
           <div class="field"><label>Batting Skill (20-99)</label><input type="number" id="pBatSkill" min="20" max="99" /></div>

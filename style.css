@@ -177,3 +177,27 @@ tr.elim-row { border-left: 3px solid var(--red); opacity: 0.72; }
 
 .toast { position: fixed; top: 68px; right: 12px; background: var(--green); color: #052e16; padding: 8px 13px; border-radius: 8px; font-size: 0.76rem; font-weight: 800; display: none; z-index: 120; }
 .diagnostic-alert { background: #7f1d1d; color: #fee2e2; border: 1px solid #ef4444; padding: 10px; border-radius: 9px; margin-bottom: 12px; font-size: 0.8rem; display: none; }
+
+.squad-status-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  font-size: 0.78rem;
+}
+.empty-squad-box {
+  grid-column: 1 / -1;
+  background: linear-gradient(180deg, var(--card), #091527);
+  border: 1px dashed var(--gold);
+  border-radius: 14px;
+  padding: 28px 16px;
+  text-align: center;
+}
+.empty-squad-box h3 { color: var(--gold); font-size: 1rem; margin-bottom: 6px; }
+.empty-squad-box p { color: var(--muted); font-size: 0.8rem; margin-bottom: 14px; line-height: 1.45; }
