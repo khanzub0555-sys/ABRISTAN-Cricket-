@@ -1,331 +1,366 @@
-// ABRISTAN Cricket HQ — Master Data v2.2
-// 24 Nations, 389 Players, 15 Stadiums, 2026 Records, 8 Bowling Sub-Categories + Doesn't Bowl, Batting Types, 3 Sponsor Types (Short Title Only)
+// File: data.js
+// 20 Nations, 300 Players (RHB/LHB + Bowler Category + Tier-Based Unlocked Skills),
+// Exact 12-Shot RHB/LHB Maps & All 4 Bowler Variation Guides (Off-Spin, Leg-Spin, Fast, Medium).
 
-const BOWLING_SUBCATS = [
-  "Doesn't Bowl",
-  "Right Arm Fast",
-  "Right Arm Fast Medium",
-  "Left Arm Fast",
-  "Left Arm Fast Medium",
-  "RA Off Spinner",
-  "RA Leg Spinner",
-  "Left Arm Orthodox",
-  "Left Arm Wrist Spinner"
-];
-
-const BAT_TYPES = [
-  "Radical",
-  "Brute",
-  "Balanced",
-  "Defensive"
-];
-
-const PLAYER_ROLES = [
-  "BAT",
-  "WK",
-  "Batting AR",
-  "Bowling AR",
-  "BOWL"
-];
-
-const SPONSOR_TYPES = [
-  "Match / Series / Tournament",
-  "Streaming Partner",
-  "Team Sponsor"
-];
-
-const BAT_WEAKNESSES = [
-  "Short Ball / Bouncer",
-  "Outswing Outside Off",
-  "Inswing / LBW",
-  "Left Arm Orthodox Turn",
-  "Leg Spin Googly",
-  "Wide Yorker",
-  "Slow Off-Cutter"
-];
-
-const BOWL_WEAKNESSES = [
-  "Short-Ball Pull",
-  "Full Toss / Overpitched",
-  "Off-Side Loft",
-  "Sweep / Reverse Sweep",
-  "Step-Out Straight Drive",
-  "Upper Cut / Ramp"
-];
-
-const DEFAULT_STADIUMS = [
-  { id: "st1", name: "Samayun National Stadium", city: "SAMAYUN", region: "Samayun", capacity: 65000, pitch: "Balanced", level: 3 },
-  { id: "st2", name: "New Samayun Arena", city: "NEW SAMAYUN", region: "Samayun", capacity: 48000, pitch: "Batting", level: 2 },
-  { id: "st3", name: "Shaan City Cricket Ground", city: "SHAAN CITY", region: "Samayun", capacity: 55000, pitch: "Pace", level: 3 },
-  { id: "st4", name: "Abriyah International Oval", city: "ABRIYAH", region: "Samayun", capacity: 38000, pitch: "Spin", level: 2 },
-  { id: "st5", name: "Zarah Sports Complex", city: "ZARAH", region: "Samayun", capacity: 32000, pitch: "Balanced", level: 1 },
-  { id: "st6", name: "Mohammaddan Stadium", city: "Mohammaddan", region: "Paristan", capacity: 50000, pitch: "Spin", level: 2 },
-  { id: "st7", name: "Saba Cricket Park", city: "SABA", region: "Paristan", capacity: 40000, pitch: "Batting", level: 2 },
-  { id: "st8", name: "Zayed City Superdome", city: "Zayed city", region: "Paristan", capacity: 60000, pitch: "Balanced", level: 3 },
-  { id: "st9", name: "Al Nooriz Royal Ground", city: "Al Nooriz", region: "Al Noor", capacity: 45000, pitch: "Batting", level: 2 },
-  { id: "st10", name: "Madinat-Ul-Fatah National Arena", city: "Madinat-Ul-Fatah", region: "Al Noor", capacity: 85000, pitch: "Balanced", level: 4 },
-  { id: "st11", name: "Zariz Coastal Stadium", city: "Zariz", region: "Zanooriz", capacity: 42000, pitch: "Pace", level: 2 },
-  { id: "st12", name: "Safa City Cricket Oval", city: "Safa City", region: "Zanooriz", capacity: 36000, pitch: "Spin", level: 1 },
-  { id: "st13", name: "Koh-E-Alf Highland Ground", city: "Koh-E-Alf", region: "Kohistan", capacity: 35000, pitch: "Pace", level: 2 },
-  { id: "st14", name: "Koh-E-Qaf Mountain Arena", city: "Koh-E-Qaf", region: "Kohistan", capacity: 44000, pitch: "Pace", level: 2 },
-  { id: "st15", name: "Koh-e-Nidah Valley Stadium", city: "Koh-e-Nidah", region: "Kohistan", capacity: 30000, pitch: "Balanced", level: 1 }
-];
-
-const DEFAULT_ACL_TEAMS = [
-  { id: "acl1", name: "Samayun Strikers", home: "st1", budget: 25, squad: [] },
-  { id: "acl2", name: "Madinat Royals", home: "st10", budget: 25, squad: [] },
-  { id: "acl3", name: "Shaan City Kings", home: "st3", budget: 25, squad: [] },
-  { id: "acl4", name: "Paristan Panthers", home: "st8", budget: 25, squad: [] },
-  { id: "acl5", name: "Kohistan Falcons", home: "st14", budget: 25, squad: [] },
-  { id: "acl6", name: "Al Noor Knights", home: "st9", budget: 25, squad: [] },
-  { id: "acl7", name: "Zanooriz Sharks", home: "st11", budget: 25, squad: [] },
-  { id: "acl8", name: "Saba Stallions", home: "st7", budget: 25, squad: [] },
-  { id: "acl9", name: "Abriyah Eagles", home: "st4", budget: 25, squad: [] },
-  { id: "acl10", name: "Zariz Titans", home: "st12", budget: 25, squad: [] }
-];
-
-// 3 Exact Sponsor Types — Short Title is displayed everywhere (not full name), no sponsor logos needed
-const DEFAULT_SPONSORS = [
-  { id: "sp1", title: "MUSK", name: "Musk Electricals Group", type: "Team Sponsor", value: 18 },
-  { id: "sp2", title: "ABRISTAN AIR", name: "Abristan Airways International", type: "Match / Series / Tournament", value: 20 },
-  { id: "sp3", title: "DINAR", name: "Dinar Bank Global", type: "Match / Series / Tournament", value: 15 },
-  { id: "sp4", title: "SAMAYUN 5G", name: "Samayun Telecom 5G Network", type: "Streaming Partner", value: 22 },
-  { id: "sp5", title: "ASN LIVE", name: "Abristan Sports Network", type: "Streaming Partner", value: 16 },
-  { id: "sp6", title: "AL NOOR", name: "Al Noor Petroleum Corp", type: "Match / Series / Tournament", value: 24 }
-];
-
-function makeFmtStats(m, runs, wkts, f4, s6, w5, w10, hs, bb) {
-  return { m, runs, balls: Math.round(runs * 1.15), wkts, runsConceded: wkts * 26, overs: wkts * 5, fours: f4, sixes: s6, w5, w10, hs, bb: bb || (wkts > 0 ? "3/28" : "0/0") };
-}
-
-function defaultBatType(role, bat, idxSeed) {
-  if (role === "BOWL") return "Defensive";
-  const arr = ["Balanced", "Radical", "Brute", "Defensive"];
-  if (bat >= 88) return arr[idxSeed % 3];
-  return arr[idxSeed % 4];
-}
-
-function createPlayer(id, name, nation, role, batStyle, bowlSub, bat, bowl, num, seedStats, batType) {
-  const seedNum = (id.charCodeAt(id.length - 1) + bat);
-  const bWeak = BAT_WEAKNESSES[seedNum % BAT_WEAKNESSES.length];
-  const bwWeak = BOWL_WEAKNESSES[(id.charCodeAt(id.length - 1) + bowl) % BOWL_WEAKNESSES.length];
-  const s = seedStats || {
-    Test: makeFmtStats(0, 0, 0, 0, 0, 0, 0, 0, "0/0"),
-    ODI: makeFmtStats(0, 0, 0, 0, 0, 0, 0, 0, "0/0"),
-    T20: makeFmtStats(0, 0, 0, 0, 0, 0, 0, 0, "0/0"),
-    T10: makeFmtStats(0, 0, 0, 0, 0, 0, 0, 0, "0/0")
-  };
-  return {
-    id, name, nation, role, batStyle,
-    batType: batType || defaultBatType(role, bat, seedNum),
-    bowlSub: bowlSub || "Doesn't Bowl",
-    bat, bowl, jerseyNo: num || 10,
-    batWeakPoint: bWeak,
-    bowlWeakPoint: bwWeak,
-    stats: s,
-    logs: []
-  };
-}
-
-function getDefaultAbristanSquad() {
-  const list = [
-    ["abr1", "Salman Khan", "BAT", "Right-Hand Bat", "Doesn't Bowl", 86, 25, 7, "Balanced"],
-    ["abr2", "Imran Khan", "BAT", "Left-Hand Bat", "Doesn't Bowl", 84, 28, 10, "Radical"],
-    ["abr3", "Alok Kumar", "BAT", "Right-Hand Bat", "Doesn't Bowl", 83, 22, 18, "Balanced"],
-    ["abr4", "Abdul Haq", "WK", "Right-Hand Bat", "Doesn't Bowl", 82, 20, 1, "Brute"],
-    ["abr5", "Zubaid Khan", "Batting AR", "Right-Hand Bat", "Right Arm Fast Medium", 85, 81, 5, "Radical"],
-    ["abr6", "Nadeem Khan", "Bowling AR", "Left-Hand Bat", "Left Arm Orthodox", 78, 83, 12, "Balanced"],
-    ["abr7", "Sahil Khan", "Batting AR", "Right-Hand Bat", "RA Leg Spinner", 80, 79, 33, "Brute"],
-    ["abr8", "Isteyak Ahmed", "BOWL", "Right-Hand Bat", "Right Arm Fast", 46, 86, 99, "Defensive"],
-    ["abr9", "Javed Ali", "BOWL", "Left-Hand Bat", "Left Arm Fast", 44, 85, 56, "Defensive"],
-    ["abr10", "Krishna Kumar", "BOWL", "Right-Hand Bat", "RA Off Spinner", 48, 84, 24, "Defensive"],
-    ["abr11", "Junaid Khan", "BOWL", "Left-Hand Bat", "Left Arm Fast Medium", 42, 85, 19, "Defensive"],
-    ["abr12", "Waseem Rizvi", "BAT", "Right-Hand Bat", "Doesn't Bowl", 78, 20, 23, "Defensive"],
-    ["abr13", "Nitin Kumar", "WK", "Right-Hand Bat", "Doesn't Bowl", 76, 18, 45, "Balanced"],
-    ["abr14", "Satendra Kumar", "Bowling AR", "Right-Hand Bat", "Right Arm Fast Medium", 73, 78, 14, "Balanced"],
-    ["abr15", "Ruzaid Khan", "BAT", "Left-Hand Bat", "Doesn't Bowl", 77, 24, 77, "Brute"],
-    ["abr16", "Mohd Shahid", "BOWL", "Right-Hand Bat", "RA Leg Spinner", 45, 81, 88, "Defensive"],
-    ["abr17", "Taufiq khan", "BOWL", "Left-Hand Bat", "Left Arm Wrist Spinner", 43, 80, 21, "Defensive"],
-    ["abr18", "Arif Khan", "Bowling AR", "Right-Hand Bat", "Right Arm Fast", 72, 80, 63, "Radical"],
-    ["abr19", "Rashid Khan", "BOWL", "Right-Hand Bat", "RA Leg Spinner", 58, 88, 19, "Brute"],
-    ["abr20", "Mohd Kaif", "BAT", "Right-Hand Bat", "Doesn't Bowl", 79, 22, 11, "Balanced"],
-    ["abr21", "Chand Khan", "BOWL", "Left-Hand Bat", "Left Arm Fast Medium", 44, 79, 90, "Defensive"]
+window.GameData = (() => {
+  const NATIONS = [
+    { id: 'ABR', name: 'Abristan', code: 'ABR', color: '#1d4ed8', accent: '#facc15', tier: 92, home: 'Abristan National Arena' },
+    { id: 'IND', name: 'India', code: 'IND', color: '#0284c7', accent: '#f97316', tier: 93, home: 'Mumbai Wankhede Bowl' },
+    { id: 'AUS', name: 'Australia', code: 'AUS', color: '#eab308', accent: '#15803d', tier: 92, home: 'Melbourne Grand Oval' },
+    { id: 'ENG', name: 'England', code: 'ENG', color: '#1e3a8a', accent: '#ef4444', tier: 89, home: 'London Lords Pavilion' },
+    { id: 'PAK', name: 'Pakistan', code: 'PAK', color: '#15803d', accent: '#86efac', tier: 87, home: 'Lahore Gaddafi Park' },
+    { id: 'NZ',  name: 'New Zealand', code: 'NZ', color: '#1e293b', accent: '#94a3b8', tier: 88, home: 'Auckland Eden Basin' },
+    { id: 'SA',  name: 'South Africa', code: 'SA', color: '#166534', accent: '#facc15', tier: 88, home: 'Cape Town Newlands' },
+    { id: 'SL',  name: 'Sri Lanka', code: 'SL', color: '#1d4ed8', accent: '#fbbf24', tier: 83, home: 'Colombo Premadasa' },
+    { id: 'WI',  name: 'West Indies', code: 'WI', color: '#7f1d1d', accent: '#facc15', tier: 84, home: 'Barbados Kensington' },
+    { id: 'BAN', name: 'Bangladesh', code: 'BAN', color: '#065f46', accent: '#dc2626', tier: 81, home: 'Dhaka Mirpur Ground' },
+    { id: 'AFG', name: 'Afghanistan', code: 'AFG', color: '#1e40af', accent: '#dc2626', tier: 83, home: 'Kabul Eagle Stadium' },
+    { id: 'IRE', name: 'Ireland', code: 'IRE', color: '#16a34a', accent: '#ffffff', tier: 76, home: 'Dublin Malahide Park' },
+    { id: 'ZIM', name: 'Zimbabwe', code: 'ZIM', color: '#b91c1c', accent: '#facc15', tier: 75, home: 'Harare Sports Club' },
+    { id: 'NED', name: 'Netherlands', code: 'NED', color: '#ea580c', accent: '#1d4ed8', tier: 75, home: 'Rotterdam VRA Ground' },
+    { id: 'SCO', name: 'Scotland', code: 'SCO', color: '#312e81', accent: '#e0e7ff', tier: 74, home: 'Edinburgh Grange' },
+    { id: 'NAM', name: 'Namibia', code: 'NAM', color: '#1d4ed8', accent: '#ef4444', tier: 72, home: 'Windhoek Wanderers' },
+    { id: 'NEP', name: 'Nepal', code: 'NEP', color: '#dc2626', accent: '#1d4ed8', tier: 74, home: 'Kathmandu TU Ground' },
+    { id: 'UAE', name: 'UAE', code: 'UAE', color: '#334155', accent: '#22c55e', tier: 73, home: 'Dubai Ring of Fire' },
+    { id: 'USA', name: 'USA', code: 'USA', color: '#1e3a8a', accent: '#ef4444', tier: 74, home: 'Dallas Grand Prairie' },
+    { id: 'OMA', name: 'Oman', code: 'OMA', color: '#dc2626', accent: '#16a34a', tier: 71, home: 'Muscat Al Amerat' }
   ];
-  return list.map(p => createPlayer(p[0], p[1], "ABR", p[2], p[3], p[4], p[5], p[6], p[7], null, p[8]));
-}
 
-const OPPONENT_NATIONS_META = [
-  { code: "IND", name: "India", rank: 1, extSponsor: "DREAM11 / JIO", players: [
-    ["Rohit Sharma","BAT","Right-Hand Bat","Doesn't Bowl",90,30,[67,4301,2,473,88,0,0,212],[273,11168,9,1045,344,0,0,264],[159,4231,1,383,205,0,0,121],"Brute"],
-    ["Yashasvi Jaiswal","BAT","Left-Hand Bat","Doesn't Bowl",88,25,[24,2050,0,235,44,0,0,214],[14,640,0,72,18,0,0,118],[28,890,0,98,42,0,0,100],"Radical"],
-    ["Shubman Gill","BAT","Right-Hand Bat","Doesn't Bowl",88,22,[38,2420,0,268,36,0,0,128],[58,2840,0,312,64,0,0,208],[26,740,0,75,26,0,0,126],"Balanced"],
-    ["Virat Kohli","BAT","Right-Hand Bat","Doesn't Bowl",92,30,[123,9230,0,1027,30,0,0,254],[302,14181,5,1325,152,0,0,183],[125,4188,4,369,124,0,0,122],"Balanced"],
-    ["Suryakumar Yadav","BAT","Right-Hand Bat","Doesn't Bowl",87,20,[1,8,0,1,0,0,0,8],[37,773,0,80,19,0,0,72],[85,2720,2,248,152,0,0,117],"Radical"],
-    ["Rishabh Pant","WK","Left-Hand Bat","Doesn't Bowl",87,15,[45,3120,0,340,78,0,0,159],[35,980,0,104,28,0,0,125],[76,1209,0,111,44,0,0,65],"Brute"],
-    ["KL Rahul","WK","Right-Hand Bat","Doesn't Bowl",85,15,[60,3450,0,410,28,0,0,199],[86,3120,0,248,68,0,0,112],[72,2265,0,191,99,0,0,110],"Balanced"],
-    ["Hardik Pandya","Batting AR","Right-Hand Bat","Right Arm Fast Medium",84,82,[11,532,17,68,12,1,0,108],[95,1940,94,142,78,0,0,92],[118,1910,98,144,102,0,0,71],"Brute"],
-    ["Ravindra Jadeja","Bowling AR","Left-Hand Bat","Left Arm Orthodox",82,88,[82,3480,330,345,72,15,3,175],[204,2806,231,208,56,2,0,87],[74,515,54,39,14,0,0,46],"Balanced"],
-    ["Axar Patel","Bowling AR","Left-Hand Bat","Left Arm Orthodox",78,84,[16,690,58,64,20,5,1,84],[68,780,74,62,28,0,0,64],[74,560,72,44,24,0,0,65],"Balanced"],
-    ["Kuldeep Yadav","BOWL","Left-Hand Bat","Left Arm Wrist Spinner",45,88,[14,210,58,24,2,4,0,40],[114,215,182,18,1,2,0,19],[44,52,74,5,0,2,0,23],"Defensive"],
-    ["Jasprit Bumrah","BOWL","Right-Hand Bat","Right Arm Fast",42,95,[48,340,218,45,8,13,0,34],[92,98,154,12,1,2,0,16],[75,12,95,1,0,0,0,7],"Defensive"],
-    ["Mohammed Siraj","BOWL","Right-Hand Bat","Right Arm Fast",40,86,[38,140,108,16,4,3,0,16],[48,60,76,6,0,1,0,9],[18,14,16,1,0,0,0,7],"Defensive"],
-    ["Arshdeep Singh","BOWL","Left-Hand Bat","Left Arm Fast Medium",38,85,[0,0,0,0,0,0,0,0],[12,24,18,2,0,1,0,9],[66,75,104,6,3,0,0,12],"Defensive"],
-    ["Mohammed Shami","BOWL","Right-Hand Bat","Right Arm Fast",42,88,[64,750,229,88,25,6,0,56],[108,225,208,18,9,5,0,25],[25,0,27,0,0,0,0,0],"Defensive"],
-    ["Shreyas Iyer","BAT","Right-Hand Bat","Doesn't Bowl",85,20,[14,811,0,94,16,0,0,105],[72,2910,0,264,74,0,0,128],[51,1104,0,90,44,0,0,74],"Brute"]
-  ]},
-  { code: "AUS", name: "Australia", rank: 2, extSponsor: "NRMA / FOX", players: [
-    ["Travis Head","Batting AR","Left-Hand Bat","RA Off Spinner",89,55,[58,3890,14,448,42,0,0,175],[74,2840,24,322,68,0,0,154],[42,1190,1,122,56,0,0,91],"Brute"],
-    ["Steve Smith","BAT","Right-Hand Bat","Doesn't Bowl",91,35,[118,10420,19,1135,62,0,0,239],[170,5800,28,510,58,0,0,164],[67,1094,17,90,26,0,0,90],"Balanced"],
-    ["Marnus Labuschagne","BAT","Right-Hand Bat","RA Leg Spinner",86,48,[58,4480,13,490,18,0,0,215],[66,1920,2,165,18,0,0,124],[1,2,0,0,0,0,0,2],"Defensive"],
-    ["Mitchell Marsh","Batting AR","Right-Hand Bat","Right Arm Fast Medium",85,78,[46,2083,51,245,38,1,0,181],[96,2820,57,264,98,1,0,177],[68,1690,17,145,84,0,0,92],"Brute"],
-    ["Glenn Maxwell","Batting AR","Right-Hand Bat","RA Off Spinner",86,74,[7,339,8,45,3,0,0,104],[149,3990,77,372,155,0,0,201],[118,2720,45,232,140,0,0,145],"Radical"],
-    ["Alex Carey","WK","Left-Hand Bat","Doesn't Bowl",82,15,[42,1920,0,210,16,0,0,111],[82,2180,0,195,28,0,0,106],[38,233,0,19,5,0,0,37],"Balanced"],
-    ["Josh Inglis","WK","Right-Hand Bat","Doesn't Bowl",82,15,[4,240,0,28,4,0,0,102],[32,780,0,82,18,0,0,120],[32,780,0,78,34,0,0,110],"Radical"],
-    ["Cameron Green","Batting AR","Right-Hand Bat","Right Arm Fast",83,80,[30,1480,38,162,18,1,0,174],[30,680,22,58,16,1,0,89],[14,290,12,28,14,0,0,62],"Balanced"],
-    ["Pat Cummins","BOWL","Right-Hand Bat","Right Arm Fast",58,92,[68,1450,298,168,26,13,2,64],[92,510,146,42,10,1,0,37],[58,158,68,12,6,0,0,28],"Defensive"],
-    ["Mitchell Starc","BOWL","Left-Hand Bat","Left Arm Fast",55,91,[98,2280,386,264,52,15,2,99],[128,595,248,54,14,9,0,52],[66,98,80,7,3,0,0,14],"Defensive"],
-    ["Josh Hazlewood","BOWL","Right-Hand Bat","Right Arm Fast",38,90,[74,510,284,58,2,12,0,39],[92,132,142,12,1,3,0,23],[54,29,70,2,0,0,0,13],"Defensive"],
-    ["Adam Zampa","BOWL","Right-Hand Bat","RA Leg Spinner",38,88,[0,0,0,0,0,0,0,0],[112,355,194,28,6,1,0,36],[98,74,122,4,2,1,0,13],"Defensive"],
-    ["Nathan Lyon","BOWL","Right-Hand Bat","RA Off Spinner",45,89,[138,1580,554,185,12,24,5,47],[29,77,29,6,0,0,0,30],[2,4,1,0,0,0,0,4],"Defensive"],
-    ["Usman Khawaja","BAT","Left-Hand Bat","Doesn't Bowl",85,18,[82,5980,0,665,28,0,0,232],[40,1554,0,155,14,0,0,104],[9,241,0,28,5,0,0,58],"Defensive"],
-    ["Marcus Stoinis","Batting AR","Right-Hand Bat","Right Arm Fast Medium",81,76,[0,0,0,0,0,0,0,0],[72,1510,48,122,48,0,0,146],[74,1245,45,98,64,0,0,78],"Brute"],
-    ["Tim David","BAT","Right-Hand Bat","Doesn't Bowl",82,25,[0,0,0,0,0,0,0,0],[4,45,0,4,2,0,0,35],[56,1320,5,94,86,0,0,92],"Brute"]
-  ]},
-  { code: "ENG", name: "England", rank: 3, extSponsor: "CINCH / SKY", players: [
-    ["Ben Duckett","BAT","Left-Hand Bat","Doesn't Bowl",86,18,[34,2420,0,290,26,0,0,182],[24,1040,0,122,22,0,0,165],[18,440,0,52,12,0,0,84],"Radical"],
-    ["Zak Crawley","BAT","Right-Hand Bat","Doesn't Bowl",83,15,[54,3080,0,385,22,0,0,267],[8,199,0,24,2,0,0,58],[0,0,0,0,0,0,0,0],"Brute"],
-    ["Joe Root","Batting AR","Right-Hand Bat","RA Off Spinner",93,65,[154,13050,71,1395,45,1,0,262],[178,6890,27,545,52,0,0,133],[32,893,6,92,16,0,0,90],"Balanced"],
-    ["Harry Brook","BAT","Right-Hand Bat","Doesn't Bowl",89,30,[26,2380,1,264,38,0,0,317],[28,940,0,98,28,0,0,110],[44,820,0,74,36,0,0,81],"Radical"],
-    ["Jos Buttler","WK","Right-Hand Bat","Doesn't Bowl",88,15,[57,2907,0,322,42,0,0,152],[188,5180,0,428,176,0,0,162],[134,3580,0,322,156,0,0,101],"Brute"],
-    ["Ben Stokes","Batting AR","Left-Hand Bat","Right Arm Fast Medium",86,82,[112,6740,210,618,134,4,0,258],[114,3463,74,274,106,1,0,182],[43,585,26,42,24,0,0,52],"Brute"],
-    ["Liam Livingstone","Batting AR","Right-Hand Bat","RA Leg Spinner",82,74,[1,16,0,2,0,0,0,9],[38,940,24,74,48,0,0,124],[58,960,34,62,62,0,0,103],"Radical"],
-    ["Phil Salt","WK","Right-Hand Bat","Doesn't Bowl",85,15,[0,0,0,0,0,0,0,0],[32,960,0,112,34,0,0,122],[42,1180,0,118,58,0,0,119],"Brute"],
-    ["Sam Curran","Bowling AR","Left-Hand Bat","Left Arm Fast Medium",76,82,[24,815,47,94,16,0,0,78],[35,595,33,48,16,1,0,95],[58,340,54,28,14,1,0,50],"Balanced"],
-    ["Chris Woakes","Bowling AR","Right-Hand Bat","Right Arm Fast Medium",72,85,[58,1980,184,232,12,5,1,137],[122,1524,173,132,26,3,0,95],[33,147,31,11,6,0,0,37],"Balanced"],
-    ["Jofra Archer","BOWL","Right-Hand Bat","Right Arm Fast",45,89,[13,155,42,20,3,3,0,30],[32,90,54,8,3,0,0,38],[34,42,42,3,1,0,0,18],"Defensive"],
-    ["Mark Wood","BOWL","Right-Hand Bat","Right Arm Fast",44,88,[38,760,120,94,24,5,0,52],[68,142,80,14,4,0,0,43],[38,32,54,2,1,0,0,10],"Defensive"],
-    ["Adil Rashid","BOWL","Right-Hand Bat","RA Leg Spinner",48,88,[19,540,60,68,2,2,0,61],[148,790,214,74,10,2,0,69],[124,126,132,10,2,0,0,22],"Defensive"],
-    ["Gus Atkinson","BOWL","Right-Hand Bat","Right Arm Fast",52,85,[12,340,54,44,6,3,1,118],[14,45,18,5,1,0,0,18],[4,4,6,0,0,0,0,4],"Defensive"],
-    ["Ollie Pope","BAT","Right-Hand Bat","Doesn't Bowl",82,18,[56,3180,0,342,20,0,0,205],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],"Balanced"],
-    ["Reece Topley","BOWL","Right-Hand Bat","Left Arm Fast Medium",35,82,[0,0,0,0,0,0,0,0],[30,42,48,4,0,1,0,15],[34,16,34,1,0,0,0,8],"Defensive"]
-  ]},
-  { code: "PAK", name: "Pakistan", rank: 4, extSponsor: "PEPSI / PTV", players: [
-    ["Babar Azam","BAT","Right-Hand Bat","Doesn't Bowl",90,20,[60,4250,2,495,24,0,0,196],[128,6120,0,558,64,0,0,158],[128,4223,0,447,73,0,0,122],"Balanced"],
-    ["Mohammad Rizwan","WK","Right-Hand Bat","Doesn't Bowl",86,15,[40,2280,0,235,28,0,0,171],[88,2580,0,212,42,0,0,131],[106,3414,0,285,95,0,0,104],"Balanced"],
-    ["Fakhar Zaman","BAT","Left-Hand Bat","Doesn't Bowl",85,20,[3,192,0,22,2,0,0,94],[86,3680,1,394,82,0,0,210],[92,1848,0,170,76,0,0,91],"Brute"],
-    ["Saim Ayub","Batting AR","Left-Hand Bat","RA Off Spinner",83,52,[8,380,4,48,6,0,0,77],[12,560,6,64,18,0,0,113],[28,540,4,58,24,0,0,98],"Radical"],
-    ["Salman Ali Agha","Batting AR","Right-Hand Bat","RA Off Spinner",82,72,[20,1280,18,136,16,0,0,132],[36,1020,18,88,20,0,0,134],[8,110,4,10,3,0,0,38],"Balanced"],
-    ["Saud Shakeel","BAT","Left-Hand Bat","Doesn't Bowl",84,25,[20,1640,0,172,10,0,0,208],[20,460,0,42,4,0,0,68],[0,0,0,0,0,0,0,0],"Defensive"],
-    ["Shadab Khan","Bowling AR","Right-Hand Bat","RA Leg Spinner",76,82,[6,300,14,34,4,0,0,56],[70,855,85,68,26,0,0,86],[104,679,107,48,36,0,0,52],"Brute"],
-    ["Shaheen Afridi","BOWL","Left-Hand Bat","Left Arm Fast",52,90,[32,260,118,28,10,4,1,29],[64,260,126,22,12,3,0,25],[76,220,102,16,14,0,0,23],"Defensive"],
-    ["Naseem Shah","BOWL","Right-Hand Bat","Right Arm Fast",45,87,[20,160,62,18,4,1,0,33],[26,110,48,10,3,2,0,51],[28,55,26,5,2,0,0,16],"Defensive"],
-    ["Haris Rauf","BOWL","Right-Hand Bat","Right Arm Fast",38,86,[1,12,1,2,0,0,0,12],[48,80,86,8,1,1,0,18],[80,115,112,10,3,0,0,22],"Defensive"],
-    ["Abrar Ahmed","BOWL","Right-Hand Bat","RA Leg Spinner",38,85,[10,80,46,10,0,2,1,17],[10,12,18,1,0,0,0,8],[10,8,14,1,0,0,0,5],"Defensive"],
-    ["Shan Masood","BAT","Left-Hand Bat","Doesn't Bowl",81,18,[42,2380,2,264,14,0,0,156],[9,163,0,14,1,0,0,50],[19,395,0,34,6,0,0,65],"Defensive"],
-    ["Abdullah Shafique","BAT","Right-Hand Bat","Doesn't Bowl",82,18,[24,1540,0,175,16,0,0,201],[24,680,0,66,14,0,0,113],[6,64,0,6,2,0,0,41],"Defensive"],
-    ["Iftikhar Ahmed","Batting AR","Right-Hand Bat","RA Off Spinner",79,68,[4,61,1,6,1,0,0,27],[28,614,16,52,22,0,0,109],[66,998,8,72,48,0,0,62],"Brute"],
-    ["Mohammad Wasim Jr","BOWL","Right-Hand Bat","Right Arm Fast Medium",52,81,[2,16,2,2,0,0,0,8],[22,110,36,8,4,0,0,17],[30,45,38,4,1,0,0,12],"Defensive"],
-    ["Noman Ali","BOWL","Left-Hand Bat","Left Arm Orthodox",48,84,[18,310,82,34,6,8,2,97],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],"Defensive"]
-  ]},
-  { code: "SA", name: "South Africa", rank: 5, extSponsor: "BETWAY / SS", players: [
-    ["Temba Bavuma","BAT","Right-Hand Bat","Doesn't Bowl",85,18,[64,3580,1,395,18,0,0,172],[46,1780,0,168,24,0,0,144],[36,670,0,64,14,0,0,72],"Defensive"],
-    ["Aiden Markram","Batting AR","Right-Hand Bat","RA Off Spinner",87,68,[46,2940,4,354,28,0,0,152],[78,2420,24,234,54,0,0,175],[58,1380,14,126,56,0,0,70],"Balanced"],
-    ["Heinrich Klaasen","WK","Right-Hand Bat","Doesn't Bowl",90,15,[4,104,0,14,0,0,0,35],[62,2180,0,185,84,0,0,174],[58,1000,0,68,58,0,0,81],"Brute"],
-    ["David Miller","BAT","Left-Hand Bat","Doesn't Bowl",86,15,[0,0,0,0,0,0,0,0],[178,4611,0,352,140,0,0,139],[130,2591,0,176,130,0,0,106],"Brute"],
-    ["Rassie van der Dussen","BAT","Right-Hand Bat","Doesn't Bowl",84,18,[18,905,0,105,6,0,0,98],[70,2640,1,218,52,0,0,134],[50,1257,0,94,54,0,0,94],"Balanced"],
-    ["Tristan Stubbs","BAT","Right-Hand Bat","RA Off Spinner",83,45,[10,640,2,72,14,0,0,122],[14,420,0,42,14,0,0,112],[36,680,0,54,36,0,0,76],"Radical"],
-    ["Ryan Rickelton","WK","Left-Hand Bat","Doesn't Bowl",84,15,[12,840,0,96,12,0,0,259],[12,410,0,46,10,0,0,103],[14,320,0,34,14,0,0,76],"Radical"],
-    ["Marco Jansen","Bowling AR","Right-Hand Bat","Left Arm Fast",74,87,[18,520,76,68,14,3,0,84],[28,440,42,42,18,1,0,75],[18,160,18,12,10,0,0,54],"Brute"],
-    ["Kagiso Rabada","BOWL","Left-Hand Bat","Right Arm Fast",50,93,[70,1020,332,125,22,16,4,47],[106,375,168,36,6,2,0,31],[66,148,72,12,6,0,0,22],"Defensive"],
-    ["Anrich Nortje","BOWL","Right-Hand Bat","Right Arm Fast",38,88,[19,110,70,14,0,4,0,18],[22,32,36,3,0,0,0,10],[42,16,53,1,0,0,0,4],"Defensive"],
-    ["Keshav Maharaj","BOWL","Right-Hand Bat","Left Arm Orthodox",54,87,[58,1260,198,145,28,11,1,84],[48,265,60,24,6,0,0,40],[38,98,38,8,2,0,0,41],"Defensive"],
-    ["Lungi Ngidi","BOWL","Right-Hand Bat","Right Arm Fast",36,84,[20,90,58,10,1,3,0,19],[66,85,104,8,1,1,0,19],[44,32,64,2,1,0,0,13],"Defensive"],
-    ["Tabraiz Shamsi","BOWL","Right-Hand Bat","Left Arm Wrist Spinner",35,85,[2,20,6,2,0,0,0,18],[52,24,74,2,0,1,0,11],[70,10,89,1,0,1,0,4],"Defensive"],
-    ["Wiaan Mulder","Bowling AR","Right-Hand Bat","Right Arm Fast Medium",78,78,[18,740,34,86,12,0,0,105],[22,310,22,28,6,0,0,64],[12,110,10,10,4,0,0,36],"Balanced"],
-    ["Tony de Zorzi","BAT","Left-Hand Bat","Doesn't Bowl",81,15,[12,720,0,82,10,0,0,177],[14,490,0,58,12,0,0,119],[0,0,0,0,0,0,0,0],"Balanced"],
-    ["Gerald Coetzee","BOWL","Right-Hand Bat","Right Arm Fast",48,84,[4,75,14,10,2,0,0,20],[16,120,34,12,4,0,0,22],[12,42,14,4,2,0,0,19],"Defensive"]
-  ]},
-  { code: "NZ", name: "New Zealand", rank: 6, extSponsor: "ANZ / TVNZ+", players: [
-    ["Kane Williamson","BAT","Right-Hand Bat","Doesn't Bowl",92,35,[106,9380,30,1042,26,0,0,251],[173,7235,37,658,64,0,0,148],[93,2575,6,245,58,0,0,95],"Balanced"],
-    ["Rachin Ravindra","Batting AR","Left-Hand Bat","Left Arm Orthodox",87,74,[16,1180,14,132,18,0,0,240],[34,1260,22,128,32,0,0,123],[28,360,14,34,14,0,0,68],"Balanced"],
-    ["Devon Conway","WK","Left-Hand Bat","Doesn't Bowl",86,15,[28,1880,0,218,22,0,0,200],[36,1340,0,142,24,0,0,152],[50,1408,0,142,38,0,0,99],"Balanced"],
-    ["Daryl Mitchell","Batting AR","Right-Hand Bat","Right Arm Fast Medium",86,68,[32,2080,4,210,36,0,0,190],[50,1880,14,162,56,0,0,134],[72,1440,8,108,68,0,0,72],"Brute"],
-    ["Glenn Phillips","Batting AR","Right-Hand Bat","RA Off Spinner",84,74,[14,680,32,74,22,1,0,87],[42,1020,14,84,42,0,0,106],[84,1960,8,142,96,0,0,108],"Radical"],
-    ["Tom Latham","WK","Left-Hand Bat","Doesn't Bowl",84,15,[88,5820,0,645,16,0,0,264],[156,4380,0,382,54,0,0,145],[26,516,0,48,14,0,0,65],"Defensive"],
-    ["Mitchell Santner","Bowling AR","Left-Hand Bat","Left Arm Orthodox",76,86,[32,1140,74,118,24,1,1,126],[118,1420,126,112,48,1,0,67],[110,740,122,54,36,0,0,77],"Balanced"],
-    ["Matt Henry","BOWL","Right-Hand Bat","Right Arm Fast",48,90,[32,680,122,82,18,4,0,72],[92,285,168,26,8,3,0,48],[22,20,28,2,0,0,0,10],"Defensive"],
-    ["Trent Boult","BOWL","Right-Hand Bat","Left Arm Fast",45,89,[78,759,317,98,18,10,1,52],[114,213,211,22,4,6,0,21],[61,58,83,5,1,0,0,16],"Defensive"],
-    ["Lockie Ferguson","BOWL","Right-Hand Bat","Right Arm Fast",38,86,[1,1,0,0,0,0,0,1],[66,130,100,12,2,1,0,19],[44,24,64,2,0,0,0,14],"Defensive"],
-    ["Will O'Rourke","BOWL","Right-Hand Bat","Right Arm Fast",36,84,[12,45,42,6,0,2,0,12],[12,18,18,2,0,0,0,8],[6,4,8,0,0,0,0,4],"Defensive"],
-    ["Michael Bracewell","Bowling AR","Left-Hand Bat","RA Off Spinner",79,78,[8,259,24,28,8,0,0,74],[32,620,34,54,28,0,0,140],[26,280,26,22,16,0,0,61],"Brute"],
-    ["Will Young","BAT","Right-Hand Bat","Doesn't Bowl",82,18,[20,1080,0,124,10,0,0,89],[44,1620,0,156,28,0,0,120],[20,344,0,32,12,0,0,56],"Balanced"],
-    ["Mark Chapman","BAT","Left-Hand Bat","Doesn't Bowl",81,22,[0,0,0,0,0,0,0,0],[30,820,2,74,28,0,0,102],[82,1640,3,134,74,0,0,104],"Brute"],
-    ["Ish Sodhi","BOWL","Right-Hand Bat","RA Leg Spinner",44,83,[21,490,54,54,10,0,0,65],[54,160,64,14,4,1,0,35],[120,170,142,12,6,0,0,19],"Defensive"],
-    ["Kyle Jamieson","BOWL","Right-Hand Bat","Right Arm Fast",54,86,[20,440,84,52,12,5,1,51],[14,64,16,6,1,0,0,25],[14,42,12,3,2,0,0,30],"Defensive"]
-  ]}
-];
+  const ACL_FRANCHISES = [
+    { id: 'ACL_ROY', name: 'Abristan Royals', code: 'ABR', city: 'Abristan City', color: '#1d4ed8', accent: '#facc15', purse: 100 },
+    { id: 'ACL_QIL', name: 'Qila Knights', code: 'QIL', city: 'Qila Fort', color: '#6d28d9', accent: '#f59e0b', purse: 100 },
+    { id: 'ACL_ZAF', name: 'Zafarabad Strikers', code: 'ZAF', city: 'Zafarabad', color: '#dc2626', accent: '#fef08a', purse: 100 },
+    { id: 'ACL_SAM', name: 'Samayun Titans', code: 'SAM', city: 'Samayun', color: '#0f766e', accent: '#fbbf24', purse: 100 },
+    { id: 'ACL_FAL', name: 'Northern Falcons', code: 'FAL', city: 'North Ridge', color: '#0284c7', accent: '#e0f2fe', purse: 100 },
+    { id: 'ACL_DES', name: 'Desert Warriors', code: 'DES', city: 'Sands Valley', color: '#d97706', accent: '#1e293b', purse: 100 },
+    { id: 'ACL_SHA', name: 'Coastal Sharks', code: 'SHA', city: 'Port Bay', color: '#0369a1', accent: '#22d3ee', purse: 100 },
+    { id: 'ACL_EME', name: 'Emerald Giants', code: 'EME', city: 'Greenfields', color: '#15803d', accent: '#fde047', purse: 100 },
+    { id: 'ACL_CAP', name: 'Capital Kings', code: 'CAP', city: 'Central Metro', color: '#b91c1c', accent: '#cbd5e1', purse: 100 },
+    { id: 'ACL_VAL', name: 'Valley Blasters', code: 'VAL', city: 'Silver Valley', color: '#be185d', accent: '#fde68a', purse: 100 }
+  ];
 
-const EXTRA_NATIONS = [
-  ["SL","Sri Lanka",7,"DIALOG / SONYLIV",["Pathum Nissanka","Kusal Mendis","Charith Asalanka","Kamindu Mendis","Angelo Mathews","Dhananjaya de Silva","Wanindu Hasaranga","Maheesh Theekshana","Matheesha Pathirana","Asitha Fernando","Dunith Wellalage","Sadeera Samarawickrama","Kusal Perera","Dushmantha Chameera","Prabath Jayasuriya","Avishka Fernando"]],
-  ["WI","West Indies",8,"CG / FLOW",["Shai Hope","Nicholas Pooran","Brandon King","Rovman Powell","Shimron Hetmyer","Sherfane Rutherford","Roston Chase","Jason Holder","Romario Shepherd","Akeal Hosein","Gudakesh Motie","Alzarri Joseph","Shamar Joseph","Jayden Seales","Kraigg Brathwaite","Evin Lewis"]],
-  ["AFG","Afghanistan",9,"ETISALAT / RTA",["Rahmanullah Gurbaz","Ibrahim Zadran","Hashmatullah Shahidi","Rahmat Shah","Azmatullah Omarzai","Mohammad Nabi","Gulbadin Naib","Rashid Khan","Noor Ahmad","Mujeeb Ur Rahman","Fazalhaq Farooqi","Naveen-ul-Haq","AM Ghazanfar","Ikram Alikhil","Sediqullah Atal","Fareed Ahmad"]],
-  ["BAN","Bangladesh",10,"ROBI / TSPORTS",["Najmul Hossain Shanto","Litton Das","Towhid Hridoy","Mushfiqur Rahim","Mahmudullah","Mehidy Hasan Miraz","Shakib Al Hasan","Taskin Ahmed","Mustafizur Rahman","Nahid Rana","Rishad Hossain","Tanzid Hasan","Soumya Sarkar","Tanzim Hasan Sakib","Taijul Islam","Jaker Ali"]],
-  ["IRE","Ireland",11,"CERTAS / TNT",["Paul Stirling","Andy Balbirnie","Harry Tector","Lorcan Tucker","Curtis Campher","George Dockrell","Mark Adair","Josh Little","Barry McCarthy","Craig Young","Gareth Delany","Ross Adair","Ben White","Graham Hume","Stephen Doheny","Matthew Humphreys"]],
-  ["ZIM","Zimbabwe",12,"ECONET / ZBC",["Sikandar Raza","Craig Ervine","Sean Williams","Blessing Muzarabani","Richard Ngarava","Ryan Burl","Brian Bennett","Wessly Madhevere","Clive Madande","Wellington Masakadza","Joylord Gumbie","Tadiwanashe Marumani","Dion Myers","Trevor Gwandu","Faraz Akram","Brandon Mavuta"]],
-  ["SCO","Scotland",13,"CALEDONIA / BBC",["Richie Berrington","George Munsey","Brandon McMullen","Michael Jones","Matthew Cross","Michael Leask","Mark Watt","Chris Sole","Safyaan Sharif","Brad Wheal","Brad Currie","Charlie Tear","Chris Greaves","Jack Jarvis","Oli Hairs","Hamza Tahir"]],
-  ["NED","Netherlands",14,"KNCB / NOS",["Scott Edwards","Max O'Dowd","Vikramjit Singh","Sybrand Engelbrecht","Bas de Leede","Logan van Beek","Aryan Dutt","Paul van Meekeren","Vivian Kingma","Roelof van der Merwe","Michael Levitt","Teja Nidamanuru","Kyle Klein","Tim Pringle","Wesley Barresi","Noah Croes"]],
-  ["NAM","Namibia",15,"FNB / NBC",["Gerhard Erasmus","JJ Smit","Jan Frylinck","Ruben Trumpelmann","Bernard Scholtz","Zane Green","Michael van Lingen","Nikolaas Davin","Jan Nicol Loftie-Eaton","Malan Kruger","Tangeni Lungameni","Ben Shikongo","Jack Brassell","JP Kotze","Dylan Leicher","Shaun Fouche"]],
-  ["USA","United States",16,"WILLOW / COGNIZANT",["Monank Patel","Aaron Jones","Andries Gous","Steven Taylor","Nitish Kumar","Corey Anderson","Harmeet Singh","Saurabh Netravalkar","Ali Khan","Nosthush Kenjige","Jasdeep Singh","Milind Kumar","Shayan Jahangir","Shadley van Schalkwyk","Nisarg Patel","Juanoy Drysdale"]],
-  ["UAE","UAE",17,"EMIRATES / STARZ",["Muhammad Waseem","Vriitya Aravind","Alishan Sharafu","Basil Hameed","Aayan Afzal Khan","Ali Naseer","Junaid Siddique","Muhammad Jawadullah","Zahoor Khan","Asif Khan","Vishnu Sukumaran","Rahul Chopra","Omid Rahman","Sanchit Sharma","Aryansh Sharma","Tanish Suri"]],
-  ["NEP","Nepal",18,"NCELL / KANTIPUR",["Rohit Paudel","Aasif Sheikh","Kushal Bhurtel","Dipendra Singh Airee","Kushal Malla","Sompal Kami","Karan KC","Sandeep Lamichhane","Gulsan Jha","Lalit Rajbanshi","Abinash Bohara","Anil Sah","Bhim Sharki","Sundeep Jora","Pratis GC","Aarif Sheikh"]],
-  ["OMA","Oman",19,"OMANTEL / OSN",["Aqib Ilyas","Zeeshan Maqsood","Jatinder Singh","Kashyap Prajapati","Ayaan Khan","Mohammad Nadeem","Naseem Khushi","Mehran Khan","Bilal Khan","Kaleemullah","Fayyaz Butt","Shakeel Ahmed","Pratik Athavale","Shoaib Khan","Rafiullah","Khalid Kail"]],
-  ["CAN","Canada",20,"ROGERS / CBC",["Saad Bin Zafar","Aaron Johnson","Navneet Dhaliwal","Nicholas Kirton","Shreyas Movva","Harsh Thaker","Dillon Heyliger","Kaleem Sana","Jeremy Gordon","Junaid Siddiqui","Pargat Singh","Ravinderpal Singh","Rayyan Pathan","Dilpreet Bajwa","Nikhil Dutta","Rishiv Joshi"]],
-  ["PNG","Papua New Guinea",21,"DIGICEL / TVWAN",["Assad Vala","Tony Ura","Lega Siaka","Sese Bau","Charles Amini","Kiplin Doriga","Chad Soper","Norman Vanua","Alei Nao","Kabua Morea","Semo Kamea","Hiri Hiri","Jack Gardner","John Kariko","Hila Vare","Nosaina Pokana"]],
-  ["HK","Hong Kong",22,"CATHAY / RTHK",["Nizakat Khan","Babar Hayat","Anshuman Rath","Yasim Murtaza","Aizaz Khan","Zeeshan Ali","Ehsan Khan","Ayush Shukla","Nasrulla Rana","Martin Coetzee","Haroon Arshad","Ateeq Iqbal","Dhananjay Rao","Shahid Wasif","Adit Gorawara","Mohammad Ghazanfar"]],
-  ["UGA","Uganda",23,"MTN / UBC",["Brian Masaba","Riazat Ali Shah","Simon Ssesazi","Roger Mukasa","Alpesh Ramjani","Dinesh Nakrani","Kenneth Waiswa","Frank Nsubuga","Henry Ssenyondo","Cosmas Kyewuta","Juma Miyagi","Bilal Hassun","Robinson Obuya","Ronak Patel","Fred Achelam","Innocent Mwebaze"]]
-];
+  const PITCHES = [
+    { id: 'FLAT', name: 'Flat Batting Highway', batMod: 1.16, paceMod: 0.85, spinMod: 0.90, tint: '#dfc296', desc: 'High-scoring deck, true bounce for big shots.' },
+    { id: 'GREEN', name: 'Green Seam Track', batMod: 0.90, paceMod: 1.22, spinMod: 0.88, tint: '#b7c78f', desc: 'Lively grass cover; fast bowlers get swing & seam.' },
+    { id: 'DUSTY', name: 'Dusty Rank Turner', batMod: 0.92, paceMod: 0.86, spinMod: 1.26, tint: '#d4ab74', desc: 'Dry cracks offer sharp spin and uneven bounce.' },
+    { id: 'BALANCED', name: 'Balanced Sporting Pitch', batMod: 1.00, paceMod: 1.02, spinMod: 1.02, tint: '#d6b88a', desc: 'Fair contest between bat and ball throughout.' },
+    { id: 'SLOW', name: 'Slow Low Track', batMod: 0.88, paceMod: 0.94, spinMod: 1.15, tint: '#c5a87d', desc: 'Slower cutters & spinners thrive; timing is tricky.' }
+  ];
 
-function buildAllNationsAndPlayers() {
-  const nations = [{ code: "ABR", name: "Abristan", rank: 8, extSponsor: "ABRISTAN AIR" }];
-  const players = [...getDefaultAbristanSquad()];
+  const WEATHERS = [
+    { id: 'SUNNY', name: 'Clear & Sunny', swing: 1.00, rainChance: 0.00 },
+    { id: 'OVERCAST', name: 'Overcast & Breezy', swing: 1.16, rainChance: 0.08 },
+    { id: 'HUMID', name: 'Humid Evening', swing: 1.06, rainChance: 0.04 },
+    { id: 'RAIN', name: 'Rain Threat (DLS Risk)', swing: 1.12, rainChance: 0.35 }
+  ];
 
-  OPPONENT_NATIONS_META.forEach(n => {
-    nations.push({ code: n.code, name: n.name, rank: n.rank, extSponsor: n.extSponsor });
-    n.players.forEach((p, idx) => {
-      const [name, role, batStyle, bowlSub, bat, bowl, tSt, oSt, t20St, batType] = p;
-      const seed = {
-        Test: makeFmtStats(tSt[0], tSt[1], tSt[2], tSt[3], tSt[4], tSt[5], tSt[6], tSt[7]),
-        ODI: makeFmtStats(oSt[0], oSt[1], oSt[2], oSt[3], oSt[4], oSt[5], oSt[6], oSt[7]),
-        T20: makeFmtStats(t20St[0], t20St[1], t20St[2], t20St[3], t20St[4], t20St[5], t20St[6], t20St[7]),
-        T10: makeFmtStats(0, 0, 0, 0, 0, 0, 0, 0)
-      };
-      players.push(createPlayer(`${n.code.toLowerCase()}${idx+1}`, name, n.code, role, batStyle, bowlSub, bat, bowl, (idx + 1) * 3 % 99 + 1, seed, batType));
+  // EXACT 360° BATSMAN SHOT MAP CATALOG (RHB & LHB — Broadcast View)
+  const BATTING_SHOTS = {
+    RHB: [
+      { id: 1,  name: 'Straight Drive',      deg: 94,   loft: false, bestLen: ['FULL', 'GOOD'],   bestType: ['FAST', 'MEDIUM', 'OFF_SPIN', 'LEG_SPIN'], power: 1.05, risk: 0.85, desc: 'Straight down the ground past the bowler.' },
+      { id: 2,  name: 'Cover Drive',         deg: 142,  loft: false, bestLen: ['FULL', 'GOOD'],   bestType: ['FAST', 'MEDIUM'], power: 1.14, risk: 0.95, desc: 'Through extra cover and point on the off-side.' },
+      { id: 3,  name: 'On Drive',            deg: 76,   loft: false, bestLen: ['FULL', 'GOOD'],   bestType: ['FAST', 'MEDIUM'], power: 1.06, risk: 0.88, desc: 'Straight past mid-on toward long-on.' },
+      { id: 4,  name: 'Square Cut',          deg: 178,  loft: false, bestLen: ['SHORT', 'GOOD'],  bestType: ['FAST', 'MEDIUM', 'OFF_SPIN', 'LEG_SPIN'], power: 1.15, risk: 1.00, desc: 'Off the back foot square past point (off-side).' },
+      { id: 5,  name: 'Late Cut / Third Man',deg: 215,  loft: false, bestLen: ['GOOD', 'SHORT'],  bestType: ['FAST', 'MEDIUM', 'OFF_SPIN'], power: 1.00, risk: 0.82, desc: 'Guided late off the bat face behind point.' },
+      { id: 6,  name: 'Pull Shot',           deg: 28,   loft: true,  bestLen: ['SHORT'],          bestType: ['FAST', 'MEDIUM'], power: 1.26, risk: 1.12, desc: 'Back-foot cross-batted shot to mid-wicket / square leg.' },
+      { id: 7,  name: 'Hook Shot',           deg: -24,  loft: true,  bestLen: ['SHORT'],          bestType: ['FAST'],           power: 1.32, risk: 1.28, desc: 'Against a head-high bouncer toward fine leg.' },
+      { id: 8,  name: 'Sweep Shot',          deg: 4,    loft: false, bestLen: ['FULL', 'GOOD'],   bestType: ['OFF_SPIN', 'LEG_SPIN'], power: 1.14, risk: 1.02, desc: 'On one knee to a spinner toward square/fine leg.' },
+      { id: 9,  name: 'Reverse Sweep',       deg: 202,  loft: true,  bestLen: ['FULL', 'GOOD'],   bestType: ['OFF_SPIN', 'LEG_SPIN'], power: 1.24, risk: 1.22, desc: 'Switching hands/stance behind point on the off-side.' },
+      { id: 10, name: 'Flick / Leg Glance',  deg: 48,   loft: false, bestLen: ['FULL', 'YORKER'], bestType: ['FAST', 'MEDIUM', 'LEG_SPIN'], power: 1.10, risk: 0.86, desc: 'Wristy turn off the pads toward mid-wicket / fine leg.' },
+      { id: 11, name: 'Scoop / Dilscoop',    deg: -88,  loft: true,  bestLen: ['YORKER', 'FULL'], bestType: ['FAST', 'MEDIUM'], power: 1.28, risk: 1.30, desc: 'On one knee, scooping the ball directly over the keeper.' },
+      { id: 12, name: 'Upper Cut',           deg: -124, loft: true,  bestLen: ['SHORT'],          bestType: ['FAST'],           power: 1.30, risk: 1.25, desc: 'Ramping a short, wide fast ball over slips/third man.' }
+    ],
+    LHB: [
+      { id: 1,  name: 'Straight Drive',           deg: 86,   loft: false, bestLen: ['FULL', 'GOOD'],   bestType: ['FAST', 'MEDIUM', 'OFF_SPIN', 'LEG_SPIN'], power: 1.05, risk: 0.85, desc: 'Straight down the ground past the bowler.' },
+      { id: 2,  name: 'Cover Drive',              deg: 38,   loft: false, bestLen: ['FULL', 'GOOD'],   bestType: ['FAST', 'MEDIUM'], power: 1.14, risk: 0.95, desc: 'Through extra cover and point (right off-side).' },
+      { id: 3,  name: 'On Drive',                 deg: 104,  loft: false, bestLen: ['FULL', 'GOOD'],   bestType: ['FAST', 'MEDIUM'], power: 1.06, risk: 0.88, desc: 'Past mid-on toward long-on (left leg-side).' },
+      { id: 4,  name: 'Square Cut',               deg: 2,    loft: false, bestLen: ['SHORT', 'GOOD'],  bestType: ['FAST', 'MEDIUM', 'OFF_SPIN', 'LEG_SPIN'], power: 1.15, risk: 1.00, desc: 'Back-foot punch square past point (right side).' },
+      { id: 5,  name: 'Late Cut / Third Man',     deg: -35,  loft: false, bestLen: ['GOOD', 'SHORT'],  bestType: ['FAST', 'MEDIUM', 'OFF_SPIN'], power: 1.00, risk: 0.82, desc: 'Guided behind point toward third man (upper right).' },
+      { id: 6,  name: 'Pull Shot',                deg: 152,  loft: true,  bestLen: ['SHORT'],          bestType: ['FAST', 'MEDIUM'], power: 1.26, risk: 1.12, desc: 'Cross-batted shot to short ball toward mid-wicket (left).' },
+      { id: 7,  name: 'Hook Shot',                deg: 204,  loft: true,  bestLen: ['SHORT'],          bestType: ['FAST'],           power: 1.32, risk: 1.28, desc: 'Played to a bouncer toward fine leg (upper left).' },
+      { id: 8,  name: 'Sweep Shot',               deg: 176,  loft: false, bestLen: ['FULL', 'GOOD'],   bestType: ['OFF_SPIN', 'LEG_SPIN'], power: 1.14, risk: 1.02, desc: 'On one knee toward square leg or fine leg (left).' },
+      { id: 9,  name: 'Reverse Sweep',            deg: -20,  loft: true,  bestLen: ['FULL', 'GOOD'],   bestType: ['OFF_SPIN', 'LEG_SPIN'], power: 1.24, risk: 1.22, desc: 'Against the spin behind point toward third man (right).' },
+      { id: 10, name: 'Flick / Leg Glance',       deg: 132,  loft: false, bestLen: ['FULL', 'YORKER'], bestType: ['FAST', 'MEDIUM', 'LEG_SPIN'], power: 1.10, risk: 0.86, desc: 'Wristy shot off the pads toward mid-wicket (left).' },
+      { id: 11, name: 'Inside-Out Lofted Drive',  deg: 56,   loft: true,  bestLen: ['FULL', 'GOOD'],   bestType: ['OFF_SPIN', 'LEG_SPIN'], power: 1.28, risk: 1.16, desc: 'Making room and lofting a spinner over extra cover.' },
+      { id: 12, name: 'Switch Hit',               deg: -115, loft: true,  bestLen: ['FULL', 'GOOD'],   bestType: ['OFF_SPIN', 'LEG_SPIN', 'MEDIUM'], power: 1.34, risk: 1.32, desc: 'Changing grip and stance completely to bat right-handed.' }
+    ]
+  };
+
+  const BOWLER_TYPE_LABELS = {
+    OFF_SPIN: 'Off-Spinner (Finger Spin)',
+    LEG_SPIN: 'Leg-Spinner (Wrist Spin)',
+    FAST: 'Fast Bowler (140+ km/h)',
+    MEDIUM: 'Medium Pacer (120–139 km/h)'
+  };
+
+  const BOWLING_VARIATIONS = {
+    OFF_SPIN: [
+      { id: 1, name: 'Off-Break (Stock)',   kmh: 86,  curve: 14,  bounce: 3, defLen: 'GOOD',   wktMod: 1.04, econMod: 0.96, desc: 'Turns sharply from off-stump to leg-stump.' },
+      { id: 2, name: 'Doosra',              kmh: 89,  curve: -14, bounce: 3, defLen: 'GOOD',   wktMod: 1.22, econMod: 1.05, desc: 'Turns the opposite way (leg to off) with same action.' },
+      { id: 3, name: 'Carrom Ball',         kmh: 92,  curve: -10, bounce: 4, defLen: 'GOOD',   wktMod: 1.20, econMod: 0.92, desc: 'Flicked off middle finger; turns either way with zip.' },
+      { id: 4, name: 'Arm Ball',            kmh: 95,  curve: 2,   bounce: 2, defLen: 'FULL',   wktMod: 1.14, econMod: 0.90, desc: 'Floats straight on without turning; traps batters LBW.' },
+      { id: 5, name: 'Top-Spinner',         kmh: 88,  curve: 0,   bounce: 7, defLen: 'GOOD',   wktMod: 1.12, econMod: 0.95, desc: 'Overspin makes ball dip early and bounce steeply.' },
+      { id: 6, name: 'Undercutter / Slider',kmh: 96,  curve: 4,   bounce: 1, defLen: 'FULL',   wktMod: 1.10, econMod: 0.88, desc: 'Flatter trajectory; skids low and fast after pitching.' },
+      { id: 7, name: 'Teesra / Jalebi',     kmh: 91,  curve: -6,  bounce: 2, defLen: 'GOOD',   wktMod: 1.18, econMod: 0.94, desc: 'Drifts and dips late before skidding subtly.' }
+    ],
+    LEG_SPIN: [
+      { id: 1, name: 'Leg-Break (Stock)',   kmh: 84,  curve: -15, bounce: 4, defLen: 'GOOD',   wktMod: 1.08, econMod: 1.00, desc: 'Spins away from leg/middle toward off-stump.' },
+      { id: 2, name: "Googly (Wrong'un)",   kmh: 87,  curve: 15,  bounce: 4, defLen: 'GOOD',   wktMod: 1.25, econMod: 0.98, desc: 'Back-of-hand release; turns sharply inward.' },
+      { id: 3, name: 'Flipper',             kmh: 94,  curve: 0,   bounce: 1, defLen: 'FULL',   wktMod: 1.18, econMod: 0.90, desc: 'Squeezed out faster; skids very low after pitching.' },
+      { id: 4, name: 'Top-Spinner',         kmh: 86,  curve: 0,   bounce: 8, defLen: 'GOOD',   wktMod: 1.14, econMod: 0.96, desc: 'Spins forward, dipping and bouncing steeper.' },
+      { id: 5, name: 'Slider',              kmh: 95,  curve: -3,  bounce: 2, defLen: 'FULL',   wktMod: 1.10, econMod: 0.88, desc: 'Slides straight through quickly without turning.' },
+      { id: 6, name: 'Zooter',              kmh: 93,  curve: 2,   bounce: 1, defLen: 'YORKER', wktMod: 1.16, econMod: 0.86, desc: 'Rare flipper that floats flat and skids low.' }
+    ],
+    FAST: [
+      { id: 1, name: 'Outswinger',          kmh: 143, curve: -12, bounce: 4, defLen: 'FULL',   wktMod: 1.15, econMod: 0.96, desc: 'Curves away from the batter late in the air.' },
+      { id: 2, name: 'Inswinger',           kmh: 144, curve: 12,  bounce: 3, defLen: 'FULL',   wktMod: 1.16, econMod: 0.96, desc: 'Curves inward toward pads and stumps for LBW/Bowled.' },
+      { id: 3, name: 'Reverse Swing',       kmh: 147, curve: 16,  bounce: 3, defLen: 'FULL',   wktMod: 1.26, econMod: 0.90, desc: 'Late high-pace swing in the opposite direction.' },
+      { id: 4, name: 'Yorker',              kmh: 146, curve: 3,   bounce: 1, defLen: 'YORKER', wktMod: 1.20, econMod: 0.78, desc: 'Pitched right at the base of the stumps or toes.' },
+      { id: 5, name: 'Bouncer / Short Ball',kmh: 145, curve: 0,   bounce: 9, defLen: 'SHORT',  wktMod: 1.18, econMod: 1.06, desc: 'Banged in halfway down to rise toward chest/helmet.' },
+      { id: 6, name: 'Off-Cutter',          kmh: 132, curve: 10,  bounce: 3, defLen: 'GOOD',   wktMod: 1.14, econMod: 0.88, desc: 'Grips and cuts inward off the pitch.' },
+      { id: 7, name: 'Leg-Cutter',          kmh: 131, curve: -10, bounce: 3, defLen: 'GOOD',   wktMod: 1.14, econMod: 0.90, desc: 'Deviates away from the batter off the seam.' },
+      { id: 8, name: 'Slower Ball',         kmh: 118, curve: 4,   bounce: 3, defLen: 'GOOD',   wktMod: 1.16, econMod: 0.84, desc: 'Disguised change of pace to deceive early swings.' },
+      { id: 9, name: 'Wobble Seam',         kmh: 141, curve: 7,   bounce: 5, defLen: 'GOOD',   wktMod: 1.22, econMod: 0.92, desc: 'Unsteady seam jags unpredictably off the pitch.' }
+    ],
+    MEDIUM: [
+      { id: 1, name: 'Stock Seam-Up',         kmh: 132, curve: -5, bounce: 4, defLen: 'GOOD',   wktMod: 1.06, econMod: 0.92, desc: 'Upright seam aimed at top of off-stump.' },
+      { id: 2, name: 'Conventional Swing',    kmh: 130, curve: -11,bounce: 3, defLen: 'FULL',   wktMod: 1.14, econMod: 0.94, desc: 'Controlled late swing in the air.' },
+      { id: 3, name: 'Knuckleball',           kmh: 112, curve: 2,  bounce: 2, defLen: 'GOOD',   wktMod: 1.18, econMod: 0.85, desc: 'Floats without rotation and dips late.' },
+      { id: 4, name: 'Back-of-Hand Slower',   kmh: 114, curve: 11, bounce: 4, defLen: 'GOOD',   wktMod: 1.17, econMod: 0.86, desc: 'Released off back of wrist with fast arm speed.' },
+      { id: 5, name: 'Split-Finger Slower',   kmh: 116, curve: -4, bounce: 3, defLen: 'GOOD',   wktMod: 1.12, econMod: 0.88, desc: 'Wide finger grip reduces speed without altering action.' },
+      { id: 6, name: 'Wide Yorker',           kmh: 133, curve: -4, bounce: 1, defLen: 'YORKER', wktMod: 1.08, econMod: 0.76, desc: 'Aimed just inside wide tramline on off-side.' },
+      { id: 7, name: 'Slower Bouncer',        kmh: 115, curve: 0,  bounce: 8, defLen: 'SHORT',  wktMod: 1.16, econMod: 0.92, desc: 'Deceptive short ball 15–20 km/h slower.' },
+      { id: 8, name: 'Cross-Seam Delivery',   kmh: 134, curve: 6,  bounce: 3, defLen: 'GOOD',   wktMod: 1.13, econMod: 0.90, desc: 'Horizontal seam skids unpredictably off the pitch.' }
+    ]
+  };
+
+  const PITCH_LENGTHS = [
+    { id: 'YORKER', label: 'Yorker', yFrac: 0.08 },
+    { id: 'FULL',   label: 'Full',   yFrac: 0.25 },
+    { id: 'GOOD',   label: 'Good',   yFrac: 0.48 },
+    { id: 'SHORT',  label: 'Short',  yFrac: 0.72 }
+  ];
+
+  const PITCH_LINES = [
+    { id: 'OFF',    label: 'Off Stump', xOffset: -11 },
+    { id: 'MIDDLE', label: 'Middle',    xOffset: 0 },
+    { id: 'LEG',    label: 'Leg Stump', xOffset: 11 }
+  ];
+
+  function getShotCatalog(batHand) {
+    return BATTING_SHOTS[batHand === 'LHB' ? 'LHB' : 'RHB'];
+  }
+
+  function getBowlerVariations(bowlType) {
+    return BOWLING_VARIATIONS[bowlType] || BOWLING_VARIATIONS.MEDIUM;
+  }
+
+  function assignDefaultSkills(p, randFn) {
+    const r = randFn || Math.random;
+    if (!p.batHand) p.batHand = r() < 0.30 ? 'LHB' : 'RHB';
+
+    if (!p.bowlType) {
+      if (p.role === 'SPIN' || p.style === 'Spin AR') {
+        p.bowlType = (p.style === 'Leg Spin' || r() < 0.45) ? 'LEG_SPIN' : 'OFF_SPIN';
+      } else if (p.role === 'PACE') {
+        p.bowlType = (p.style === 'Express' || p.bowl >= 84) ? 'FAST' : 'MEDIUM';
+      } else {
+        p.bowlType = r() < 0.5 ? 'MEDIUM' : 'OFF_SPIN';
+      }
+    }
+
+    if (!Array.isArray(p.batSkills) || p.batSkills.length === 0) {
+      let count = 2;
+      if (p.bat >= 93) count = 12;
+      else if (p.bat >= 88) count = 9 + Math.floor(r() * 3);
+      else if (p.bat >= 80) count = 6 + Math.floor(r() * 3);
+      else if (p.bat >= 68) count = 4 + Math.floor(r() * 2);
+      else if (p.bat >= 52) count = 3;
+      else count = 2;
+
+      const basePool = [1, 2, 3, 4, 6, 10, 5, 8, 7, 11, 9, 12];
+      const picked = new Set([1]);
+      if (count >= 2) picked.add(p.bat >= 70 ? 2 : 6);
+      const rest = basePool.filter(id => !picked.has(id));
+      for (let i = 0; i < rest.length && picked.size < count; i++) picked.add(rest[i]);
+      p.batSkills = Array.from(picked).sort((a, b) => a - b);
+    }
+
+    const maxVars = getBowlerVariations(p.bowlType).length;
+    if (!Array.isArray(p.bowlSkills) || p.bowlSkills.length === 0) {
+      let vCount = 2;
+      if (p.bowl >= 91) vCount = maxVars;
+      else if (p.bowl >= 84) vCount = Math.min(maxVars, 5 + Math.floor(r() * (maxVars - 4)));
+      else if (p.bowl >= 74) vCount = Math.min(maxVars, 4 + Math.floor(r() * 2));
+      else if (p.bowl >= 58) vCount = Math.min(maxVars, 3);
+      else vCount = 2;
+
+      const picked = new Set([1]);
+      for (let id = 2; id <= maxVars && picked.size < vCount; id++) picked.add(id);
+      p.bowlSkills = Array.from(picked).sort((a, b) => a - b);
+    }
+    return p;
+  }
+
+  const NAME_POOLS = {
+    ABR: {
+      first: ['Shaan', 'Zubaid', 'Salman', 'Ayaan', 'Farhan', 'Zaid', 'Kabir', 'Armaan', 'Tariq', 'Imran', 'Danish', 'Rehan', 'Sohail', 'Bilal', 'Usman'],
+      last: ['Khan', 'Mirza', 'Qureshi', 'Sheikh', 'Raza', 'Siddiqui', 'Malik', 'Ansari', 'Chauhan', 'Pathan', 'Baig', 'Hashmi', 'Zafar', 'Syed', 'Ali']
+    },
+    IND: {
+      first: ['Rohit', 'Virat', 'Shubman', 'Surya', 'Rishabh', 'Hardik', 'Ravindra', 'Jasprit', 'Kuldeep', 'Arshdeep', 'Yashasvi', 'Shreyas', 'Axar', 'Mohammed', 'Sanju'],
+      last: ['Sharma', 'Kohli', 'Gill', 'Yadav', 'Pant', 'Pandya', 'Jadeja', 'Bumrah', 'Siraj', 'Singh', 'Jaiswal', 'Iyer', 'Patel', 'Shami', 'Samson']
+    },
+    AUS: {
+      first: ['Travis', 'Steve', 'Marnus', 'Glenn', 'Mitchell', 'Pat', 'Josh', 'Adam', 'Cameron', 'Alex', 'Tim', 'Nathan', 'Jake', 'Marcus', 'Spencer'],
+      last: ['Head', 'Smith', 'Labuschagne', 'Maxwell', 'Starc', 'Cummins', 'Hazlewood', 'Zampa', 'Green', 'Carey', 'David', 'Lyon', 'Inglis', 'Stoinis', 'Marsh']
+    },
+    ENG: {
+      first: ['Jos', 'Phil', 'Joe', 'Harry', 'Ben', 'Liam', 'Sam', 'Jofra', 'Mark', 'Adil', 'Gus', 'Ollie', 'Will', 'Reece', 'Chris'],
+      last: ['Buttler', 'Salt', 'Root', 'Brook', 'Stokes', 'Livingstone', 'Curran', 'Archer', 'Wood', 'Rashid', 'Atkinson', 'Pope', 'Jacks', 'Topley', 'Woakes']
+    },
+    PAK: {
+      first: ['Babar', 'Mohammad', 'Fakhar', 'Saim', 'Salman', 'Shadab', 'Shaheen', 'Naseem', 'Haris', 'Abrar', 'Iftikhar', 'Saud', 'Agha', 'Zaman', 'Abbas'],
+      last: ['Azam', 'Rizwan', 'Zaman', 'Ayub', 'Ali', 'Khan', 'Afridi', 'Shah', 'Rauf', 'Ahmed', 'Chacha', 'Shakeel', 'Jamal', 'Wasim', 'Mir']
+    },
+    NZ: {
+      first: ['Kane', 'Devon', 'Rachin', 'Daryl', 'Glenn', 'Mitchell', 'Trent', 'Matt', 'Lockie', 'Ish', 'Will', 'Tom', 'Mark', 'Kyle', 'Ben'],
+      last: ['Williamson', 'Conway', 'Ravindra', 'Mitchell', 'Phillips', 'Santner', 'Boult', 'Henry', 'Ferguson', 'Sodhi', 'Young', 'Latham', 'Chapman', 'Jamieson', 'Sears']
+    },
+    SA: {
+      first: ['Aiden', 'Quinton', 'Heinrich', 'David', 'Tristan', 'Marco', 'Kagiso', 'Anrich', 'Keshav', 'Tabraiz', 'Temba', 'Ryan', 'Gerald', 'Lungi', 'Reeza'],
+      last: ['Markram', 'de Kock', 'Klaasen', 'Miller', 'Stubbs', 'Jansen', 'Rabada', 'Nortje', 'Maharaj', 'Shamsi', 'Bavuma', 'Rickelton', 'Coetzee', 'Ngidi', 'Hendricks']
+    },
+    SL: {
+      first: ['Pathum', 'Kusal', 'Charith', 'Sadeera', 'Kamindu', 'Wanindu', 'Dasun', 'Maheesh', 'Matheesha', 'Dushmantha', 'Dunith', 'Avishka', 'Angelo', 'Dilshan', 'Asitha'],
+      last: ['Nissanka', 'Mendis', 'Asalanka', 'Samarawickrama', 'Fernando', 'Hasaranga', 'Shanaka', 'Theekshana', 'Pathirana', 'Chameera', 'Wellalage', 'Perera', 'Mathews', 'Madushanka', 'Rajitha']
+    },
+    WI: {
+      first: ['Nicholas', 'Shai', 'Brandon', 'Rovman', 'Shimron', 'Andre', 'Jason', 'Romario', 'Alzarri', 'Akeal', 'Gudakesh', 'Shamar', 'Kyle', 'Roston', 'Obed'],
+      last: ['Pooran', 'Hope', 'King', 'Powell', 'Hetmyer', 'Russell', 'Holder', 'Shepherd', 'Joseph', 'Hosein', 'Motie', 'Ford', 'Mayers', 'Chase', 'McCoy']
+    },
+    BAN: {
+      first: ['Litton', 'Najmul', 'Towhid', 'Shakib', 'Mahmudullah', 'Mehidy', 'Taskin', 'Mustafizur', 'Shoriful', 'Rishad', 'Tanzid', 'Soumya', 'Jaker', 'Nahid', 'Hasan'],
+      last: ['Das', 'Shanto', 'Hridoy', 'Al Hasan', 'Riyad', 'Miraz', 'Ahmed', 'Rahman', 'Islam', 'Hossain', 'Tamim', 'Sarkar', 'Ali', 'Rana', 'Mahmud']
+    },
+    AFG: {
+      first: ['Rahmanullah', 'Ibrahim', 'Azmatullah', 'Gulbadin', 'Mohammad', 'Rashid', 'Mujeeb', 'Noor', 'Fazalhaq', 'Naveen', 'Hashmatullah', 'Rahmat', 'Karim', 'Fareed', 'Allah'],
+      last: ['Gurbaz', 'Zadran', 'Omarzai', 'Naib', 'Nabi', 'Khan', 'Ur Rahman', 'Ahmad', 'Farooqi', 'ul-Haq', 'Shahidi', 'Shah', 'Janat', 'Malik', 'Ghazanfar']
+    },
+    DEFAULT: {
+      first: ['Liam', 'Paul', 'George', 'Max', 'Ryan', 'Colin', 'Mark', 'David', 'Aaron', 'Sean', 'Karan', 'Vikram', 'Aarav', 'Rohan', 'Bilal'],
+      last: ['Stirling', 'Tector', 'Campher', 'Adair', 'Little', 'Dockrell', 'Raza', 'Muzarabani', 'Edwards', 'de Leede', 'Munsey', 'Erasmus', 'Paudel', 'Waseem', 'Jones']
+    }
+  };
+
+  const SQUAD_TEMPLATE = [
+    { role: 'BAT',  style: 'Opener',      batBias: 8,   bowlBias: -35, bowlType: 'MEDIUM',   hand: 'RHB' },
+    { role: 'BAT',  style: 'Opener',      batBias: 6,   bowlBias: -35, bowlType: 'OFF_SPIN', hand: 'LHB' },
+    { role: 'BAT',  style: 'Anchor',      batBias: 9,   bowlBias: -30, bowlType: 'MEDIUM',   hand: 'RHB' },
+    { role: 'BAT',  style: 'Finisher',    batBias: 5,   bowlBias: -28, bowlType: 'OFF_SPIN', hand: 'RHB' },
+    { role: 'WK',   style: 'Keeper-Bat',  batBias: 4,   bowlBias: -40, bowlType: 'MEDIUM',   hand: 'LHB' },
+    { role: 'AR',   style: 'Pace AR',     batBias: 1,   bowlBias: 1,   bowlType: 'MEDIUM',   hand: 'RHB' },
+    { role: 'AR',   style: 'Spin AR',     batBias: 0,   bowlBias: 2,   bowlType: 'OFF_SPIN', hand: 'LHB' },
+    { role: 'AR',   style: 'Finisher AR', batBias: 2,   bowlBias: -2,  bowlType: 'MEDIUM',   hand: 'RHB' },
+    { role: 'PACE', style: 'Express',     batBias: -26, bowlBias: 9,   bowlType: 'FAST',     hand: 'RHB' },
+    { role: 'PACE', style: 'Swing',       batBias: -28, bowlBias: 7,   bowlType: 'FAST',     hand: 'LHB' },
+    { role: 'PACE', style: 'Death',       batBias: -30, bowlBias: 6,   bowlType: 'MEDIUM',   hand: 'RHB' },
+    { role: 'SPIN', style: 'Leg Spin',    batBias: -24, bowlBias: 8,   bowlType: 'LEG_SPIN', hand: 'RHB' },
+    { role: 'SPIN', style: 'Off Spin',    batBias: -22, bowlBias: 6,   bowlType: 'OFF_SPIN', hand: 'LHB' },
+    { role: 'BAT',  style: 'Reserve Bat', batBias: 1,   bowlBias: -30, bowlType: 'OFF_SPIN', hand: 'RHB' },
+    { role: 'WK',   style: 'Reserve WK',  batBias: -1,  bowlBias: -38, bowlType: 'MEDIUM',   hand: 'RHB' }
+  ];
+
+  function seededRand(seed) {
+    let s = seed % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, Math.round(v))); }
+
+  function createEmptyCareer() {
+    return {
+      matches: 0, runs: 0, balls: 0, fours: 0, sixes: 0, hs: 0, fifties: 0, hundreds: 0,
+      wickets: 0, oversBalls: 0, runsConceded: 0, bestWkts: 0, bestRuns: 999, fiveWkts: 0,
+      aclRuns: 0, aclWickets: 0, aclMatches: 0,
+      shotMap: [],
+      pitchMap: []
+    };
+  }
+
+  function generateAllPlayers() {
+    const rand = seededRand(20261219);
+    const players = [];
+    let pid = 1;
+
+    NATIONS.forEach((nation, nIdx) => {
+      const pool = NAME_POOLS[nation.id] || NAME_POOLS.DEFAULT;
+      SQUAD_TEMPLATE.forEach((slot, idx) => {
+        const fn = pool.first[(idx + nIdx) % pool.first.length];
+        const ln = pool.last[(idx * 3 + nIdx) % pool.last.length];
+        const fullName = nation.id === 'ABR' && idx === 0
+          ? 'Shaan Khan'
+          : (nation.id === 'ABR' && idx === 1 ? 'Zubaid Mirza' : `${fn} ${ln}`);
+
+        const jitterBat = (rand() - 0.5) * 10;
+        const jitterBowl = (rand() - 0.5) * 10;
+        const bat = clamp(nation.tier + slot.batBias + jitterBat, 30, 98);
+        const bowl = clamp(nation.tier + slot.bowlBias + jitterBowl, 20, 98);
+        const age = clamp(19 + rand() * 16, 18, 36);
+        const ovr = slot.role === 'AR'
+          ? Math.round((bat + bowl) * 0.54)
+          : (slot.role === 'PACE' || slot.role === 'SPIN' ? bowl : bat);
+
+        const p = {
+          id: `P${String(pid++).padStart(3, '0')}`,
+          name: fullName,
+          country: nation.id,
+          role: slot.role,
+          style: slot.style,
+          batHand: slot.hand,
+          bowlType: slot.bowlType,
+          bat,
+          bowl,
+          ovr: clamp(ovr, 45, 98),
+          age,
+          form: clamp(65 + rand() * 30, 45, 99),
+          stamina: clamp(82 + rand() * 18, 70, 100),
+          injuredMatches: 0,
+          aclTeam: null,
+          aclPrice: 0,
+          basePrice: ovr >= 88 ? 2 : (ovr >= 80 ? 1 : 0.5),
+          retired: false,
+          batSkills: [],
+          bowlSkills: [],
+          career: createEmptyCareer()
+        };
+
+        assignDefaultSkills(p, rand);
+        players.push(p);
+      });
     });
-  });
 
-  const activeBowlSubcats = BOWLING_SUBCATS.filter(x => x !== "Doesn't Bowl");
-  EXTRA_NATIONS.forEach(en => {
-    const [code, name, rank, extSponsor, names] = en;
-    nations.push({ code, name, rank, extSponsor });
-    const tier = rank <= 10 ? 82 : (rank <= 15 ? 74 : 68);
-    names.forEach((pName, idx) => {
-      const role = idx < 5 ? "BAT" : (idx === 5 ? "WK" : (idx < 8 ? "Batting AR" : (idx < 10 ? "Bowling AR" : "BOWL")));
-      const batStyle = idx % 3 === 0 ? "Left-Hand Bat" : "Right-Hand Bat";
-      const bowlSub = (role === "BAT" || role === "WK") ? "Doesn't Bowl" : activeBowlSubcats[(idx + rank) % activeBowlSubcats.length];
-      const bat = role === "BOWL" ? 42 + (idx % 12) : tier + (5 - (idx % 6));
-      const bowl = role === "BAT" || role === "WK" ? 20 + (idx % 10) : tier + (4 - (idx % 5));
-      const baseM = rank <= 10 ? 45 : 22;
-      const rOdi = role === "BOWL" ? 180 + idx * 15 : baseM * 32 + idx * 80;
-      const wOdi = role === "BAT" || role === "WK" ? 0 : baseM + idx * 3;
-      const seed = {
-        Test: rank <= 12 ? makeFmtStats(Math.floor(baseM*0.6), Math.floor(rOdi*0.8), Math.floor(wOdi*0.9), Math.floor(rOdi*0.09), Math.floor(rOdi*0.008), Math.floor(wOdi/25), Math.floor(wOdi/80), role==="BOWL"?34:142) : makeFmtStats(0,0,0,0,0,0,0,0),
-        ODI: makeFmtStats(baseM, rOdi, wOdi, Math.floor(rOdi*0.095), Math.floor(rOdi*0.02), Math.floor(wOdi/35), 0, role==="BOWL"?28:118),
-        T20: makeFmtStats(Math.floor(baseM*1.1), Math.floor(rOdi*0.55), Math.floor(wOdi*0.85), Math.floor(rOdi*0.05), Math.floor(rOdi*0.025), Math.floor(wOdi/60), 0, role==="BOWL"?22:88),
-        T10: makeFmtStats(0, 0, 0, 0, 0, 0, 0, 0)
-      };
-      players.push(createPlayer(`${code.toLowerCase()}${idx+1}`, pName, code, role, batStyle, bowlSub, bat, bowl, idx + 1, seed));
-    });
-  });
+    return players;
+  }
 
-  return { nations, players };
-}
+  return {
+    NATIONS,
+    ACL_FRANCHISES,
+    PITCHES,
+    WEATHERS,
+    BATTING_SHOTS,
+    BOWLING_VARIATIONS,
+    BOWLER_TYPE_LABELS,
+    PITCH_LENGTHS,
+    PITCH_LINES,
+    getShotCatalog,
+    getBowlerVariations,
+    assignDefaultSkills,
+    createEmptyCareer,
+    generateAllPlayers
+  };
+})();

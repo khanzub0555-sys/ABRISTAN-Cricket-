@@ -1,454 +1,416 @@
-// ABRISTAN Cricket HQ — Extra Customization Tab v2.3 (Fixed Jersey/Helmet Image Glitch, Clear Image Button, 3 Sponsor Types)
+// File: custom.js
+// Squad Skills Editor (12 RHB/LHB Shots + Off-Spin/Leg-Spin/Fast/Medium Variations per player),
+// Custom Player Creator with Skills, 2D Jersey Color Editor & Youth Academy Trials.
 
-let customJerseyFmt = "ODI";
-let sponsorFilterType = "All";
+window.CustomUI = (() => {
+  let subTab = 'squad';
+  let scoutBatch = [];
+  let editingPlayerId = null;
 
-function renderCustomTab() {
-  const c = STATE.custom;
-  const el = document.getElementById("tab-custom");
-  const abrPlayers = STATE.players.filter(p => p.nation === "ABR");
-  const filteredSponsors = sponsorFilterType === "All"
-    ? STATE.sponsors
-    : STATE.sponsors.filter(s => s.type === sponsorFilterType);
-  const currKit = c.jerseys[customJerseyFmt];
+  function setSubTab(t) { subTab = t; render(); }
 
-  el.innerHTML = `
-    <div class="card">
-      <div class="card-title">🏛️ National Flag, Emblem & Board Logo</div>
-      <div class="grid-3">
-        <div class="stat-box">
-          <div class="stat-lbl">National Flag</div>
-          ${c.flag ? `<img src="${c.flag}" style="width:60px;height:38px;object-fit:cover;margin:5px auto;display:block;border-radius:4px;">` : `<div style="padding:10px;color:var(--muted);">No Flag</div>`}
-          <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;">Upload<input type="file" accept="image/*" style="display:none;" onchange="uploadAsset(event,'flag')"></label>
-        </div>
-        <div class="stat-box">
-          <div class="stat-lbl">National Emblem</div>
-          ${c.nationalEmblem ? `<img src="${c.nationalEmblem}" style="width:44px;height:44px;object-fit:contain;margin:4px auto;display:block;">` : `<div style="padding:10px;color:var(--muted);">No Emblem</div>`}
-          <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;">Upload<input type="file" accept="image/*" style="display:none;" onchange="uploadAsset(event,'nationalEmblem')"></label>
-        </div>
-        <div class="stat-box">
-          <div class="stat-lbl">Board Logo</div>
-          ${c.boardEmblem ? `<img src="${c.boardEmblem}" style="width:44px;height:44px;object-fit:contain;margin:4px auto;display:block;">` : `<div style="padding:10px;color:var(--muted);">No Logo</div>`}
-          <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;">Upload<input type="file" accept="image/*" style="display:none;" onchange="uploadAsset(event,'boardEmblem')"></label>
-        </div>
-      </div>
-    </div>
+  function restPlayer(pid) {
+    const p = window.App.state.players.find(x => x.id === pid);
+    if (!p) return;
+    p.stamina = 100; p.injuredMatches = 0;
+    window.App.toast(`${p.name} rested & 100% fit!`);
+    window.App.saveAndRefreshHeader();
+    render();
+  }
 
-    <div class="card">
-      <div class="card-title">💼 Sponsor Manager (3 Types — Short Title Only)</div>
-      <p class="player-meta" style="margin-bottom:8px;">Har sponsor ka sirf <strong>Short Title</strong> use hoga (pura naam nahi, aur sponsor logo ki zaroorat nahi).</p>
-      <div class="grid-2">
-        <div>
-          <label>Sponsor Short Title (Displayed)</label>
-          <input id="new-sp-title" placeholder="e.g. MUSK, DINAR, JIO">
-        </div>
-        <div>
-          <label>Full Company Name (Reference Only)</label>
-          <input id="new-sp-name" placeholder="e.g. Musk Electricals Group">
-        </div>
-      </div>
-      <div class="grid-2">
-        <div>
-          <label>Sponsor Type (3 Categories)</label>
-          <select id="new-sp-type">
-            ${SPONSOR_TYPES.map(t => `<option value="${t}">${t}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>Deal Value (Million AD)</label>
-          <input id="new-sp-val" type="number" value="15">
-        </div>
-      </div>
-      <button class="btn btn-gold" style="width:100%;margin-bottom:10px;" onclick="addCustomSponsor()">➕ Create Sponsor</button>
+  function openSkillEditor(pid) {
+    const p = window.App.state.players.find(x => x.id === pid);
+    if (!p) return;
+    window.GameData.assignDefaultSkills(p);
+    editingPlayerId = pid;
+    renderSkillEditorModal();
+  }
 
-      <div class="sub-tabs">
-        ${["All", ...SPONSOR_TYPES].map(t => `<button class="sub-btn ${sponsorFilterType===t?'active':''}" onclick="sponsorFilterType='${t}';renderCustomTab()">${t}</button>`).join("")}
-      </div>
+  function renderSkillEditorModal() {
+    const p = window.App.state.players.find(x => x.id === editingPlayerId);
+    if (!p) return;
+    const shots = window.GameData.getShotCatalog(p.batHand);
+    const vars = window.GameData.getBowlerVariations(p.bowlType);
 
-      ${filteredSponsors.map(sp => `
-        <div class="player-row">
-          <div>
-            <strong>${sp.title}</strong> <span class="pill ${sp.type==='Team Sponsor'?'pill-ok':(sp.type==='Streaming Partner'?'pill-vc':'pill-c')}">${sp.type}</span>
-            <div class="player-meta">${sp.name} • ${sp.value}M AD</div>
+    const html = `
+      <div class="stat-box">
+        <strong>${p.name}</strong> <span class="card-sub">(${p.country} • ${p.role} • OVR ${p.ovr})</span>
+        <div class="grid-2" style="margin-top:8px;">
+          <div class="form-row" style="margin-bottom:0;">
+            <label>Batting Hand (Shot Map)</label>
+            <select onchange="window.CustomUI.updateEditHand(this.value)">
+              <option value="RHB" ${p.batHand === 'RHB' ? 'selected' : ''}>Right-Handed (RHB)</option>
+              <option value="LHB" ${p.batHand === 'LHB' ? 'selected' : ''}>Left-Handed (LHB)</option>
+            </select>
           </div>
-          <div style="display:flex;gap:4px;">
-            ${sp.type === "Team Sponsor" ? `<button class="btn-sm btn" onclick="applySponsorToKit('${sp.id}')">👕 Set Active</button>` : ''}
-            <button class="btn-sm btn-danger" onclick="deleteSponsor('${sp.id}')">✕</button>
-          </div>
-        </div>
-      `).join("") || '<div class="player-meta">No sponsors in this category.</div>'}
-
-      <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:8px;">
-        <label>Active Team Sponsor Title (Shown on Jersey & Helmet)</label>
-        <input id="kit-sp-text" value="${c.sponsorText || 'MUSK'}" onchange="updateKitSponsorText(this.value)">
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">👕 3-Format Jersey & Helmet Auto-Generator</div>
-      <p class="player-meta" style="margin-bottom:8px;">Auto Vector Kit mein har player ka Naam, Number, Flag, Board Logo & Sponsor Title clean dikhta hai. Blank Jersey upload karne par har player ka apna Naam aur Jersey Number automatically jersey ke back par print ho jayega!</p>
-      <div class="sub-tabs">
-        ${["Test", "ODI", "T20"].map(f => `<button class="sub-btn ${customJerseyFmt===f?'active':''}" onclick="customJerseyFmt='${f}';renderCustomTab()">${f} Kit</button>`).join("")}
-      </div>
-      <div class="grid-3" style="margin-bottom:10px;">
-        <div>
-          <label>Base Color (${customJerseyFmt})</label>
-          <input type="color" value="${currKit.bg}" onchange="updateJerseyColor('${customJerseyFmt}','bg',this.value)" style="height:36px;padding:2px;">
-        </div>
-        <div>
-          <label>Accent Color</label>
-          <input type="color" value="${currKit.accent}" onchange="updateJerseyColor('${customJerseyFmt}','accent',this.value)" style="height:36px;padding:2px;">
-        </div>
-        <div>
-          <label>Base Jersey Image</label>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
-            <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;margin:0;">⬆️ Upload<input type="file" accept="image/*" style="display:none;" onchange="uploadJerseyBase(event,'${customJerseyFmt}')"></label>
-            ${currKit.img ? `<button class="btn-sm btn-danger" onclick="clearJerseyBase('${customJerseyFmt}')">🗑️ Clear</button>` : ''}
+          <div class="form-row" style="margin-bottom:0;">
+            <label>Bowler Variation Category</label>
+            <select onchange="window.CustomUI.updateEditBowlType(this.value)">
+              ${Object.entries(window.GameData.BOWLER_TYPE_LABELS).map(([k, lbl]) => `
+                <option value="${k}" ${p.bowlType === k ? 'selected' : ''}>${lbl}</option>
+              `).join('')}
+            </select>
           </div>
         </div>
       </div>
 
-      <div class="card" style="background:var(--card-alt);margin-bottom:10px;">
-        <div class="card-title">🪖 Team Helmet Preview (Board Logo + Team Sponsor Title)</div>
-        <div style="display:flex;align-items:center;gap:12px;">
-          <canvas id="helmet-canvas" width="130" height="100" style="background:#0f172a;border-radius:8px;border:1px solid var(--border);"></canvas>
-          <div style="flex:1;">
-            <label>Helmet Color</label>
-            <input type="color" value="${c.helmet.color}" onchange="STATE.custom.helmet.color=this.value;saveState();drawHelmetPreview();" style="height:32px;padding:2px;">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <label class="btn-sm btn-blue" style="display:inline-block;cursor:pointer;margin:0;">⬆️ Upload Helmet<input type="file" accept="image/*" style="display:none;" onchange="uploadHelmetBase(event)"></label>
-              ${c.helmet.img ? `<button class="btn-sm btn-danger" onclick="clearHelmetBase()">🗑️ Clear</button>` : ''}
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <span class="stat-label">Batting Shots (${p.batHand} • ${p.batSkills.length}/12)</span>
+          <div class="btn-group">
+            <button class="btn btn-sm" onclick="window.CustomUI.presetBatSkills(2)">Basic (2)</button>
+            <button class="btn btn-sm" onclick="window.CustomUI.presetBatSkills(6)">Pro (6)</button>
+            <button class="btn btn-success btn-sm" onclick="window.CustomUI.presetBatSkills(12)">All 12 Shots</button>
+          </div>
+        </div>
+        <div class="skill-check-grid">
+          ${shots.map(s => {
+            const on = p.batSkills.includes(s.id);
+            return `
+              <label class="skill-check-item ${on ? 'on' : ''}">
+                <input type="checkbox" ${on ? 'checked' : ''} onchange="window.CustomUI.togglePlayerSkill('bat',${s.id})" />
+                <div><strong>#${s.id} ${s.name}</strong><div class="card-sub" style="font-size:10px;">${s.desc}</div></div>
+              </label>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <span class="stat-label">Bowling Variations (${p.bowlType} • ${p.bowlSkills.length}/${vars.length})</span>
+          <div class="btn-group">
+            <button class="btn btn-sm" onclick="window.CustomUI.presetBowlSkills(2)">Basic (2)</button>
+            <button class="btn btn-success btn-sm" onclick="window.CustomUI.presetBowlSkills(99)">All Variations</button>
+          </div>
+        </div>
+        <div class="skill-check-grid">
+          ${vars.map(v => {
+            const on = p.bowlSkills.includes(v.id);
+            return `
+              <label class="skill-check-item ${on ? 'on' : ''}">
+                <input type="checkbox" ${on ? 'checked' : ''} onchange="window.CustomUI.togglePlayerSkill('bowl',${v.id})" />
+                <div><strong>#${v.id} ${v.name}</strong> <span class="card-sub">(${v.kmh} km/h)</span><div class="card-sub" style="font-size:10px;">${v.desc}</div></div>
+              </label>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="btn-group">
+        <button class="btn btn-primary" style="flex:1;" onclick="window.CustomUI.finishSkillEdit()">Save Skills & Close</button>
+        <button class="btn" onclick="window.ScorecardUI.openPlayerProfile('${p.id}')">View Saved Maps</button>
+      </div>
+    `;
+    window.App.openModal(`Edit Skills — ${p.name}`, html);
+  }
+
+  function updateEditHand(hand) {
+    const p = window.App.state.players.find(x => x.id === editingPlayerId);
+    if (!p) return;
+    p.batHand = hand;
+    window.App.saveAndRefreshHeader();
+    renderSkillEditorModal();
+  }
+
+  function updateEditBowlType(bType) {
+    const p = window.App.state.players.find(x => x.id === editingPlayerId);
+    if (!p) return;
+    p.bowlType = bType;
+    const maxV = window.GameData.getBowlerVariations(bType).length;
+    p.bowlSkills = p.bowlSkills.filter(id => id <= maxV);
+    if (p.bowlSkills.length === 0) p.bowlSkills = [1, 2];
+    window.App.saveAndRefreshHeader();
+    renderSkillEditorModal();
+  }
+
+  function togglePlayerSkill(kind, id) {
+    const p = window.App.state.players.find(x => x.id === editingPlayerId);
+    if (!p) return;
+    const arr = kind === 'bat' ? p.batSkills : p.bowlSkills;
+    const idx = arr.indexOf(id);
+    if (idx >= 0) {
+      if (arr.length <= 1) { window.App.toast('Kam se kam 1 skill active rehni chahiye!'); renderSkillEditorModal(); return; }
+      arr.splice(idx, 1);
+    } else {
+      arr.push(id);
+      arr.sort((a, b) => a - b);
+    }
+    window.App.saveAndRefreshHeader();
+    renderSkillEditorModal();
+  }
+
+  function presetBatSkills(count) {
+    const p = window.App.state.players.find(x => x.id === editingPlayerId);
+    if (!p) return;
+    const order = [1, 2, 3, 4, 6, 10, 5, 8, 7, 11, 9, 12];
+    p.batSkills = order.slice(0, Math.min(12, count)).sort((a, b) => a - b);
+    window.App.saveAndRefreshHeader();
+    renderSkillEditorModal();
+  }
+
+  function presetBowlSkills(count) {
+    const p = window.App.state.players.find(x => x.id === editingPlayerId);
+    if (!p) return;
+    const vars = window.GameData.getBowlerVariations(p.bowlType);
+    p.bowlSkills = vars.slice(0, Math.min(vars.length, count)).map(v => v.id);
+    window.App.saveAndRefreshHeader();
+    renderSkillEditorModal();
+  }
+
+  function finishSkillEdit() {
+    window.App.closeModal();
+    window.App.toast('Player skills saved!');
+    render();
+    if (window.MatchEngine.hasActiveMatch()) window.MatchEngine.render();
+  }
+
+  function createPlayer() {
+    const state = window.App.state;
+    const name = document.getElementById('cp-name').value.trim();
+    const country = document.getElementById('cp-country').value;
+    const role = document.getElementById('cp-role').value;
+    const batHand = document.getElementById('cp-hand').value;
+    const bowlType = document.getElementById('cp-bowltype').value;
+    const skillPreset = document.getElementById('cp-skillpreset').value;
+    const bat = Math.max(25, Math.min(99, parseInt(document.getElementById('cp-bat').value, 10) || 82));
+    const bowl = Math.max(25, Math.min(99, parseInt(document.getElementById('cp-bowl').value, 10) || 65));
+    const age = Math.max(16, Math.min(40, parseInt(document.getElementById('cp-age').value, 10) || 21));
+    if (!name) { window.App.toast('Enter player name!'); return; }
+
+    const ovr = role === 'AR' ? Math.round((bat + bowl) * 0.54) : (role === 'PACE' || role === 'SPIN' ? bowl : bat);
+    const maxV = window.GameData.getBowlerVariations(bowlType).length;
+
+    let batSkills = [1, 2], bowlSkills = [1, 2];
+    if (skillPreset === 'ALL') {
+      batSkills = [1,2,3,4,5,6,7,8,9,10,11,12];
+      bowlSkills = Array.from({ length: maxV }, (_, i) => i + 1);
+    } else if (skillPreset === 'PRO') {
+      batSkills = [1,2,3,4,6,10];
+      bowlSkills = Array.from({ length: Math.min(maxV, 5) }, (_, i) => i + 1);
+    }
+
+    const newP = {
+      id: `P_CUST_${Date.now()}`, name, country, role, style: 'Custom Pro',
+      batHand, bowlType, bat, bowl, ovr: Math.min(99, ovr), age,
+      form: 88, stamina: 100, injuredMatches: 0,
+      aclTeam: null, aclPrice: 0, basePrice: 1, retired: false,
+      batSkills, bowlSkills, career: window.GameData.createEmptyCareer()
+    };
+    state.players.push(newP);
+    window.App.toast(`Player ${name} (${batHand}, ${bowlType}) added!`);
+    window.App.saveAndRefreshHeader();
+    openSkillEditor(newP.id);
+    render();
+  }
+
+  function saveTeamStyle() {
+    const state = window.App.state;
+    const id = document.getElementById('ct-select').value;
+    const name = document.getElementById('ct-name').value.trim();
+    const code = document.getElementById('ct-code').value.trim().toUpperCase().slice(0, 4);
+    const color = document.getElementById('ct-color').value;
+    const accent = document.getElementById('ct-accent').value;
+
+    const target = state.nations.find(n => n.id === id) || state.aclTeams.find(t => t.id === id);
+    if (!target) return;
+    if (name) target.name = name;
+    if (code) target.code = code;
+    target.color = color;
+    target.accent = accent;
+    window.App.toast(`${target.name} jersey & name updated!`);
+    window.App.saveAndRefreshHeader();
+    render();
+  }
+
+  function loadSelectedTeamIntoForm() {
+    const state = window.App.state;
+    const id = document.getElementById('ct-select').value;
+    const target = state.nations.find(n => n.id === id) || state.aclTeams.find(t => t.id === id);
+    if (!target) return;
+    document.getElementById('ct-name').value = target.name;
+    document.getElementById('ct-code').value = target.code;
+    document.getElementById('ct-color').value = target.color;
+    document.getElementById('ct-accent').value = target.accent || '#facc15';
+  }
+
+  function scoutYouth() {
+    const first = ['Arhaan', 'Zain', 'Reyansh', 'Hamza', 'Aamir', 'Samar', 'Yusuf', 'Rizwan', 'Dev', 'Kabeer'];
+    const last = ['Khan', 'Mirza', 'Shaikh', 'Raza', 'Malik', 'Verma', 'Ali', 'Qureshi', 'Pathan', 'Baig'];
+    const roles = ['BAT', 'WK', 'AR', 'PACE', 'SPIN'];
+    scoutBatch = [0, 1, 2].map(i => {
+      const role = roles[Math.floor(Math.random() * roles.length)];
+      const bat = role === 'BAT' || role === 'WK' ? 76 + Math.floor(Math.random() * 16) : (role === 'AR' ? 70 + Math.floor(Math.random() * 14) : 38 + Math.floor(Math.random() * 18));
+      const bowl = role === 'PACE' || role === 'SPIN' ? 76 + Math.floor(Math.random() * 16) : (role === 'AR' ? 70 + Math.floor(Math.random() * 14) : 28 + Math.floor(Math.random() * 15));
+      const ovr = role === 'AR' ? Math.round((bat + bowl) * 0.54) : Math.max(bat, bowl);
+      const p = {
+        id: `YOUTH_${Date.now()}_${i}`,
+        name: `${first[Math.floor(Math.random() * first.length)]} ${last[Math.floor(Math.random() * last.length)]}`,
+        country: window.App.state.userNation, role, style: 'Youth Wonderkid',
+        bat, bowl, ovr: Math.min(95, ovr), age: 17 + Math.floor(Math.random() * 3),
+        form: 85, stamina: 100, injuredMatches: 0,
+        aclTeam: null, aclPrice: 0, basePrice: 0.5, retired: false,
+        batSkills: [], bowlSkills: [], career: window.GameData.createEmptyCareer()
+      };
+      return window.GameData.assignDefaultSkills(p);
+    });
+    render();
+  }
+
+  function signYouth(idx) {
+    const state = window.App.state;
+    const p = scoutBatch[idx];
+    if (!p) return;
+    if (state.budget < 5) { window.App.toast('Need ₹5 Cr budget to sign youth talent!'); return; }
+    state.budget -= 5;
+    state.players.push(p);
+    scoutBatch.splice(idx, 1);
+    window.App.toast(`Signed ${p.name} (Age ${p.age}, OVR ${p.ovr}) to ${state.userNation}!`);
+    window.App.saveAndRefreshHeader();
+    render();
+  }
+
+  function render() {
+    const root = document.getElementById('tab-custom');
+    if (!root) return;
+    const state = window.App.state;
+    const mySquad = state.players.filter(p => !p.retired && p.country === state.userNation).sort((a, b) => b.ovr - a.ovr);
+    const allTeams = [...state.nations, ...state.aclTeams];
+
+    root.innerHTML = `
+      <div class="subtabs">
+        <button class="subtab ${subTab === 'squad' ? 'active' : ''}" onclick="window.CustomUI.setSubTab('squad')">Squad, Skills & Maps</button>
+        <button class="subtab ${subTab === 'player' ? 'active' : ''}" onclick="window.CustomUI.setSubTab('player')">Create Player</button>
+        <button class="subtab ${subTab === 'team' ? 'active' : ''}" onclick="window.CustomUI.setSubTab('team')">Team & 2D Jersey</button>
+        <button class="subtab ${subTab === 'academy' ? 'active' : ''}" onclick="window.CustomUI.setSubTab('academy')">Youth Academy</button>
+      </div>
+
+      ${subTab === 'squad' ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">${state.userNation} Squad — Skills, Shot Maps & Fitness (${mySquad.length})</div>
+              <div class="card-sub">Kisi bhi player ki Batting Shots (#1-#12) ya Bowling Variations customize karein ya Saved Maps dekhein.</div>
             </div>
           </div>
-        </div>
-      </div>
-
-      <div class="jersey-grid" id="jersey-preview-grid">
-        ${abrPlayers.map(p => `
-          <div class="jersey-card">
-            <canvas id="j-cvs-${p.id}" width="260" height="160" style="max-width:100%;height:auto;"></canvas>
-            <div style="font-size:11px;font-weight:700;margin-top:4px;">#${p.jerseyNo} ${p.name}</div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Player</th><th>Style</th><th>Skills</th><th class="num">OVR</th><th class="num">Form</th><th>Manage</th></tr></thead>
+              <tbody>
+                ${mySquad.map(p => {
+                  window.GameData.assignDefaultSkills(p);
+                  const maxV = window.GameData.getBowlerVariations(p.bowlType).length;
+                  const fCls = p.form >= 80 ? 'form-up' : (p.form <= 58 ? 'form-down' : 'form-mid');
+                  const fArrow = p.form >= 80 ? '▲' : (p.form <= 58 ? '▼' : '●');
+                  return `<tr>
+                    <td>
+                      <strong>${p.name}</strong> <span class="card-sub">(${p.age}y)</span>
+                      ${p.injuredMatches > 0 ? '<span class="pill pill-red">INJ</span>' : ''}
+                    </td>
+                    <td>
+                      <span class="mini-tag ${p.batHand === 'LHB' ? 'lhb' : 'rhb'}">${p.batHand}</span>
+                      <span class="mini-tag ${p.bowlType === 'FAST' ? 'fast' : (p.bowlType === 'MEDIUM' ? 'med' : 'spin')}">${p.bowlType}</span>
+                    </td>
+                    <td>
+                      <span class="pill pill-blue">Bat ${p.batSkills.length}/12</span>
+                      <span class="pill pill-purple">Bowl ${p.bowlSkills.length}/${maxV}</span>
+                    </td>
+                    <td class="num"><strong>${p.ovr}</strong></td>
+                    <td class="num ${fCls}">${fArrow}${Math.round(p.form)}</td>
+                    <td>
+                      <div class="btn-group">
+                        <button class="btn btn-primary btn-sm" onclick="window.CustomUI.openSkillEditor('${p.id}')">Skills</button>
+                        <button class="btn btn-gold btn-sm" onclick="window.ScorecardUI.openPlayerProfile('${p.id}')">Maps</button>
+                        <button class="btn btn-sm" onclick="window.CustomUI.restPlayer('${p.id}')">Rest</button>
+                      </div>
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
           </div>
-        `).join("")}
-      </div>
-    </div>
-  `;
+        </div>
+      ` : ''}
 
-  setTimeout(() => {
-    drawHelmetPreview();
-    abrPlayers.forEach(p => drawPlayerJersey(p, customJerseyFmt));
-  }, 30);
-}
+      ${subTab === 'player' ? `
+        <div class="card">
+          <div class="card-header"><div class="card-title">Custom Player Creator (With Shot & Variation Skills)</div></div>
+          <div class="grid-2">
+            <div class="form-row"><label>Player Name</label><input id="cp-name" type="text" placeholder="e.g., Shaan Jr." /></div>
+            <div class="form-row"><label>Country</label>
+              <select id="cp-country">${state.nations.map(n => `<option value="${n.id}" ${n.id === state.userNation ? 'selected' : ''}>${n.name}</option>`).join('')}</select>
+            </div>
+            <div class="form-row"><label>Role</label>
+              <select id="cp-role"><option value="BAT">Batsman</option><option value="WK">Wicketkeeper</option><option value="AR">All-Rounder</option><option value="PACE">Fast Bowler</option><option value="SPIN">Spinner</option></select>
+            </div>
+            <div class="form-row"><label>Batting Hand (Shot Map)</label>
+              <select id="cp-hand"><option value="RHB">Right-Handed (RHB)</option><option value="LHB">Left-Handed (LHB)</option></select>
+            </div>
+            <div class="form-row"><label>Bowler Variation Type</label>
+              <select id="cp-bowltype">
+                ${Object.entries(window.GameData.BOWLER_TYPE_LABELS).map(([k, lbl]) => `<option value="${k}">${lbl}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-row"><label>Starting Skills Pack</label>
+              <select id="cp-skillpreset">
+                <option value="BASIC">Basic (2 Shots + 2 Variations)</option>
+                <option value="PRO" selected>Pro (6 Shots + 5 Variations)</option>
+                <option value="ALL">Legend (All 12 Shots + All Variations)</option>
+              </select>
+            </div>
+            <div class="form-row"><label>Age</label><input id="cp-age" type="number" value="21" min="16" max="38" /></div>
+            <div class="form-row"><label>Batting Rating (25-99)</label><input id="cp-bat" type="number" value="88" min="25" max="99" /></div>
+            <div class="form-row"><label>Bowling Rating (25-99)</label><input id="cp-bowl" type="number" value="72" min="25" max="99" /></div>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="window.CustomUI.createPlayer()">Create Player & Customize Exact Skills</button>
+        </div>
+      ` : ''}
 
-function clearJerseyBase(fmt) {
-  STATE.custom.jerseys[fmt].img = "";
-  saveState();
-  renderCustomTab();
-  showToast(`${fmt} Base Image cleared — Vector Kit restored!`);
-}
+      ${subTab === 'team' ? `
+        <div class="card">
+          <div class="card-header"><div class="card-title">Edit Nation / ACL Franchise Name & 2D Dot Jersey Colors</div></div>
+          <div class="form-row">
+            <label>Select Team</label>
+            <select id="ct-select" onchange="window.CustomUI.loadSelectedTeamIntoForm()">
+              ${allTeams.map(t => `<option value="${t.id}">${t.name} (${t.code})</option>`).join('')}
+            </select>
+          </div>
+          <div class="grid-2">
+            <div class="form-row"><label>Team Name</label><input id="ct-name" type="text" value="${allTeams[0].name}" /></div>
+            <div class="form-row"><label>Short Code</label><input id="ct-code" type="text" value="${allTeams[0].code}" maxlength="4" /></div>
+            <div class="form-row"><label>Primary Dot Color</label><input id="ct-color" type="color" value="${allTeams[0].color}" /></div>
+            <div class="form-row"><label>Accent Ring Color</label><input id="ct-accent" type="color" value="${allTeams[0].accent || '#facc15'}" /></div>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="window.CustomUI.saveTeamStyle()">Save Team & Jersey Colors</button>
+        </div>
+      ` : ''}
 
-function clearHelmetBase() {
-  STATE.custom.helmet.img = "";
-  saveState();
-  renderCustomTab();
-  showToast("Helmet image cleared!");
-}
+      ${subTab === 'academy' ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Abristan Youth Academy Trials</div>
+              <div class="card-sub">Scout 17–19 yr old wonderkids and sign them to your national squad (₹5 Cr fee).</div>
+            </div>
+            <button class="btn btn-gold" onclick="window.CustomUI.scoutYouth()">Run New Trials</button>
+          </div>
+          <div class="grid-3">
+            ${scoutBatch.map((p, i) => `
+              <div class="stat-box">
+                <div style="display:flex;justify-content:space-between;"><strong>${p.name}</strong><span class="pill pill-blue">${p.role} • ${p.batHand}</span></div>
+                <div class="card-sub" style="margin:6px 0;">Age ${p.age} • OVR <strong>${p.ovr}</strong> • ${p.bowlType} • Skills: ${p.batSkills.length}B/${p.bowlSkills.length}W</div>
+                <button class="btn btn-success btn-sm btn-block" onclick="window.CustomUI.signYouth(${i})">Sign Talent (₹5 Cr)</button>
+              </div>
+            `).join('') || '<p class="card-sub">Tap "Run New Trials" to discover 3 young local talents!</p>'}
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
 
-function addCustomSponsor() {
-  const title = document.getElementById("new-sp-title").value.trim().toUpperCase();
-  const name = document.getElementById("new-sp-name").value.trim() || title;
-  const type = document.getElementById("new-sp-type").value;
-  const value = Number(document.getElementById("new-sp-val").value) || 10;
-  if (!title) return showToast("Sponsor ka Short Title dalein!");
-  STATE.sponsors.unshift({ id: "sp_" + Date.now(), title, name, type, value });
-  if (type === "Team Sponsor") STATE.custom.sponsorText = title;
-  saveState();
-  renderCustomTab();
-  showToast(`${type} "${title}" created!`);
-}
-
-function applySponsorToKit(spId) {
-  const sp = STATE.sponsors.find(x => x.id === spId);
-  if (!sp) return;
-  STATE.custom.sponsorText = sp.title;
-  saveState();
-  renderCustomTab();
-  showToast(`Team Sponsor "${sp.title}" set on Jersey & Helmet!`);
-}
-
-function deleteSponsor(spId) {
-  if (STATE.sponsors.length <= 1) return showToast("Kam se kam 1 sponsor rakhein!");
-  STATE.sponsors = STATE.sponsors.filter(x => x.id !== spId);
-  saveState();
-  renderCustomTab();
-  showToast("Sponsor deleted.");
-}
-
-function uploadAsset(ev, key) {
-  const f = ev.target.files[0];
-  if (!f) return;
-  const r = new FileReader();
-  r.onload = e => {
-    STATE.custom[key] = e.target.result;
-    saveState();
-    updateHeaderBranding();
-    renderCustomTab();
-    showToast("Uploaded successfully!");
+  return {
+    setSubTab, restPlayer, openSkillEditor, updateEditHand, updateEditBowlType,
+    togglePlayerSkill, presetBatSkills, presetBowlSkills, finishSkillEdit,
+    createPlayer, saveTeamStyle, loadSelectedTeamIntoForm, scoutYouth, signYouth, render
   };
-  r.readAsDataURL(f);
-}
-
-function uploadJerseyBase(ev, fmt) {
-  const f = ev.target.files[0];
-  if (!f) return;
-  const r = new FileReader();
-  r.onload = e => {
-    STATE.custom.jerseys[fmt].img = e.target.result;
-    saveState();
-    renderCustomTab();
-    showToast(`${fmt} Base Jersey uploaded cleanly!`);
-  };
-  r.readAsDataURL(f);
-}
-
-function uploadHelmetBase(ev) {
-  const f = ev.target.files[0];
-  if (!f) return;
-  const r = new FileReader();
-  r.onload = e => {
-    STATE.custom.helmet.img = e.target.result;
-    saveState();
-    drawHelmetPreview();
-    showToast("Helmet updated!");
-  };
-  r.readAsDataURL(f);
-}
-
-function updateJerseyColor(fmt, prop, val) {
-  STATE.custom.jerseys[fmt][prop] = val;
-  saveState();
-  renderCustomTab();
-}
-
-function updateKitSponsorText(val) {
-  STATE.custom.sponsorText = val.trim().toUpperCase();
-  saveState();
-  renderCustomTab();
-}
-
-// Helper: draw image cleanly preserving aspect ratio (no squishing!)
-function drawImageContain(ctx, img, x, y, maxW, maxH) {
-  const ratio = Math.min(maxW / img.width, maxH / img.height);
-  const w = img.width * ratio;
-  const h = img.height * ratio;
-  const dx = x + (maxW - w) / 2;
-  const dy = y + (maxH - h) / 2;
-  ctx.drawImage(img, dx, dy, w, h);
-}
-
-
-// Helper: Extract First Name only (uppercase) for jersey back
-function getJerseyFirstName(fullName) {
-  return (fullName || "PLAYER").trim().split(/\s+/)[0].toUpperCase();
-}
-
-// Helper: Natural fabric-blended First Name & Jersey Number print strictly inside jersey torso
-function drawBlankJerseyWithPrint(ctx, img, player, fmt, kit, spText, W, H) {
-  ctx.fillStyle = "#0f172a";
-  ctx.fillRect(0, 0, W, H);
-
-  // Use full canvas cleanly (no clunky dark bottom overlay bar covering the jersey)
-  const pad = 4;
-  const maxW = W - pad * 2, maxH = H - pad * 2;
-  const ratio = Math.min(maxW / img.width, maxH / img.height);
-  const dw = img.width * ratio;
-  const dh = img.height * ratio;
-  const dx = (W - dw) / 2;
-  const dy = (H - dh) / 2;
-  ctx.drawImage(img, dx, dy, dw, dh);
-
-  // Detect Front+Back wide locker-room jersey photo vs single-jersey photo
-  const isWideFrontBack = (img.width / img.height) >= 1.35;
-  // Exact center of the right mannequin's back torso
-  const backX = isWideFrontBack ? (dx + dw * 0.684) : (dx + dw * 0.50);
-  // Strict max width inside torso shoulders so text NEVER overflows off the shirt body
-  const maxNameW = isWideFrontBack ? (dw * 0.155) : (dw * 0.36);
-  const maxNumW  = isWideFrontBack ? (dw * 0.135) : (dw * 0.30);
-  const nameY = dy + dh * 0.375;
-  const numY  = dy + dh * 0.575;
-
-  const firstName = getJerseyFirstName(player.name);
-  const numStr = String(player.jerseyNo);
-
-  const baseUnit = isWideFrontBack ? (dw * 0.21) : (dw * 0.44);
-  const nameFontSize = Math.max(8, Math.min(14, Math.round(baseUnit * (firstName.length > 7 ? 0.22 : 0.26))));
-  const numFontSize  = Math.max(20, Math.min(42, Math.round(baseUnit * 0.78)));
-
-  ctx.save();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-
-  // Subtle 3D cylindrical fabric lighting gradient across torso width
-  const grad = ctx.createLinearGradient(backX - maxNameW * 0.55, 0, backX + maxNameW * 0.55, 0);
-
-  if (fmt === "Test") {
-    // Cream-white Test shirt: multiply blend lets real cotton folds & shadows show through ink
-    ctx.globalCompositeOperation = "multiply";
-    ctx.globalAlpha = 0.88;
-    grad.addColorStop(0, "#172652");
-    grad.addColorStop(0.5, "#223970");
-    grad.addColorStop(1, "#15234a");
-
-    ctx.font = `800 ${nameFontSize}px "Arial Narrow", "Segoe UI", Arial, sans-serif`;
-    ctx.fillStyle = grad;
-    ctx.fillText(firstName, backX, nameY, maxNameW);
-
-    ctx.font = `900 ${numFontSize}px "Arial Narrow", Impact, Arial, sans-serif`;
-    ctx.fillStyle = grad;
-    ctx.fillText(numStr, backX, numY, maxNumW);
-
-    // Delicate gold-stitch edge matching front MUSK embroidery
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 0.42;
-    ctx.lineWidth = 0.7;
-    ctx.strokeStyle = "#bfa054";
-    ctx.strokeText(numStr, backX, numY, maxNumW);
-  } else if (fmt === "T20") {
-    // Royal Blue + Green T20 shirt: warm champagne-white fill + subtle muted gold border matching front MUSK
-    ctx.globalAlpha = 0.88;
-    grad.addColorStop(0, "#c8c2b4");
-    grad.addColorStop(0.5, "#ece7da");
-    grad.addColorStop(1, "#bfb9aa");
-
-    ctx.font = `800 ${nameFontSize}px "Arial Narrow", "Segoe UI", Arial, sans-serif`;
-    ctx.lineWidth = 1.0;
-    ctx.strokeStyle = "rgba(196, 162, 78, 0.75)";
-    ctx.strokeText(firstName, backX, nameY, maxNameW);
-    ctx.fillStyle = grad;
-    ctx.fillText(firstName, backX, nameY, maxNameW);
-
-    ctx.font = `900 ${numFontSize}px "Arial Narrow", Impact, Arial, sans-serif`;
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = "rgba(196, 162, 78, 0.80)";
-    ctx.strokeText(numStr, backX, numY, maxNumW);
-    ctx.fillStyle = grad;
-    ctx.fillText(numStr, backX, numY, maxNumW);
-  } else {
-    // Royal Blue ODI shirt: matte off-white fabric print matching front MUSK (no harsh black border)
-    ctx.globalAlpha = 0.87;
-    grad.addColorStop(0, "#c5d1e3");
-    grad.addColorStop(0.5, "#eef2f8");
-    grad.addColorStop(1, "#bdcae0");
-
-    ctx.font = `800 ${nameFontSize}px "Arial Narrow", "Segoe UI", Arial, sans-serif`;
-    ctx.fillStyle = grad;
-    ctx.fillText(firstName, backX, nameY, maxNameW);
-
-    ctx.font = `900 ${numFontSize}px "Arial Narrow", Impact, Arial, sans-serif`;
-    ctx.fillStyle = grad;
-    ctx.fillText(numStr, backX, numY, maxNumW);
-  }
-
-  ctx.restore();
-}
-
-function drawPlayerJersey(player, fmt) {
-  const cvs = document.getElementById("j-cvs-" + player.id);
-  if (!cvs) return;
-  const ctx = cvs.getContext("2d");
-  const W = cvs.width, H = cvs.height;
-  const kit = STATE.custom.jerseys[fmt];
-  ctx.clearRect(0, 0, W, H);
-
-  if (kit.img) {
-    const img = new Image();
-    img.onload = () => {
-      drawBlankJerseyWithPrint(ctx, img, player, fmt, kit, STATE.custom.sponsorText || "MUSK", W, H);
-    };
-    img.src = kit.img;
-    return;
-  }
-
-  // Vector Jersey Silhouette (crisp & clean for all 21 players)
-  ctx.save();
-  ctx.translate((W - 160) / 2, (H - 155) / 2);
-  ctx.fillStyle = kit.bg;
-  ctx.beginPath();
-  ctx.moveTo(46, 14); ctx.lineTo(114, 14); ctx.lineTo(146, 44); ctx.lineTo(128, 66);
-  ctx.lineTo(118, 54); ctx.lineTo(118, 146); ctx.lineTo(42, 146); ctx.lineTo(42, 54);
-  ctx.lineTo(32, 66); ctx.lineTo(14, 44); ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = kit.accent; ctx.lineWidth = 2; ctx.stroke();
-
-  if (fmt === "T20") {
-    ctx.fillStyle = kit.accent;
-    ctx.fillRect(42, 54, 8, 92);
-    ctx.fillRect(110, 54, 8, 92);
-  }
-  ctx.fillStyle = kit.accent;
-  ctx.fillRect(58, 12, 44, 7);
-
-  // Flag on right chest
-  if (STATE.custom.flag) {
-    const fl = new Image();
-    fl.onload = () => ctx.drawImage(fl, 48, 36, 20, 13);
-    fl.src = STATE.custom.flag;
-  }
-  // Board Logo on left chest
-  if (STATE.custom.boardEmblem) {
-    const bi = new Image();
-    bi.onload = () => ctx.drawImage(bi, 92, 32, 22, 22);
-    bi.src = STATE.custom.boardEmblem;
-  } else {
-    ctx.fillStyle = kit.accent;
-    ctx.beginPath(); ctx.arc(103, 43, 7, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // Team Sponsor Short Title
-  ctx.fillStyle = kit.text;
-  ctx.font = "900 12px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText((STATE.custom.sponsorText || "MUSK").slice(0, 14).toUpperCase(), 80, 76);
-
-  // Player Name & Number
-  ctx.font = "bold 10px sans-serif";
-  ctx.fillText(getJerseyFirstName(player.name).slice(0, 11), 80, 100);
-  ctx.font = "900 24px sans-serif";
-  ctx.fillStyle = kit.accent;
-  ctx.fillText(String(player.jerseyNo), 80, 128);
-  ctx.restore();
-}
-
-function drawHelmetPreview() {
-  const cvs = document.getElementById("helmet-canvas");
-  if (!cvs) return;
-  const ctx = cvs.getContext("2d");
-  const W = cvs.width, H = cvs.height;
-  ctx.clearRect(0, 0, W, H);
-
-  if (STATE.custom.helmet.img) {
-    const img = new Image();
-    img.onload = () => drawImageContain(ctx, img, 4, 4, W - 8, H - 8);
-    img.src = STATE.custom.helmet.img;
-    return;
-  }
-
-  ctx.fillStyle = STATE.custom.helmet.color;
-  ctx.beginPath(); ctx.arc(W/2, 52, 34, Math.PI, 0); ctx.lineTo(W/2 + 38, 66); ctx.lineTo(W/2 - 38, 66); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
-  ctx.strokeRect(W/2 - 28, 66, 56, 20);
-  ctx.beginPath(); ctx.moveTo(W/2 - 28, 76); ctx.lineTo(W/2 + 28, 76); ctx.stroke();
-
-  if (STATE.custom.boardEmblem) {
-    const bi = new Image();
-    bi.onload = () => ctx.drawImage(bi, W/2 - 11, 24, 22, 22);
-    bi.src = STATE.custom.boardEmblem;
-  } else {
-    ctx.fillStyle = "#f59e0b";
-    ctx.beginPath(); ctx.arc(W/2, 35, 8, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 9px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText((STATE.custom.sponsorText || "MUSK").slice(0, 12).toUpperCase(), W/2, 60);
-}
+})();

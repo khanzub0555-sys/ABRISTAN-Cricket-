@@ -1,336 +1,587 @@
-// ABRISTAN Cricket HQ — 8-Step Tour Creator Wizard (v2.2: 3 Sponsor Types — Short Title Only), 24-Team WC & 10-Team CT
+// File: tournaments.js
+// 20-Nation 5-Stage World Cup, Top-8 Champions Trophy, Bilateral/Tri-Series & WTC Table + Visual Knockout Bracket
 
-let tourWiz = {
-  step: 1,
-  oppCode: "IND",
-  formats: ["ODI"],
-  counts: { T20: 3, ODI: 3, Test: 2 },
-  sponsor: "ABRISTAN AIR",
-  schedule: [],
-  streaming: "SAMAYUN 5G",
-  prize: 25,
-  signed: false
-};
+window.Tournaments = (() => {
+  let activeSubTab = 'worldcup'; // worldcup | bilateral | wtc
 
-function renderToursTab() {
-  const el = document.getElementById("tab-tours");
-  const opps = STATE.nations.filter(n => n.code !== "ABR");
-  const seriesSponsors = STATE.sponsors.filter(s => s.type === "Match / Series / Tournament");
-  const streamSponsors = STATE.sponsors.filter(s => s.type === "Streaming Partner");
-
-  if (seriesSponsors.length && !seriesSponsors.some(s => s.title === tourWiz.sponsor)) {
-    tourWiz.sponsor = seriesSponsors[0].title;
-  }
-  if (streamSponsors.length && !streamSponsors.some(s => s.title === tourWiz.streaming)) {
-    tourWiz.streaming = streamSponsors[0].title;
+  function getNation(id) {
+    return window.App.state.nations.find(n => n.id === id) || window.App.state.nations[0];
   }
 
-  let stepHtml = "";
-  if (tourWiz.step === 1) {
-    stepHtml = `
-      <div class="card-title">Step 1/8: Select Opposite Team</div>
-      <select onchange="tourWiz.oppCode=this.value">
-        ${opps.map(o => `<option value="${o.code}" ${tourWiz.oppCode===o.code?'selected':''}>${o.name} (Rank #${o.rank})</option>`).join("")}
-      </select>`;
-  } else if (tourWiz.step === 2) {
-    stepHtml = `
-      <div class="card-title">Step 2/8: Select Series Formats (T20 / ODI / Test)</div>
-      <div class="grid-3">
-        ${["T20","ODI","Test"].map(f => {
-          const on = tourWiz.formats.includes(f);
-          return `<button class="btn ${on?'':'btn-outline'}" onclick="toggleTourFmt('${f}')">${on?'✅ ':'➕ '}${f}</button>`;
-        }).join("")}
-      </div>`;
-  } else if (tourWiz.step === 3) {
-    stepHtml = `
-      <div class="card-title">Step 3/8: Matches Count Per Series</div>
-      ${tourWiz.formats.map(f => `
-        <label>${f} Series Matches</label>
-        <input type="number" min="1" max="5" value="${tourWiz.counts[f]}" onchange="tourWiz.counts['${f}']=Math.max(1,Number(this.value))">
-      `).join("")}`;
-  } else if (tourWiz.step === 4) {
-    stepHtml = `
-      <div class="card-title">Step 4/8: Select Match / Series / Tournament Sponsor (Title)</div>
-      <select onchange="tourWiz.sponsor=this.value">
-        ${(seriesSponsors.length ? seriesSponsors : STATE.sponsors).map(s => `<option value="${s.title}" ${tourWiz.sponsor===s.title?'selected':''}>${s.title} (${s.value}M AD)</option>`).join("")}
-      </select>`;
-  } else if (tourWiz.step === 5) {
-    if (tourWiz.schedule.length === 0) buildWizardSchedule();
-    stepHtml = `
-      <div class="card-title">Step 5/8: Schedule Date & Venue (15 Stadiums)</div>
-      ${tourWiz.schedule.map((fx, i) => `
-        <div class="player-row" style="flex-direction:column;align-items:stretch;">
-          <strong>Match ${i+1} (${fx.format})</strong>
-          <div class="grid-2" style="margin-top:4px;">
-            <input type="date" value="${fx.date}" onchange="tourWiz.schedule[${i}].date=this.value" style="margin:0;">
-            <select onchange="tourWiz.schedule[${i}].venue=this.value" style="margin:0;">
-              ${STATE.stadiums.map(st => `<option value="${st.name}" ${fx.venue===st.name?'selected':''}>${st.name} (${st.city})</option>`).join("")}
-            </select>
-          </div>
-        </div>
-      `).join("")}`;
-  } else if (tourWiz.step === 6) {
-    stepHtml = `
-      <div class="card-title">Step 6/8: Select Streaming Partner (Title)</div>
-      <select onchange="tourWiz.streaming=this.value">
-        ${(streamSponsors.length ? streamSponsors : STATE.sponsors).map(s => `<option value="${s.title}" ${tourWiz.streaming===s.title?'selected':''}>${s.title} (${s.value}M AD)</option>`).join("")}
-      </select>`;
-  } else if (tourWiz.step === 7) {
-    stepHtml = `
-      <div class="card-title">Step 7/8: Set Prize Money (in Million AD)</div>
-      <input type="number" min="1" max="200" value="${tourWiz.prize}" onchange="tourWiz.prize=Number(this.value)">`;
-  } else if (tourWiz.step === 8) {
-    const opp = STATE.nations.find(n => n.code === tourWiz.oppCode);
-    stepHtml = `
-      <div class="card-title">Step 8/8: Official Pact Sign (MoU)</div>
-      <div class="stat-box" style="text-align:left;margin-bottom:10px;">
-        <div><strong>Tour:</strong> ${tourWiz.sponsor} ${opp.name} Tour of Abristan</div>
-        <div><strong>Series:</strong> ${tourWiz.formats.map(f => `${tourWiz.counts[f]} ${f}`).join(" + ")}</div>
-        <div><strong>Series Sponsor:</strong> ${tourWiz.sponsor}</div>
-        <div><strong>Streaming Partner:</strong> ${tourWiz.streaming}</div>
-        <div><strong>Team Sponsor:</strong> ${STATE.custom.sponsorText || 'MUSK'}</div>
-        <div><strong>Prize Pool:</strong> ${tourWiz.prize}.00M AD</div>
-      </div>
-      <button class="btn btn-gold" style="width:100%;" onclick="signAndCreateTour()">✍️ Sign Pact & Launch Tour</button>`;
+  function makeTableRow(teamId) {
+    return { id: teamId, p: 0, w: 0, l: 0, pts: 0, rf: 0, of: 0, ra: 0, oa: 0, nrr: 0 };
   }
 
-  el.innerHTML = `
-    <div class="card">
-      <div class="card-title">✈️ 8-Step Bilateral Tour Creator</div>
-      <div class="step-bar">
-        ${[1,2,3,4,5,6,7,8].map(s => `<div class="step-dot ${s<tourWiz.step?'done':(s===tourWiz.step?'curr':'')}"></div>`).join("")}
-      </div>
-      ${stepHtml}
-      <div style="display:flex;justify-content:space-between;margin-top:10px;">
-        <button class="btn-sm btn-outline" onclick="wizPrev()" ${tourWiz.step===1?'disabled':''}>⬅️ Back</button>
-        ${tourWiz.step < 8 ? `<button class="btn-sm btn" onclick="wizNext()">Next ➡️</button>` : ''}
-      </div>
-    </div>
+  function updateTableFromResult(table, idA, idB, winnerId, i1Runs, i1Ov, i2Runs, i2Ov) {
+    const rA = table.find(x => x.id === idA);
+    const rB = table.find(x => x.id === idB);
+    if (!rA || !rB) return;
+    rA.p += 1; rB.p += 1;
+    if (winnerId === idA) { rA.w += 1; rA.pts += 2; rB.l += 1; }
+    else { rB.w += 1; rB.pts += 2; rA.l += 1; }
 
-    <div class="card">
-      <div class="card-title">📅 Active Tours (${STATE.tours.length})</div>
-      ${STATE.tours.length === 0 ? `<div class="player-meta">No active tours. Create one above or accept an Away Offer in Mail!</div>` : STATE.tours.map((t, ti) => `
-        <div class="card" style="background:var(--card-alt);">
-          <div class="card-title">${t.title} <span class="pill pill-c">${t.sponsor}</span></div>
-          <div class="player-meta" style="margin-bottom:6px;">Streaming: <strong>${t.streaming}</strong> • Prize: ${fmtAD(t.prize)}</div>
-          ${t.fixtures.map((fx, fi) => `
-            <div class="player-row">
-              <div>
-                <strong>M${fi+1} (${fx.format}): ${fx.home} vs ${fx.away}</strong>
-                <div class="player-meta">${fx.date} • ${fx.venue} ${fx.played ? `• <strong>${fx.result}</strong>` : ''}</div>
-              </div>
-              ${fx.played ? `<span class="pill pill-ok">Done</span>` : `<button class="btn-sm btn" onclick="playTourMatch(${ti},${fi})">▶️ Play</button>`}
-            </div>
-          `).join("")}
-        </div>
-      `).join("")}
-    </div>
-  `;
-}
+    rA.rf += i1Runs; rA.of += Math.max(0.1, i1Ov);
+    rA.ra += i2Runs; rA.oa += Math.max(0.1, i2Ov);
+    rB.rf += i2Runs; rB.of += Math.max(0.1, i2Ov);
+    rB.ra += i1Runs; rB.oa += Math.max(0.1, i1Ov);
 
-function toggleTourFmt(f) {
-  if (tourWiz.formats.includes(f)) {
-    if (tourWiz.formats.length > 1) tourWiz.formats = tourWiz.formats.filter(x => x !== f);
-  } else tourWiz.formats.push(f);
-  tourWiz.schedule = [];
-  renderToursTab();
-}
+    [rA, rB].forEach(r => {
+      r.nrr = Number(((r.rf / Math.max(0.1, r.of)) - (r.ra / Math.max(0.1, r.oa))).toFixed(2));
+    });
+    table.sort((a, b) => (b.pts - a.pts) || (b.nrr - a.nrr));
+  }
 
-function buildWizardSchedule() {
-  tourWiz.schedule = [];
-  let dayOffset = 2;
-  tourWiz.formats.forEach(f => {
-    for (let i = 0; i < tourWiz.counts[f]; i++) {
-      const d = new Date(Date.now() + dayOffset * 86400000).toISOString().slice(0, 10);
-      tourWiz.schedule.push({
-        format: f,
-        date: d,
-        venue: STATE.stadiums[(dayOffset) % STATE.stadiums.length].name
+  function roundRobinFixtures(teamIds, stageLabel) {
+    const list = [];
+    for (let i = 0; i < teamIds.length; i++) {
+      for (let j = i + 1; j < teamIds.length; j++) {
+        list.push({
+          id: `${stageLabel}_${i}_${j}_${Math.floor(Math.random() * 999)}`,
+          stage: stageLabel,
+          teamA: teamIds[i],
+          teamB: teamIds[j],
+          played: false,
+          winnerId: null,
+          summary: ''
+        });
+      }
+    }
+    return list;
+  }
+
+  // Start 20-Nation World Cup (Groups -> Super 8 -> Semis -> Final) OR Top-8 Champions Trophy
+  function startTournament(type = 'WORLDCUP', format = 'T20I') {
+    const state = window.App.state;
+    const userId = state.userNation;
+
+    if (type === 'WORLDCUP') {
+      // Shuffle 20 nations into 4 Groups of 5
+      const allIds = state.nations.map(n => n.id);
+      const others = allIds.filter(id => id !== userId).sort(() => Math.random() - 0.5);
+      const ordered = [userId, ...others];
+      const groups = {
+        A: ordered.slice(0, 5),
+        B: ordered.slice(5, 10),
+        C: ordered.slice(10, 15),
+        D: ordered.slice(15, 20)
+      };
+      const tables = {};
+      let fixtures = [];
+      Object.keys(groups).forEach(g => {
+        tables[g] = groups[g].map(makeTableRow);
+        fixtures = fixtures.concat(roundRobinFixtures(groups[g], `Group ${g}`));
       });
-      dayOffset += (f === "Test" ? 6 : 3);
+
+      state.activeTournament = {
+        type: 'WORLDCUP',
+        name: `ABRISTAN 20-Nation World Cup (${format})`,
+        format,
+        stage: 'GROUPS', // GROUPS -> SUPER8 -> KNOCKOUTS -> DONE
+        tables,
+        fixtures,
+        knockouts: null,
+        championId: null
+      };
+    } else if (type === 'CHAMPIONS_TROPHY') {
+      // Top 8 teams from format rankings (always include user)
+      const ranked = state.rankings[format].map(r => r.id);
+      const top8 = [userId, ...ranked.filter(id => id !== userId)].slice(0, 8);
+      const groups = { A: top8.slice(0, 4), B: top8.slice(4, 8) };
+      const tables = { A: groups.A.map(makeTableRow), B: groups.B.map(makeTableRow) };
+      const fixtures = [
+        ...roundRobinFixtures(groups.A, 'Group A'),
+        ...roundRobinFixtures(groups.B, 'Group B')
+      ];
+      state.activeTournament = {
+        type: 'CHAMPIONS_TROPHY',
+        name: `Champions Trophy Top-8 (${format})`,
+        format,
+        stage: 'GROUPS',
+        tables,
+        fixtures,
+        knockouts: null,
+        championId: null
+      };
     }
-  });
-}
 
-function wizPrev() { if (tourWiz.step > 1) { tourWiz.step--; renderToursTab(); } }
-function wizNext() {
-  if (tourWiz.step === 3) buildWizardSchedule();
-  if (tourWiz.step < 8) { tourWiz.step++; renderToursTab(); }
-}
+    window.App.toast(`${state.activeTournament.name} launched!`);
+    window.App.saveAndRefreshHeader();
+    render();
+  }
 
-function signAndCreateTour() {
-  const opp = STATE.nations.find(n => n.code === tourWiz.oppCode);
-  const fixtures = tourWiz.schedule.map((s, idx) => ({
-    id: "fx_" + Date.now() + "_" + idx,
-    matchNo: idx + 1,
-    format: s.format,
-    home: "ABR",
-    away: opp.code,
-    date: s.date,
-    venue: s.venue,
-    played: false,
-    result: ""
-  }));
+  function startBilateralOrTri(mode) {
+    const state = window.App.state;
+    const fmt = document.getElementById('bil-format').value;
+    const opp1 = document.getElementById('bil-opp1').value;
+    const opp2El = document.getElementById('bil-opp2');
+    const opp2 = opp2El ? opp2El.value : null;
 
-  STATE.tours.unshift({
-    id: "tour_" + Date.now(),
-    title: `${tourWiz.sponsor} ${opp.name} Tour of Abristan`,
-    oppCode: opp.code,
-    sponsor: tourWiz.sponsor,
-    streaming: tourWiz.streaming,
-    prize: tourWiz.prize * 1000000,
-    isAway: false,
-    signed: true,
-    fixtures
-  });
+    if (opp1 === state.userNation) { window.App.toast('Pick a different opponent!'); return; }
 
-  pushBoardMail(
-    "ACB Secretariat <board@abristancricket.ab>",
-    `✍️ Pact Signed: ${tourWiz.sponsor} ${opp.name} Tour`,
-    `Official MoU signed with ${opp.name}. Series Sponsor: ${tourWiz.sponsor}, Streaming Partner: ${tourWiz.streaming}, Prize Pool: ${tourWiz.prize}.00M AD.`
-  );
-
-  tourWiz.step = 1;
-  tourWiz.schedule = [];
-  saveState();
-  renderToursTab();
-  showToast("Tour Pact Signed & Scheduled!");
-}
-
-function playTourMatch(ti, fi) {
-  const t = STATE.tours[ti];
-  const fx = t.fixtures[fi];
-  startMatchFlow({
-    title: `${t.title} — M${fi+1}`,
-    teamA: "ABR",
-    teamB: t.oppCode,
-    format: fx.format,
-    venue: fx.venue,
-    onComplete: res => {
-      fx.played = true;
-      fx.result = res.resultText;
-      if (res.winner === "ABR") STATE.funds += Math.floor(t.prize / t.fixtures.length);
+    let fixtures = [];
+    if (mode === 'BILATERAL') {
+      for (let i = 1; i <= 3; i++) {
+        fixtures.push({ id: `BIL_${i}`, stage: `Match ${i}`, teamA: state.userNation, teamB: opp1, played: false, winnerId: null, summary: '' });
+      }
+      state.activeSeries = {
+        mode: 'BILATERAL',
+        name: `${getNation(state.userNation).code} vs ${getNation(opp1).code} ${fmt} Series (3 Matches)`,
+        format: fmt,
+        teams: [state.userNation, opp1],
+        fixtures,
+        done: false
+      };
+    } else {
+      const third = opp2 && opp2 !== state.userNation && opp2 !== opp1
+        ? opp2
+        : state.nations.find(n => n.id !== state.userNation && n.id !== opp1).id;
+      const tIds = [state.userNation, opp1, third];
+      fixtures = [
+        ...roundRobinFixtures(tIds, 'League'),
+        ...roundRobinFixtures(tIds, 'League')
+      ];
+      state.activeSeries = {
+        mode: 'TRISERIES',
+        name: `Tri-Nation ${fmt} Cup (${tIds.map(id => getNation(id).code).join('/')})`,
+        format: fmt,
+        teams: tIds,
+        table: tIds.map(makeTableRow),
+        fixtures,
+        finalMatch: null,
+        done: false
+      };
     }
-  });
-}
+    window.App.saveAndRefreshHeader();
+    render();
+  }
 
-// 24-Team 5-Stage World Cup & 10-Team Champions Trophy
-let cupTabView = "wcODI";
+  function simSingleFixture(fix, format, tableRef, onDone) {
+    const state = window.App.state;
+    const tA = getNation(fix.teamA);
+    const tB = getNation(fix.teamB);
+    const xiA = window.MatchEngine.pickPlayingXI(state.players, tA.id, false);
+    const xiB = window.MatchEngine.pickPlayingXI(state.players, tB.id, false);
+    const res = window.MatchEngine.quickSimFixture(tA, tB, xiA, xiB, format);
+    fix.played = true;
+    fix.winnerId = res.winnerId;
+    fix.summary = res.summary;
+    if (tableRef) {
+      updateTableFromResult(tableRef, tA.id, tB.id, res.winnerId, res.i1.runs, res.i1.oversFaced, res.i2.runs, res.i2.oversFaced);
+    }
+    if (onDone) onDone(fix);
+  }
 
-function renderCupsTab() {
-  const el = document.getElementById("tab-cups");
-  const activeCup = STATE.tournaments[cupTabView];
+  function playFixtureLive(source, fixId) {
+    const state = window.App.state;
+    let fix, format, tableRef = null, contextLabel = '';
 
-  el.innerHTML = `
-    <div class="sub-tabs">
-      <button class="sub-btn ${cupTabView==='wcODI'?'active':''}" onclick="cupTabView='wcODI';renderCupsTab()">🏆 24-Team ODI WC</button>
-      <button class="sub-btn ${cupTabView==='wcT20'?'active':''}" onclick="cupTabView='wcT20';renderCupsTab()">🔥 24-Team T20 WC</button>
-      <button class="sub-btn ${cupTabView==='ctODI'?'active':''}" onclick="cupTabView='ctODI';renderCupsTab()">🥇 10-Team CT</button>
-    </div>
+    if (source === 'TOURNAMENT') {
+      const t = state.activeTournament;
+      if (!t) return;
+      fix = t.fixtures.find(f => f.id === fixId) ||
+        (t.knockouts ? [...t.knockouts.semis, t.knockouts.final].find(f => f && f.id === fixId) : null);
+      if (!fix || fix.played) return;
+      format = t.format;
+      contextLabel = `${t.name} • ${fix.stage}`;
+      const gKey = fix.stage.replace('Group ', '').replace('Super 8 ', '');
+      if (t.tables && t.tables[gKey]) tableRef = t.tables[gKey];
+    } else if (source === 'SERIES') {
+      const s = state.activeSeries;
+      if (!s) return;
+      fix = s.fixtures.find(f => f.id === fixId) || (s.finalMatch && s.finalMatch.id === fixId ? s.finalMatch : null);
+      if (!fix || fix.played) return;
+      format = s.format;
+      contextLabel = `${s.name} • ${fix.stage}`;
+      if (s.table && fix.stage === 'League') tableRef = s.table;
+    }
 
-    ${!activeCup ? `
-      <div class="card" style="text-align:center;">
-        <div class="card-title" style="justify-content:center;">Launch ${cupTabView==='ctODI'?'10-Team Champions Trophy':'24-Team 5-Stage World Cup'}</div>
-        <p class="player-meta" style="margin-bottom:10px;">
-          ${cupTabView==='ctODI'
-            ? 'Top 10 Teams → 2 Groups of 5 (Top 4 seeded 2-2) → Top 2 to Semifinals → Final.'
-            : 'Pot Seeding (Top 8: 2/grp, #9–12: 1/grp, #13–24: 3/grp) → 4 Groups of 6 → Super 12 (4 Groups of 3) → QF → SF → Final.'}
-        </p>
-        <button class="btn btn-gold" onclick="launchCup('${cupTabView}')">🚀 Start Tournament</button>
-      </div>
-    ` : renderCupView(activeCup, cupTabView)}
-  `;
-}
+    const userId = state.userNation;
+    const isUserB = fix.teamB === userId;
+    const teamA = getNation(isUserB ? fix.teamB : fix.teamA);
+    const teamB = getNation(isUserB ? fix.teamA : fix.teamB);
 
-function launchCup(key) {
-  const sorted = [...STATE.nations].sort((a, b) => a.rank - b.rank);
-  const fmt = key === "wcT20" ? "T20" : "ODI";
-  let groups = {};
-  let fixtures = [];
-
-  if (key === "ctODI") {
-    const top10 = sorted.slice(0, 10);
-    groups = { A: [top10[0].code, top10[3].code, top10[4].code, top10[6].code, top10[8].code], B: [top10[1].code, top10[2].code, top10[5].code, top10[7].code, top10[9].code] };
-  } else {
-    const p1 = sorted.slice(0, 8), p2 = sorted.slice(8, 12), p3 = sorted.slice(12, 24);
-    groups = { A: [], B: [], C: [], D: [] };
-    ["A","B","C","D"].forEach((g, gi) => {
-      groups[g].push(p1[gi*2].code, p1[gi*2+1].code, p2[gi].code, p3[gi*3].code, p3[gi*3+1].code, p3[gi*3+2].code);
+    window.MatchEngine.startMatchSetup({
+      format,
+      teamA,
+      teamB,
+      teamAXI: window.MatchEngine.pickPlayingXI(state.players, teamA.id, false),
+      teamBXI: window.MatchEngine.pickPlayingXI(state.players, teamB.id, false),
+      isAcl: false,
+      contextLabel,
+      onFinish: (m) => {
+        fix.played = true;
+        fix.winnerId = m.winnerId === 'DRAW' ? fix.teamA : m.winnerId;
+        const i1 = m.innings[0];
+        const i2 = m.innings[1];
+        fix.summary = i1 && i2
+          ? `${i1.batTeam.code} ${i1.runs}/${i1.wickets} vs ${i2.batTeam.code} ${i2.runs}/${i2.wickets}`
+          : m.resultText;
+        if (tableRef && i1 && i2) {
+          const ov1 = i1.wickets >= 10 ? i1.maxOvers : Math.max(0.1, i1.balls / 6);
+          const ov2 = i2.wickets >= 10 ? i2.maxOvers : Math.max(0.1, i2.balls / 6);
+          updateTableFromResult(tableRef, i1.batTeam.id, i2.batTeam.id, fix.winnerId, i1.runs, ov1, i2.runs, ov2);
+        }
+        if (source === 'TOURNAMENT') checkTournamentProgression();
+        if (source === 'SERIES') checkSeriesProgression();
+        window.App.saveAndRefreshHeader();
+      }
     });
   }
 
-  let mNo = 1;
-  Object.entries(groups).forEach(([gName, teams]) => {
-    for (let i = 0; i < teams.length; i++) {
-      for (let j = i + 1; j < teams.length; j++) {
-        fixtures.push({
-          id: `cm_${mNo}`, matchNo: mNo, stage: "Group " + gName,
-          t1: teams[i], t2: teams[j],
-          venue: STATE.stadiums[mNo % STATE.stadiums.length].name,
-          played: false, winner: null, result: ""
-        });
-        mNo++;
+  function simTournamentFixture(fixId) {
+    const t = window.App.state.activeTournament;
+    if (!t) return;
+    const fix = t.fixtures.find(f => f.id === fixId) ||
+      (t.knockouts ? [...t.knockouts.semis, t.knockouts.final].find(f => f && f.id === fixId) : null);
+    if (!fix || fix.played) return;
+    const gKey = fix.stage.replace('Group ', '').replace('Super 8 ', '');
+    const tableRef = t.tables && t.tables[gKey] ? t.tables[gKey] : null;
+    simSingleFixture(fix, t.format, tableRef);
+    checkTournamentProgression();
+    window.App.saveAndRefreshHeader();
+    render();
+  }
+
+  function simAllNonUserMatches() {
+    const state = window.App.state;
+    const t = state.activeTournament;
+    if (!t) return;
+    const userId = state.userNation;
+    const list = t.stage === 'KNOCKOUTS'
+      ? [...t.knockouts.semis, ...(t.knockouts.final ? [t.knockouts.final] : [])]
+      : t.fixtures;
+
+    let count = 0;
+    list.forEach(fix => {
+      if (!fix.played && fix.teamA !== userId && fix.teamB !== userId) {
+        const gKey = fix.stage.replace('Group ', '').replace('Super 8 ', '');
+        const tableRef = t.tables && t.tables[gKey] ? t.tables[gKey] : null;
+        simSingleFixture(fix, t.format, tableRef);
+        count++;
+      }
+    });
+    checkTournamentProgression();
+    window.App.toast(count > 0 ? `Simulated ${count} AI matches!` : 'Only your matches remain!');
+    window.App.saveAndRefreshHeader();
+    render();
+  }
+
+  function checkTournamentProgression() {
+    const state = window.App.state;
+    const t = state.activeTournament;
+    if (!t || t.stage === 'DONE') return;
+
+    if (t.stage === 'GROUPS') {
+      if (t.fixtures.every(f => f.played)) {
+        if (t.type === 'WORLDCUP') {
+          // Top 2 from each of 4 groups -> Super 8 (2 Groups of 4)
+          const s1 = [t.tables.A[0].id, t.tables.B[1].id, t.tables.C[0].id, t.tables.D[1].id];
+          const s2 = [t.tables.B[0].id, t.tables.A[1].id, t.tables.D[0].id, t.tables.C[1].id];
+          t.stage = 'SUPER8';
+          t.tables = { S1: s1.map(makeTableRow), S2: s2.map(makeTableRow) };
+          t.fixtures = [
+            ...roundRobinFixtures(s1, 'Super 8 S1'),
+            ...roundRobinFixtures(s2, 'Super 8 S2')
+          ];
+          window.App.toast('World Cup Super 8 Stage Unlocked!');
+        } else {
+          // Champions Trophy -> Semis
+          t.stage = 'KNOCKOUTS';
+          t.knockouts = {
+            semis: [
+              { id: 'SF1', stage: 'Semi-Final 1', teamA: t.tables.A[0].id, teamB: t.tables.B[1].id, played: false, winnerId: null, summary: '' },
+              { id: 'SF2', stage: 'Semi-Final 2', teamA: t.tables.B[0].id, teamB: t.tables.A[1].id, played: false, winnerId: null, summary: '' }
+            ],
+            final: null
+          };
+          window.App.toast('Champions Trophy Semi-Finals Ready!');
+        }
+      }
+    } else if (t.stage === 'SUPER8') {
+      if (t.fixtures.every(f => f.played)) {
+        t.stage = 'KNOCKOUTS';
+        t.knockouts = {
+          semis: [
+            { id: 'SF1', stage: 'Semi-Final 1', teamA: t.tables.S1[0].id, teamB: t.tables.S2[1].id, played: false, winnerId: null, summary: '' },
+            { id: 'SF2', stage: 'Semi-Final 2', teamA: t.tables.S2[0].id, teamB: t.tables.S1[1].id, played: false, winnerId: null, summary: '' }
+          ],
+          final: null
+        };
+        window.App.toast('World Cup Semi-Finals Set!');
+      }
+    } else if (t.stage === 'KNOCKOUTS') {
+      const s = t.knockouts.semis;
+      if (s[0].played && s[1].played && !t.knockouts.final) {
+        t.knockouts.final = {
+          id: 'FINAL', stage: 'GRAND FINAL',
+          teamA: s[0].winnerId, teamB: s[1].winnerId, played: false, winnerId: null, summary: ''
+        };
+        window.App.toast('GRAND FINAL MATCHUP SET!');
+      } else if (t.knockouts.final && t.knockouts.final.played) {
+        t.stage = 'DONE';
+        t.championId = t.knockouts.final.winnerId;
+        const champ = getNation(t.championId);
+        const recArr = t.type === 'WORLDCUP' ? state.records.worldCupChampions : state.records.ctChampions;
+        recArr.unshift({ season: state.season, team: champ.name, format: t.format });
+        window.MailSystem.pushMail('BOARD', `${champ.name} win ${t.name}!`,
+          `${champ.name} ne Grand Final jeet kar ${t.name} ki trophy apne naam kar li hai!`);
+        window.App.toast(`CHAMPIONS: ${champ.name}!`);
       }
     }
-  });
+  }
 
-  STATE.tournaments[key] = { key, fmt, stageName: "Group Stage", groups, fixtures, champion: null };
-  saveState();
-  renderCupsTab();
-  showToast("Tournament Launched!");
-}
+  function simSeriesFixture(fixId) {
+    const s = window.App.state.activeSeries;
+    if (!s) return;
+    const fix = s.fixtures.find(f => f.id === fixId) || (s.finalMatch && s.finalMatch.id === fixId ? s.finalMatch : null);
+    if (!fix || fix.played) return;
+    simSingleFixture(fix, s.format, s.table && fix.stage === 'League' ? s.table : null);
+    checkSeriesProgression();
+    window.App.saveAndRefreshHeader();
+    render();
+  }
 
-function renderCupView(cup, key) {
-  return `
-    <div class="card">
-      <div class="card-title">
-        <span>${cup.stageName} (${cup.fmt})</span>
-        <button class="btn-sm btn-danger" onclick="STATE.tournaments['${key}']=null;saveState();renderCupsTab()">Reset</button>
+  function checkSeriesProgression() {
+    const s = window.App.state.activeSeries;
+    if (!s) return;
+    if (s.mode === 'BILATERAL' && s.fixtures.every(f => f.played)) {
+      s.done = true;
+    } else if (s.mode === 'TRISERIES') {
+      if (s.fixtures.every(f => f.played) && !s.finalMatch) {
+        s.finalMatch = {
+          id: 'TRI_FINAL', stage: 'Tri-Series Final',
+          teamA: s.table[0].id, teamB: s.table[1].id, played: false, winnerId: null, summary: ''
+        };
+      } else if (s.finalMatch && s.finalMatch.played) {
+        s.done = true;
+      }
+    }
+  }
+
+  function playWTCFinal() {
+    const state = window.App.state;
+    const top2 = state.wtcTable.slice(0, 2);
+    const tA = getNation(top2[0].id);
+    const tB = getNation(top2[1].id);
+    window.MatchEngine.startMatchSetup({
+      format: 'TEST',
+      teamA: tA,
+      teamB: tB,
+      teamAXI: window.MatchEngine.pickPlayingXI(state.players, tA.id, false),
+      teamBXI: window.MatchEngine.pickPlayingXI(state.players, tB.id, false),
+      isAcl: false,
+      contextLabel: 'World Test Championship FINAL'
+    });
+  }
+
+  function renderTableHTML(title, rows) {
+    const userId = window.App.state.userNation;
+    return `
+      <div class="card">
+        <div class="card-header"><div class="card-title">${title}</div></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">L</th><th class="num">NRR</th><th class="num">Pts</th></tr></thead>
+            <tbody>
+              ${rows.map((r, i) => {
+                const n = getNation(r.id);
+                const hl = r.id === userId ? 'style="background:rgba(56,189,248,0.12);font-weight:800;"' : '';
+                return `<tr ${hl}>
+                  <td>${i + 1}. <span class="team-dot" style="background:${n.color};"></span>${n.code}</td>
+                  <td class="num">${r.p}</td><td class="num">${r.w}</td><td class="num">${r.l}</td>
+                  <td class="num">${r.nrr >= 0 ? '+' + r.nrr.toFixed(2) : r.nrr.toFixed(2)}</td>
+                  <td class="num"><strong>${r.pts}</strong></td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
       </div>
-      <div class="grid-2" style="margin-bottom:10px;">
-        ${Object.entries(cup.groups).map(([g, teams]) => `
-          <div class="stat-box" style="text-align:left;">
-            <strong>Group ${g}</strong>
-            <div class="player-meta">${teams.join(", ")}</div>
+    `;
+  }
+
+  function renderFixtureRow(fix, source) {
+    const nA = getNation(fix.teamA);
+    const nB = getNation(fix.teamB);
+    const isUser = fix.teamA === window.App.state.userNation || fix.teamB === window.App.state.userNation;
+    const simFn = source === 'TOURNAMENT' ? 'window.Tournaments.simTournamentFixture' : 'window.Tournaments.simSeriesFixture';
+    return `
+      <div class="stat-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;${isUser ? 'border-color:#38bdf8;' : ''}">
+        <div>
+          <span class="pill pill-blue" style="margin-right:6px;">${fix.stage}</span>
+          <strong>${nA.code} vs ${nB.code}</strong>
+          ${fix.played ? `<div class="card-sub" style="color:#86efac;margin-top:3px;">${fix.summary} • Winner: ${getNation(fix.winnerId).code}</div>` : ''}
+        </div>
+        ${!fix.played ? `
+          <div class="btn-group">
+            <button class="btn btn-primary btn-sm" onclick="window.Tournaments.playFixtureLive('${source}','${fix.id}')">Play 2D Live</button>
+            <button class="btn btn-sm" onclick="${simFn}('${fix.id}')">Quick Sim</button>
           </div>
-        `).join("")}
+        ` : '<span class="pill pill-green">Done</span>'}
       </div>
-      <div style="max-height:360px;overflow-y:auto;">
-        ${cup.fixtures.map((fx, idx) => `
-          <div class="player-row">
+    `;
+  }
+
+  function setSubTab(t) { activeSubTab = t; render(); }
+
+  function render() {
+    const root = document.getElementById('tab-tournaments');
+    if (!root) return;
+    const state = window.App.state;
+    const t = state.activeTournament;
+    const s = state.activeSeries;
+    const nationOpts = state.nations.filter(n => n.id !== state.userNation).map(n => `<option value="${n.id}">${n.name} (${n.code})</option>`).join('');
+
+    root.innerHTML = `
+      <div class="subtabs">
+        <button class="subtab ${activeSubTab === 'worldcup' ? 'active' : ''}" onclick="window.Tournaments.setSubTab('worldcup')">World Cup & CT</button>
+        <button class="subtab ${activeSubTab === 'bilateral' ? 'active' : ''}" onclick="window.Tournaments.setSubTab('bilateral')">Bilateral & Tri-Series</button>
+        <button class="subtab ${activeSubTab === 'wtc' ? 'active' : ''}" onclick="window.Tournaments.setSubTab('wtc')">WTC Test Championship</button>
+      </div>
+
+      ${activeSubTab === 'worldcup' ? (
+        !t ? `
+          <div class="hero">
             <div>
-              <strong>M${fx.matchNo} [${fx.stage}]: ${fx.t1} vs ${fx.t2}</strong>
-              <div class="player-meta">${fx.venue} ${fx.played ? `• <strong>${fx.result}</strong>` : ''}</div>
+              <h2>ICC / ABRISTAN Global Tournaments</h2>
+              <p>20-Nation 5-Stage World Cup (Groups → Super 8 → Semis → Final) ya Top-8 Champions Trophy shuru karein.</p>
             </div>
-            ${fx.played ? `<span class="pill pill-ok">${fx.winner}</span>` : `
-              <div style="display:flex;gap:4px;">
-                <button class="btn-sm btn" onclick="playCupMatch('${key}',${idx})">▶️</button>
-                <button class="btn-sm btn-blue" onclick="simCupMatch('${key}',${idx})">⚡</button>
-              </div>
-            `}
           </div>
-        `).join("")}
-      </div>
-    </div>
-  `;
-}
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-title">20-Nation World Cup</div>
+              <p class="card-sub" style="margin:6px 0 12px;">4 Groups of 5 → Super 8 → Semi-Finals → Grand Final with exact NRR & 2D Live Match.</p>
+              <div class="btn-group">
+                <button class="btn btn-primary" onclick="window.Tournaments.startTournament('WORLDCUP','T20I')">Start T20 World Cup</button>
+                <button class="btn btn-gold" onclick="window.Tournaments.startTournament('WORLDCUP','ODI')">Start ODI World Cup</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-title">Champions Trophy (Top 8)</div>
+              <p class="card-sub" style="margin:6px 0 12px;">Elite Top-8 nations battle across 2 groups + Semi-Finals & Final.</p>
+              <div class="btn-group">
+                <button class="btn btn-primary" onclick="window.Tournaments.startTournament('CHAMPIONS_TROPHY','ODI')">Start ODI CT</button>
+                <button class="btn" onclick="window.Tournaments.startTournament('CHAMPIONS_TROPHY','T20I')">Start T20 CT</button>
+              </div>
+            </div>
+          </div>
+        ` : `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">${t.name}</div>
+                <div class="card-sub">Stage: <strong>${t.stage}</strong>${t.championId ? ` • Champion: ${getNation(t.championId).name}` : ''}</div>
+              </div>
+              <div class="btn-group">
+                ${t.stage !== 'DONE' ? `<button class="btn btn-gold btn-sm" onclick="window.Tournaments.simAllNonUserMatches()">Quick Sim AI Matches</button>` : ''}
+                <button class="btn btn-danger btn-sm" onclick="window.App.state.activeTournament=null;window.App.saveAndRefreshHeader();window.Tournaments.render();">New Tournament</button>
+              </div>
+            </div>
+          </div>
 
-function playCupMatch(key, idx) {
-  const cup = STATE.tournaments[key];
-  const fx = cup.fixtures[idx];
-  startMatchFlow({
-    title: `${key.toUpperCase()} M${fx.matchNo}`,
-    teamA: fx.t1, teamB: fx.t2, format: cup.fmt, venue: fx.venue,
-    onComplete: res => { fx.played = true; fx.winner = res.winner; fx.result = res.resultText; }
-  });
-}
+          ${t.stage === 'KNOCKOUTS' || t.stage === 'DONE' ? `
+            <div class="card">
+              <div class="card-header"><div class="card-title">Knockout Bracket</div></div>
+              <div class="bracket-grid">
+                ${t.knockouts.semis.map(sf => `<div class="bracket-card">${renderFixtureRow(sf, 'TOURNAMENT')}</div>`).join('')}
+                <div class="bracket-card final-card">
+                  ${t.knockouts.final ? renderFixtureRow(t.knockouts.final, 'TOURNAMENT') : '<p class="card-sub">Grand Final unlocks after both Semi-Finals.</p>'}
+                </div>
+              </div>
+            </div>
+          ` : `
+            <div class="grid-2">
+              ${Object.keys(t.tables).map(g => renderTableHTML(t.stage === 'SUPER8' ? `Super 8 — ${g}` : `Group ${g}`, t.tables[g])).join('')}
+            </div>
+            <div class="card">
+              <div class="card-header"><div class="card-title">Upcoming Fixtures (Your matches highlighted)</div></div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                ${[...t.fixtures].sort((a, b) => {
+                  const u = state.userNation;
+                  const aU = (a.teamA === u || a.teamB === u) && !a.played ? 0 : (a.played ? 2 : 1);
+                  const bU = (b.teamA === u || b.teamB === u) && !b.played ? 0 : (b.played ? 2 : 1);
+                  return aU - bU;
+                }).slice(0, 18).map(f => renderFixtureRow(f, 'TOURNAMENT')).join('')}
+              </div>
+            </div>
+          `}
+        `
+      ) : ''}
 
-function simCupMatch(key, idx) {
-  const cup = STATE.tournaments[key];
-  const fx = cup.fixtures[idx];
-  fx.played = true;
-  fx.winner = Math.random() < 0.5 ? fx.t1 : fx.t2;
-  fx.result = `${fx.winner} won (Sim)`;
-  saveState();
-  renderCupsTab();
-}
+      ${activeSubTab === 'bilateral' ? `
+        <div class="card">
+          <div class="card-header"><div class="card-title">Schedule Bilateral or Tri-Series</div></div>
+          <div class="grid-3">
+            <div class="form-row">
+              <label>Format</label>
+              <select id="bil-format">
+                <option value="T20I">T20I Series</option>
+                <option value="ODI">ODI Series</option>
+                <option value="TEST">5-Day Test Series (WTC)</option>
+              </select>
+            </div>
+            <div class="form-row"><label>Opponent 1</label><select id="bil-opp1">${nationOpts}</select></div>
+            <div class="form-row"><label>Opponent 2 (Tri-Series)</label><select id="bil-opp2">${nationOpts}</select></div>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-primary" onclick="window.Tournaments.startBilateralOrTri('BILATERAL')">Start 3-Match Bilateral</button>
+            <button class="btn btn-gold" onclick="window.Tournaments.startBilateralOrTri('TRISERIES')">Start Tri-Series Cup</button>
+          </div>
+        </div>
+        ${s ? `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">${s.name}</div>
+              <button class="btn btn-sm btn-danger" onclick="window.App.state.activeSeries=null;window.App.saveAndRefreshHeader();window.Tournaments.render();">End Series</button>
+            </div>
+            ${s.table ? renderTableHTML('Tri-Series Points Table', s.table) : ''}
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+              ${s.fixtures.map(f => renderFixtureRow(f, 'SERIES')).join('')}
+              ${s.finalMatch ? renderFixtureRow(s.finalMatch, 'SERIES') : ''}
+            </div>
+          </div>
+        ` : ''}
+      ` : ''}
+
+      ${activeSubTab === 'wtc' ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">World Test Championship (WTC) Cycle</div>
+              <div class="card-sub">Play Test matches in Exhibition or Bilateral Series to earn WTC points!</div>
+            </div>
+            <button class="btn btn-gold btn-sm" onclick="window.Tournaments.playWTCFinal()">Play WTC Final (Top 2)</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Nation</th><th class="num">P</th><th class="num">W</th><th class="num">L</th><th class="num">D</th><th class="num">Pts</th><th class="num">PCT%</th></tr></thead>
+              <tbody>
+                ${state.wtcTable.map((r, i) => {
+                  const n = getNation(r.id);
+                  return `<tr>
+                    <td>${i + 1}</td>
+                    <td><span class="team-dot" style="background:${n.color};"></span>${n.name}</td>
+                    <td class="num">${r.p}</td><td class="num">${r.w}</td><td class="num">${r.l}</td><td class="num">${r.d}</td>
+                    <td class="num">${r.pts}</td><td class="num"><strong>${r.pct}%</strong></td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  return {
+    startTournament,
+    startBilateralOrTri,
+    playFixtureLive,
+    simTournamentFixture,
+    simAllNonUserMatches,
+    simSeriesFixture,
+    playWTCFinal,
+    setSubTab,
+    render
+  };
+})();

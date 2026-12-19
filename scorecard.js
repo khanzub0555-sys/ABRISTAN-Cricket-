@@ -1,234 +1,381 @@
-// ABRISTAN Cricket HQ — 2D Ground Animation (Bat, Ball, Catch, Out-of-Ground) & Reordered Pro Scorecard
+// File: scorecard.js
+// Complete Scorecards, Exact RHB/LHB 12-Shot Wagon Wheel, 22-Yard Bowler Pitch Map Heatmap & Player Profile Modal
 
-function draw2DGround(animEvent) {
-  const cvs = document.getElementById("ground-canvas");
-  if (!cvs) return;
-  const ctx = cvs.getContext("2d");
-  const W = cvs.width, H = cvs.height, cx = W / 2, cy = H / 2;
+window.ScorecardUI = (() => {
+  function fmtOvers(balls) { return `${Math.floor(balls / 6)}.${balls % 6}`; }
 
-  ctx.clearRect(0, 0, W, H);
+  function renderInningsCard(inn, teamName) {
+    if (!inn) return '<p class="card-sub">Innings not started yet.</p>';
+    const sr = (r, b) => (b > 0 ? ((r / b) * 100).toFixed(1) : '0.0');
+    const econ = (r, b) => (b > 0 ? ((r / b) * 6).toFixed(2) : '0.00');
 
-  // Outer boundary rope
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.ellipse(cx, cy, W * 0.44, H * 0.44, 0, 0, Math.PI * 2); ctx.stroke();
+    const batRows = inn.battingOrder.map(p => {
+      const st = inn.batStats[p.id];
+      if (!st || (!st.batted && !st.out)) return '';
+      const activeTag = st.onCrease ? ' *' : '';
+      const status = st.out ? st.dismissal : (st.onCrease ? 'not out' : 'dnb');
+      return `
+        <tr>
+          <td style="cursor:pointer;" onclick="window.ScorecardUI.openPlayerProfile('${p.id}')">
+            <strong style="color:#38bdf8;">${p.name}${activeTag}</strong> <span class="mini-tag ${p.batHand === 'LHB' ? 'lhb' : 'rhb'}">${p.batHand || 'RHB'}</span><br/>
+            <span style="color:#94a3b8;font-size:10px;">${status}</span>
+          </td>
+          <td class="num"><strong>${st.runs}</strong></td>
+          <td class="num">${st.balls}</td>
+          <td class="num">${st.fours}</td>
+          <td class="num">${st.sixes}</td>
+          <td class="num">${sr(st.runs, st.balls)}</td>
+        </tr>
+      `;
+    }).join('');
 
-  // 30-yard circle
-  ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = "rgba(255,255,255,0.5)";
-  ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.ellipse(cx, cy, W * 0.24, H * 0.24, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.setLineDash([]);
+    const bowlRows = inn.bowlingOrder.map(p => {
+      const st = inn.bowlStats[p.id];
+      if (!st || st.balls === 0) return '';
+      return `
+        <tr>
+          <td style="cursor:pointer;" onclick="window.ScorecardUI.openPlayerProfile('${p.id}')">
+            <strong style="color:#38bdf8;">${p.name}</strong> <span style="color:#94a3b8;font-size:10px;">(${p.bowlType || p.role})</span>
+          </td>
+          <td class="num">${fmtOvers(st.balls)}</td>
+          <td class="num">${st.maidens}</td>
+          <td class="num">${st.runs}</td>
+          <td class="num"><strong>${st.wickets}</strong></td>
+          <td class="num">${econ(st.runs, st.balls)}</td>
+        </tr>
+      `;
+    }).join('');
 
-  // Pitch strip
-  ctx.fillStyle = "#d6b98c";
-  ctx.fillRect(cx - 10, cy - 28, 20, 56);
-  ctx.strokeStyle = "#fff";
-  ctx.beginPath();
-  ctx.moveTo(cx - 12, cy - 20); ctx.lineTo(cx + 12, cy - 20);
-  ctx.moveTo(cx - 12, cy + 20); ctx.lineTo(cx + 12, cy + 20);
-  ctx.stroke();
+    const fowHtml = inn.fow.length > 0
+      ? inn.fow.map((f, i) => `<span class="pill pill-red" style="margin:2px;">${i + 1}-${f.score} (${f.player}, ${f.over})</span>`).join(' ')
+      : '<span class="card-sub">No wickets fallen.</span>';
 
-  // 9 Fielders based on field slider (1=Attacking, 5=Defensive)
-  const spread = (LIVE_MATCH && LIVE_MATCH.fieldSpread) ? LIVE_MATCH.fieldSpread : 3;
-  const rad = 0.20 + spread * 0.045;
-  const angles = [0.4, 1.1, 1.8, 2.5, 3.2, 3.9, 4.6, 5.3, 5.9];
-  const fielders = angles.map(a => ({ x: cx + Math.cos(a) * W * rad, y: cy + Math.sin(a) * H * rad }));
-
-  fielders.forEach(f => {
-    ctx.fillStyle = "#38bdf8";
-    ctx.beginPath(); ctx.arc(f.x, f.y, 4.5, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1; ctx.stroke();
-  });
-
-  // Bowler & Batsman + Visible Bat
-  ctx.fillStyle = "#f43f5e";
-  ctx.beginPath(); ctx.arc(cx, cy + 26, 4.5, 0, Math.PI * 2); ctx.fill(); // Bowler
-  ctx.fillStyle = "#facc15";
-  ctx.beginPath(); ctx.arc(cx, cy - 18, 5, 0, Math.PI * 2); ctx.fill();   // Striker
-
-  // Visible Cricket Bat
-  ctx.strokeStyle = "#fde047";
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.moveTo(cx + 3, cy - 18);
-  ctx.lineTo(cx + 14, cy - 10);
-  ctx.stroke();
-
-  // Shot / Ball Animation
-  if (animEvent) {
-    const angle = animEvent.angle ?? (Math.random() * Math.PI * 2);
-    let dist = W * 0.16;
-    let ballColor = "#ffffff";
-    let label = "";
-
-    if (animEvent.type === "six") {
-      dist = W * 0.49; // Out of Ground!
-      ballColor = "#f59e0b";
-      label = "🚀 6! OUT OF GROUND!";
-    } else if (animEvent.type === "four") {
-      dist = W * 0.44;
-      ballColor = "#34d399";
-      label = "🔥 4! BOUNDARY!";
-    } else if (animEvent.type === "catch") {
-      const f = fielders[Math.floor(Math.random() * fielders.length)];
-      ctx.strokeStyle = "rgba(239,68,68,0.85)";
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(cx, cy - 18); ctx.lineTo(f.x, f.y); ctx.stroke();
-      ctx.fillStyle = "#ef4444";
-      ctx.beginPath(); ctx.arc(f.x, f.y, 8, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 12px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("🙌 CAUGHT OUT!", cx, 18);
-      return;
-    } else if (animEvent.type === "wicket") {
-      ctx.fillStyle = "#ef4444";
-      ctx.font = "bold 12px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("💥 BOWLED / LBW!", cx, 18);
-      return;
-    } else if (animEvent.runs > 0) {
-      dist = W * (0.22 + animEvent.runs * 0.05);
-      label = `${animEvent.runs} Run${animEvent.runs > 1 ? 's' : ''}`;
-    } else {
-      dist = W * 0.12;
-      label = "Dot Ball";
-    }
-
-    const tx = cx + Math.cos(angle) * dist;
-    const ty = cy + Math.sin(angle) * dist;
-
-    // Shot trajectory line
-    ctx.strokeStyle = ballColor;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.moveTo(cx, cy - 18); ctx.lineTo(tx, ty); ctx.stroke();
-
-    // Visible Cricket Ball
-    ctx.fillStyle = "#ef4444";
-    ctx.beginPath(); ctx.arc(tx, ty, 4.5, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.stroke();
-
-    if (label) {
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 12px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(label, cx, 18);
-    }
-  }
-}
-
-// Reordered Pro Scorecard: 1. Full All-Innings Scorecard -> 2. Partnerships -> 3. Overs / Race / Both / Balls
-let scActiveTab = "full";
-
-function renderProScorecardHTML(match) {
-  if (!match) return "";
-  const tabs = [
-    ["full", "1. All Innings"],
-    ["stands", "2. Partnerships"],
-    ["overs", "3. Overs"],
-    ["race", "4. Race"],
-    ["balls", "5. Balls"]
-  ];
-
-  let content = "";
-  if (scActiveTab === "full") {
-    content = match.innings.map((inn, idx) => `
-      <div class="card" style="background:var(--card-alt);">
-        <div class="card-title">Innings ${idx + 1}: ${inn.batTeam} — ${inn.runs}/${inn.wkts} (${Math.floor(inn.balls/6)}.${inn.balls%6} ov)</div>
+    return `
+      <div class="card" style="margin-bottom:10px;">
+        <div class="card-header">
+          <div class="card-title">${teamName} — ${inn.runs}/${inn.wickets} (${fmtOvers(inn.balls)} ov)</div>
+          <span class="pill pill-blue">Extras: ${inn.extras} • Tap player for Shot/Pitch Maps</span>
+        </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th><th>Status</th></tr></thead>
-            <tbody>
-              ${inn.batCard.map(b => `
-                <tr>
-                  <td><span class="player-name" onclick="openPlayerProfile('${b.id}')">${b.name}</span></td>
-                  <td><strong>${b.runs}</strong></td><td>${b.balls}</td><td>${b.fours}</td><td>${b.sixes}</td>
-                  <td>${b.balls ? ((b.runs/b.balls)*100).toFixed(1) : '0.0'}</td>
-                  <td style="color:var(--muted);">${b.out ? b.dismissal : 'not out'}</td>
-                </tr>
-              `).join("")}
-            </tbody>
+            <thead><tr><th>Batter</th><th class="num">R</th><th class="num">B</th><th class="num">4s</th><th class="num">6s</th><th class="num">SR</th></tr></thead>
+            <tbody>${batRows || '<tr><td colspan="6">No batting data</td></tr>'}</tbody>
           </table>
         </div>
-        <div class="table-wrap" style="margin-top:8px;">
+        <div style="margin-top:10px;">
+          <div class="card-sub" style="margin-bottom:4px;"><strong>Fall of Wickets:</strong></div>
+          <div>${fowHtml}</div>
+        </div>
+        <div class="table-wrap" style="margin-top:10px;">
           <table>
-            <thead><tr><th>Bowler</th><th>O</th><th>R</th><th>W</th><th>Econ</th></tr></thead>
-            <tbody>
-              ${inn.bowlCard.filter(bw => bw.balls > 0).map(bw => `
-                <tr>
-                  <td><span class="player-name" onclick="openPlayerProfile('${bw.id}')">${bw.name}</span></td>
-                  <td>${Math.floor(bw.balls/6)}.${bw.balls%6}</td><td>${bw.runs}</td><td><strong>${bw.wkts}</strong></td>
-                  <td>${bw.balls ? ((bw.runs/(bw.balls/6))).toFixed(2) : '0.00'}</td>
-                </tr>
-              `).join("")}
-            </tbody>
+            <thead><tr><th>Bowler</th><th class="num">O</th><th class="num">M</th><th class="num">R</th><th class="num">W</th><th class="num">Econ</th></tr></thead>
+            <tbody>${bowlRows || '<tr><td colspan="6">No bowling data</td></tr>'}</tbody>
           </table>
         </div>
       </div>
-    `).join("");
-  } else if (scActiveTab === "stands") {
-    content = match.innings.map((inn, idx) => `
-      <div class="card" style="background:var(--card-alt);">
-        <div class="card-title">Innings ${idx + 1} Partnerships (${inn.batTeam})</div>
-        ${inn.partnerships.map((p, pi) => `
-          <div style="margin-bottom:6px;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;">
-              <span>Wkt ${pi+1}: ${p.p1} & ${p.p2}</span><strong>${p.runs} (${p.balls}b)</strong>
-            </div>
-            <div style="height:6px;background:#0f172a;border-radius:4px;overflow:hidden;">
-              <div style="height:100%;width:${Math.min(100, p.runs)}%;background:var(--accent);"></div>
-            </div>
-          </div>
-        `).join("") || '<div class="player-meta">No partnerships yet.</div>'}
-      </div>
-    `).join("");
-  } else if (scActiveTab === "overs") {
-    const inn = match.innings[match.currInn];
-    content = `
-      <div class="card" style="background:var(--card-alt);">
-        <div class="card-title">Runs Per Over (${inn.batTeam})</div>
-        <div style="display:flex;align-items:flex-end;gap:4px;height:110px;overflow-x:auto;padding-top:10px;">
-          ${inn.overRuns.map((r, i) => `
-            <div style="display:flex;flex-direction:column;align-items:center;min-width:18px;">
-              <span style="font-size:9px;">${r}</span>
-              <div style="width:14px;height:${Math.max(6, r * 4)}px;background:${r>=12?'var(--gold)':'var(--accent)'};border-radius:3px 3px 0 0;"></div>
-              <span style="font-size:9px;color:var(--muted);">${i+1}</span>
-            </div>
-          `).join("") || '<div class="player-meta">No completed overs yet.</div>'}
-        </div>
-      </div>`;
-  } else if (scActiveTab === "race") {
-    content = `
-      <div class="card" style="background:var(--card-alt);">
-        <div class="card-title">Innings Comparison (Race)</div>
-        ${match.innings.map((inn, idx) => `
-          <div class="player-row">
-            <strong>Inn ${idx+1}: ${inn.batTeam}</strong>
-            <span>${inn.runs}/${inn.wkts} in ${Math.floor(inn.balls/6)}.${inn.balls%6} ov (RR: ${inn.balls ? (inn.runs/(inn.balls/6)).toFixed(2) : '0.00'})</span>
-          </div>
-        `).join("")}
-      </div>`;
-  } else {
-    const inn = match.innings[match.currInn];
-    content = `
-      <div class="card" style="background:var(--card-alt);">
-        <div class="card-title">Ball-by-Ball Log (${inn.batTeam})</div>
-        <div style="display:flex;flex-wrap:wrap;gap:5px;">
-          ${inn.ballLog.slice(-60).map(b => `
-            <span class="pill ${b==='W'?'pill-warn':(b==='4'||b==='6'?'pill-ok':'')}">${b}</span>
-          `).join("") || '<div class="player-meta">No balls bowled yet.</div>'}
-        </div>
-      </div>`;
+    `;
   }
 
-  return `
-    <div class="card">
-      <div class="card-title">📊 Pro Scorecard</div>
-      <div class="sub-tabs">
-        ${tabs.map(t => `<button class="sub-btn ${scActiveTab===t[0]?'active':''}" onclick="scActiveTab='${t[0]}';renderLiveMatchUI()">${t[1]}</button>`).join("")}
+  function renderFullScorecard(match) {
+    if (!match || !match.innings || match.innings.length === 0) {
+      return '<div class="card"><p class="card-sub">No match scorecard available yet.</p></div>';
+    }
+    return match.innings.map((inn, idx) => {
+      const label = match.format === 'TEST' ? `${inn.batTeam.name} (Inn ${idx + 1})` : `${inn.batTeam.name} Innings`;
+      return renderInningsCard(inn, label);
+    }).join('');
+  }
+
+  function drawWagonWheel(canvasId, shots, batHand = 'RHB', unlockedIds = null) {
+    const c = document.getElementById(canvasId);
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    const w = c.width, h = c.height;
+    const cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.41;
+
+    ctx.fillStyle = '#0b1324';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = '#14532d';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 2; ctx.stroke();
+
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.50, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#d6b88a';
+    ctx.fillRect(cx - 5, cy - 18, 10, 36);
+    const batY = cy - 14;
+
+    const catalog = window.GameData.getShotCatalog(batHand);
+    const unlockedSet = Array.isArray(unlockedIds) ? new Set(unlockedIds) : null;
+    catalog.forEach(sh => {
+      const rad = (sh.deg * Math.PI) / 180;
+      const bx = cx + Math.cos(rad) * (r * 0.88);
+      const by = cy + Math.sin(rad) * (r * 0.88);
+      const isUnlocked = !unlockedSet || unlockedSet.has(sh.id);
+      ctx.fillStyle = isUnlocked ? 'rgba(2, 132, 199, 0.88)' : 'rgba(51, 65, 85, 0.45)';
+      ctx.beginPath(); ctx.arc(bx, by, 8.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = isUnlocked ? '#ffffff' : '#94a3b8';
+      ctx.font = 'bold 8.5px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(sh.id), bx, by + 0.5);
+    });
+
+    (shots || []).forEach(s => {
+      const dist = s.runs === 6 ? r * 0.99 : (s.runs === 4 ? r * 0.93 : r * (0.36 + (s.runs || 1) * 0.16));
+      const ex = cx + Math.cos(s.angle) * dist;
+      const ey = cy + Math.sin(s.angle) * dist;
+      ctx.strokeStyle = s.runs === 6 ? '#facc15' : (s.runs === 4 ? '#38bdf8' : 'rgba(241,245,249,0.68)');
+      ctx.lineWidth = s.runs >= 4 ? 2.2 : 1.3;
+      ctx.beginPath(); ctx.moveTo(cx, batY); ctx.lineTo(ex, ey); ctx.stroke();
+    });
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 10px Segoe UI, sans-serif';
+    ctx.fillText(batHand === 'LHB' ? 'LEG-SIDE' : 'OFF-SIDE', 10, 18);
+    ctx.textAlign = 'right';
+    ctx.fillText(batHand === 'LHB' ? 'OFF-SIDE' : 'LEG-SIDE', w - 10, 18);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#38bdf8'; ctx.fillText('■ 4s', 10, h - 10);
+    ctx.fillStyle = '#facc15'; ctx.fillText('■ 6s', 48, h - 10);
+    ctx.fillStyle = '#cbd5e1'; ctx.fillText(`■ 1-3s (${(shots || []).length} shots • ${batHand})`, 88, h - 10);
+  }
+
+  function drawPitchMap(canvasId, pitchPoints) {
+    const c = document.getElementById(canvasId);
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    const w = c.width, h = c.height;
+    ctx.fillStyle = '#0b1324';
+    ctx.fillRect(0, 0, w, h);
+
+    const px = 90, py = 24, pw = w - 180, ph = h - 54;
+    ctx.fillStyle = '#14532d';
+    ctx.fillRect(px - 24, py - 10, pw + 48, ph + 20);
+    ctx.fillStyle = '#d6b88a';
+    ctx.fillRect(px, py, pw, ph);
+
+    const zones = [
+      { id: 'YORKER', label: 'YORKER', y0: 0.00, y1: 0.18, col: 'rgba(239, 68, 68, 0.16)' },
+      { id: 'FULL',   label: 'FULL',   y0: 0.18, y1: 0.38, col: 'rgba(56, 189, 248, 0.14)' },
+      { id: 'GOOD',   label: 'GOOD',   y0: 0.38, y1: 0.64, col: 'rgba(34, 197, 94, 0.16)' },
+      { id: 'SHORT',  label: 'SHORT',  y0: 0.64, y1: 1.00, col: 'rgba(250, 204, 21, 0.14)' }
+    ];
+    zones.forEach(z => {
+      const zy = py + ph * z.y0;
+      const zh = ph * (z.y1 - z.y0);
+      ctx.fillStyle = z.col;
+      ctx.fillRect(px, zy, pw, zh);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px, zy); ctx.lineTo(px + pw, zy); ctx.stroke();
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = 'bold 9.5px Segoe UI, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(z.label, px - 28, zy + zh / 2 + 3);
+    });
+
+    const cx = px + pw / 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.setLineDash([4, 4]);
+    [-pw * 0.24, 0, pw * 0.24].forEach(dx => {
+      ctx.beginPath(); ctx.moveTo(cx + dx, py); ctx.lineTo(cx + dx, py + ph); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#fde68a';
+    [-10, 0, 10].forEach(dx => ctx.fillRect(cx + dx - 1.5, py - 6, 3, 10));
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 9px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('OFF', cx - pw * 0.24, py - 12);
+    ctx.fillText('MID', cx, py - 12);
+    ctx.fillText('LEG', cx + pw * 0.24, py - 12);
+
+    const pts = pitchPoints || [];
+    pts.forEach((pt, idx) => {
+      const lenFrac = pt.length === 'YORKER' ? 0.09 : (pt.length === 'FULL' ? 0.28 : (pt.length === 'SHORT' ? 0.78 : 0.51));
+      const lineFrac = pt.line === 'OFF' ? -0.24 : (pt.line === 'LEG' ? 0.24 : 0);
+      const jx = (((idx * 37) % 19) - 9) * 1.4;
+      const jy = (((idx * 53) % 17) - 8) * 1.2;
+      const bx = cx + pw * lineFrac + jx;
+      const by = py + ph * lenFrac + jy;
+
+      ctx.fillStyle = pt.outcome === 'W' ? '#ef4444'
+        : (pt.outcome >= 4 ? '#facc15' : (pt.outcome === 0 ? '#38bdf8' : '#ffffff'));
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(bx, by, pt.outcome === 'W' ? 5.2 : 4.2, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    });
+
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 10px Segoe UI, sans-serif';
+    ctx.fillStyle = '#ef4444'; ctx.fillText('● Wkt', 12, h - 10);
+    ctx.fillStyle = '#38bdf8'; ctx.fillText('● Dot', 62, h - 10);
+    ctx.fillStyle = '#ffffff'; ctx.fillText('● 1-3', 108, h - 10);
+    ctx.fillStyle = '#facc15'; ctx.fillText(`● 4/6  (${pts.length} balls saved)`, 154, h - 10);
+  }
+
+  function drawManhattan(canvasId, inn) {
+    const c = document.getElementById(canvasId);
+    if (!c || !inn) return;
+    const ctx = c.getContext('2d');
+    const w = c.width, h = c.height;
+    ctx.fillStyle = '#0b1324';
+    ctx.fillRect(0, 0, w, h);
+
+    const overs = inn.overRuns || [];
+    if (overs.length === 0) {
+      ctx.fillStyle = '#94a3b8'; ctx.font = '12px sans-serif';
+      ctx.fillText('Play at least 1 over to view Manhattan chart.', 24, h / 2);
+      return;
+    }
+
+    const pad = 28;
+    const maxR = Math.max(12, ...overs.map(o => o.runs));
+    const barW = Math.max(8, Math.min(28, (w - pad * 2) / overs.length - 4));
+
+    overs.forEach((o, i) => {
+      const bh = ((h - pad * 2) * o.runs) / maxR;
+      const x = pad + i * (barW + 4);
+      const y = h - pad - bh;
+      ctx.fillStyle = o.runs >= 15 ? '#facc15' : '#0284c7';
+      ctx.fillRect(x, y, barW, bh);
+
+      for (let wIdx = 0; wIdx < o.wickets; wIdx++) {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(x + barW / 2, y - 6 - wIdx * 9, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(i + 1), x + barW / 2, h - 10);
+    });
+  }
+
+  function drawWorm(canvasId, match) {
+    const c = document.getElementById(canvasId);
+    if (!c || !match || !match.innings.length) return;
+    const ctx = c.getContext('2d');
+    const w = c.width, h = c.height;
+    ctx.fillStyle = '#0b1324';
+    ctx.fillRect(0, 0, w, h);
+
+    const inn1 = match.innings[0];
+    const inn2 = match.innings[1];
+    const maxOvers = Math.max(1, inn1.overRuns.length, inn2 ? inn2.overRuns.length : 0);
+    const maxRuns = Math.max(20, inn1.runs, inn2 ? inn2.runs : 0);
+    const pad = 28;
+
+    const plotLine = (inn, color) => {
+      if (!inn || inn.overRuns.length === 0) return;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      let cum = 0;
+      ctx.moveTo(pad, h - pad);
+      inn.overRuns.forEach((o, i) => {
+        cum += o.runs;
+        const x = pad + ((i + 1) / maxOvers) * (w - pad * 2);
+        const y = h - pad - (cum / maxRuns) * (h - pad * 2);
+        ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+
+    plotLine(inn1, '#38bdf8');
+    if (inn2) plotLine(inn2, '#facc15');
+
+    ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(`— ${inn1.batTeam.code}`, 14, 16);
+    if (inn2) {
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(`— ${inn2.batTeam.code}`, 90, 16);
+    }
+  }
+
+  function openPlayerProfile(playerId) {
+    const p = window.App.state.players.find(x => x.id === playerId);
+    if (!p) return;
+    window.GameData.assignDefaultSkills(p);
+
+    const shots = window.GameData.getShotCatalog(p.batHand);
+    const vars = window.GameData.getBowlerVariations(p.bowlType);
+    const unlockedShots = shots.filter(s => p.batSkills.includes(s.id));
+    const unlockedVars = vars.filter(v => p.bowlSkills.includes(v.id));
+
+    const varCounts = {};
+    (p.career.pitchMap || []).forEach(pt => {
+      const k = pt.varName || 'Stock';
+      if (!varCounts[k]) varCounts[k] = { balls: 0, wkts: 0, runs: 0 };
+      varCounts[k].balls += 1;
+      if (pt.outcome === 'W') varCounts[k].wkts += 1;
+      else if (typeof pt.outcome === 'number') varCounts[k].runs += pt.outcome;
+    });
+    const varSummaryHtml = Object.keys(varCounts).length > 0
+      ? Object.entries(varCounts).map(([k, v]) => `<span class="pill pill-blue" style="margin:2px;">${k}: ${v.balls}b • ${v.wkts}W • ${v.runs}R</span>`).join('')
+      : '<span class="card-sub">Match mein bowling karne par har variation ka data yahan save hoga.</span>';
+
+    const html = `
+      <div class="stat-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <div>
+            <strong style="font-size:16px;">${p.name}</strong>
+            <span class="mini-tag ${p.batHand === 'LHB' ? 'lhb' : 'rhb'}">${p.batHand}</span>
+            <span class="mini-tag ${p.bowlType === 'FAST' ? 'fast' : (p.bowlType === 'MEDIUM' ? 'med' : 'spin')}">${window.GameData.BOWLER_TYPE_LABELS[p.bowlType] || p.bowlType}</span>
+          </div>
+          <span class="pill pill-gold">OVR ${p.ovr}</span>
+        </div>
+        <div class="card-sub" style="margin-top:5px;">
+          ${p.country} • ${p.role} • Age ${p.age} • BAT ${p.bat} • BWL ${p.bowl} • Career: ${p.career.runs}R / ${p.career.wickets}W (${p.career.matches}M)
+        </div>
       </div>
-      ${content}
-    </div>
-  `;
-}
+
+      <div class="stat-box">
+        <div class="stat-label">Unlocked Batting Shots (${unlockedShots.length}/12)</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">
+          ${unlockedShots.map(s => `<span class="pill pill-blue">#${s.id} ${s.name}</span>`).join('')}
+        </div>
+        <div class="stat-label" style="margin-top:10px;">Unlocked Bowling Variations (${unlockedVars.length}/${vars.length})</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">
+          ${unlockedVars.map(v => `<span class="pill pill-purple">#${v.id} ${v.name}</span>`).join('')}
+        </div>
+      </div>
+
+      <div class="stat-box">
+        <div class="stat-label" style="margin-bottom:6px;">Saved Batter Shot Map (${p.batHand} • ${(p.career.shotMap || []).length} shots)</div>
+        <canvas id="prof-wagon" class="analytics-canvas" width="360" height="290"></canvas>
+      </div>
+
+      <div class="stat-box">
+        <div class="stat-label" style="margin-bottom:6px;">Saved Bowler Pitch Map (${(p.career.pitchMap || []).length} balls)</div>
+        <canvas id="prof-pitch" class="analytics-canvas" width="360" height="230"></canvas>
+        <div style="margin-top:8px;">${varSummaryHtml}</div>
+      </div>
+
+      <div class="btn-group">
+        <button class="btn btn-primary" style="flex:1;" onclick="window.CustomUI.openSkillEditor('${p.id}')">Edit Player Skills</button>
+        <button class="btn" onclick="window.App.closeModal()">Close</button>
+      </div>
+    `;
+
+    window.App.openModal(`${p.name} — Skills & Saved Maps`, html);
+    setTimeout(() => {
+      drawWagonWheel('prof-wagon', p.career.shotMap || [], p.batHand, p.batSkills);
+      drawPitchMap('prof-pitch', p.career.pitchMap || []);
+    }, 30);
+  }
+
+  return { fmtOvers, renderFullScorecard, drawWagonWheel, drawPitchMap, drawManhattan, drawWorm, openPlayerProfile };
+})();

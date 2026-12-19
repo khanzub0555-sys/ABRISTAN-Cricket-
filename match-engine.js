@@ -1,666 +1,1138 @@
-// ABRISTAN Cricket HQ — Live Match Engine v2.1 (Pre-Match H2H, Fixed Auto-Sim, Weak Points, Bat Types, Doesn't Bowl Support)
+// File: match-engine.js
+// Multi-Format Live Cricket Engine (T10, T20I, ODI, 5-Day TEST) with RHB/LHB 12-Shot Selector,
+// Per-Bowler Variations Selector, Saved Shot Map & Bowler Pitch Map, DRS, Super Over & DLS.
 
-let LIVE_MATCH = null;
-let autoSimTimer = null;
+window.MatchEngine = (() => {
+  let match = null;
+  let subTab = 'live';
+  let isAnimating = false;
 
-function getH2HKey(t1, t2, fmt) {
-  const pair = [t1, t2].sort().join("_");
-  return `${pair}_${fmt}`;
-}
-
-function getTeamXI(code, customIds = null) {
-  if (customIds && customIds.length >= 11) {
-    return customIds.slice(0, 11).map(id => STATE.players.find(p => p.id === id)).filter(Boolean);
-  }
-  if (code === "ABR") {
-    return STATE.playingXI.map(id => STATE.players.find(p => p.id === id)).filter(Boolean);
-  }
-  return STATE.players.filter(p => p.nation === code).slice(0, 11);
-}
-
-function startMatchFlow({ title, teamA, teamB, format, venue, onComplete, squadA = null, squadB = null }) {
-  stopAutoSim();
-  const maxOvers = format === "T10" ? 10 : (format === "T20" ? 20 : (format === "ODI" ? 50 : 90));
-  const xiA = getTeamXI(teamA, squadA);
-  const xiB = getTeamXI(teamB, squadB);
-
-  LIVE_MATCH = {
-    title, teamA, teamB, format, venue, maxOvers, onComplete,
-    xiA, xiB,
-    stage: "prematch",
-    tossWinner: null,
-    batFirst: null,
-    innings: [],
-    currInn: 0,
-    userBatPlan: "Balanced",
-    userBowlPlan: "Standard",
-    fieldSpread: 3,
-    aiEnabled: true,
-    aiPrompt: null,
-    aiBoost: 0,
-    autoSimRunning: false,
-    pausedForAI: false,
-    lastAnim: null,
-    showScorecard: false,
-    viewMode: "3d",
-    showBowlPlan: false,
-    bowlingPlan: {},
-    autoSimStopMode: "innings"
+  const tactics = {
+    batIntent: 'BALANCED',
+    selectedShotId: 'AUTO',
+    selectedVarId: 1,
+    bowlLength: 'GOOD',
+    bowlLine: 'OFF',
+    field: 'BALANCED',
+    speed: 1.0
   };
 
-  document.getElementById("match-modal-title").textContent = `🏏 ${title} (${format})`;
-  document.getElementById("match-modal").classList.remove("hidden");
-  renderLiveMatchUI();
-}
+  function getFormatOvers(format) {
+    if (format === 'T10') return 10;
+    if (format === 'T20I') return 20;
+    if (format === 'ODI') return 50;
+    if (format === 'TEST') return 90;
+    return 20;
+  }
 
-function renderPreMatchScreen() {
-  const m = LIVE_MATCH;
-  const hKey = getH2HKey(m.teamA, m.teamB, m.format);
-  const rec = STATE.h2h[hKey] || { m: 0, wA: 0, wB: 0, t: 0 };
-  const cap = STATE.players.find(p => p.id === STATE.captainId);
+  function pickPlayingXI(players, teamId, isAcl) {
+    const pool = players.filter(p => !p.retired && p.injuredMatches <= 0 && (isAcl ? p.aclTeam === teamId : p.country === teamId));
+    const fullPool = pool.length >= 11 ? pool : players.filter(p => !p.retired && (isAcl ? p.aclTeam === teamId : p.country === teamId));
+    const sorted = [...fullPool].sort((a, b) => (b.ovr + b.form * 0.15 + b.stamina * 0.1) - (a.ovr + a.form * 0.15 + a.stamina * 0.1));
+    return sorted.slice(0, 11).map(p => window.GameData.assignDefaultSkills(p));
+  }
 
-  return `
-    <div class="card">
-      <div class="card-title">📊 Head-to-Head Record (${m.teamA} vs ${m.teamB} — ${m.format})</div>
-      <div class="grid-3">
-        <div class="stat-box"><div class="stat-val">${rec.m}</div><div class="stat-lbl">Played</div></div>
-        <div class="stat-box"><div class="stat-val">${rec.wA} - ${rec.wB}</div><div class="stat-lbl">${m.teamA} - ${m.teamB}</div></div>
-        <div class="stat-box"><div class="stat-val">${rec.t}</div><div class="stat-lbl">Tied/NR</div></div>
+  function buildInnings(batTeam, bowlTeam, batXI, bowlXI, maxOvers, target) {
+    const batStats = {};
+    batXI.forEach((p, idx) => {
+      batStats[p.id] = {
+        runs: 0, balls: 0, fours: 0, sixes: 0,
+        out: false, batted: idx < 2, onCrease: idx < 2, dismissal: '', fiftyAlerted: false, hundredAlerted: false
+      };
+    });
+
+    const bowlCandidates = [...bowlXI].sort((a, b) => b.bowl - a.bowl).slice(0, 6);
+    const bowlStats = {};
+    bowlXI.forEach(p => {
+      bowlStats[p.id] = { balls: 0, runs: 0, wickets: 0, maidens: 0, overRunsTemp: 0, fiveAlerted: false };
+    });
+
+    return {
+      batTeam, bowlTeam, battingOrder: batXI, bowlingOrder: bowlCandidates,
+      batStats, bowlStats,
+      strikerIdx: 0, nonStrikerIdx: 1, nextBatIdx: 2, bowlerIdx: 0,
+      runs: 0, wickets: 0, balls: 0, extras: 0, maxOvers, target: target || null,
+      dlsApplied: false, drsLeftBat: 2, drsLeftBowl: 2,
+      thisOver: [], overRuns: [], currentOverRuns: 0, currentOverWkts: 0,
+      fow: [], partnershipRuns: 0, partnershipAlerted50: false, partnershipAlerted100: false,
+      consecutiveWkts: 0, wagonShots: [], pitchMap: [], declared: false
+    };
+  }
+
+  function startMatchSetup({ format = 'T20I', teamA, teamB, teamAXI, teamBXI, isAcl = false, contextLabel = 'Friendly', onFinish = null }) {
+    const pitch = window.GameData.PITCHES[Math.floor(Math.random() * window.GameData.PITCHES.length)];
+    const weather = window.GameData.WEATHERS[Math.floor(Math.random() * window.GameData.WEATHERS.length)];
+    const stadium = teamA.home || `${teamA.city || teamA.name} Stadium`;
+
+    window._pendingMatchCfg = { format, teamA, teamB, teamAXI, teamBXI, isAcl, contextLabel, pitch, weather, stadium, onFinish };
+
+    const html = `
+      <div class="stat-box">
+        <div class="stat-label">${contextLabel} • ${format}</div>
+        <div class="stat-val" style="font-size:17px;">${teamA.name} vs ${teamB.name}</div>
+        <div class="card-sub" style="margin-top:4px;">Venue: ${stadium}</div>
       </div>
-      <div class="player-meta" style="margin-top:8px;">🏟️ Venue: <strong>${m.venue}</strong> • Captain: <strong>${cap ? cap.name : 'Salman Khan'} (C)</strong></div>
-    </div>
-
-    <div class="card" style="text-align:center;">
-      <div class="card-title" style="justify-content:center;">🪙 Coin Toss</div>
-      <p class="player-meta" style="margin-bottom:10px;">Call Heads or Tails to decide Batting or Bowling first.</p>
       <div class="grid-2">
-        <button class="btn btn-gold" onclick="doCoinToss('Heads')">🪙 Call Heads</button>
-        <button class="btn btn-blue" onclick="doCoinToss('Tails')">🪙 Call Tails</button>
+        <div class="stat-box">
+          <div class="stat-label">Pitch Report</div>
+          <div style="font-weight:800;color:#facc15;margin-top:3px;">${pitch.name}</div>
+          <div class="card-sub" style="margin-top:3px;">${pitch.desc}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Weather Forecast</div>
+          <div style="font-weight:800;color:#38bdf8;margin-top:3px;">${weather.name}</div>
+          <div class="card-sub" style="margin-top:3px;">Swing Factor: ${(weather.swing * 100).toFixed(0)}%</div>
+        </div>
       </div>
-    </div>
-  `;
-}
-
-function doCoinToss(call) {
-  const m = LIVE_MATCH;
-  const userWon = Math.random() < 0.55;
-  m.tossWinner = userWon ? m.teamA : m.teamB;
-  if (userWon) {
-    document.getElementById("match-modal-body").innerHTML = `
       <div class="card" style="text-align:center;">
-        <div class="card-title" style="justify-content:center;">🎉 ${m.teamA} Won the Toss!</div>
-        <div class="grid-2" style="margin-top:10px;">
-          <button class="btn" onclick="beginInnings('${m.teamA}','${m.teamB}')">🏏 Bat First</button>
-          <button class="btn btn-blue" onclick="beginInnings('${m.teamB}','${m.teamA}')">⚾ Bowl First</button>
+        <div class="card-title" style="margin-bottom:8px;">Coin Toss — Call Heads or Tails</div>
+        <div class="btn-group" style="justify-content:center;">
+          <button class="btn btn-gold" onclick="window.MatchEngine.resolveToss('HEADS')">Call HEADS</button>
+          <button class="btn btn-primary" onclick="window.MatchEngine.resolveToss('TAILS')">Call TAILS</button>
         </div>
-      </div>`;
-  } else {
-    const oppBat = Math.random() < 0.5;
-    showToast(`${m.teamB} won toss & chose to ${oppBat ? 'Bat' : 'Bowl'}!`);
-    beginInnings(oppBat ? m.teamB : m.teamA, oppBat ? m.teamA : m.teamB);
-  }
-}
-
-function getEligibleBowlers(bowlXI) {
-  const realBowlers = bowlXI.filter(p => p.bowlSub && p.bowlSub !== "Doesn't Bowl");
-  return realBowlers.length >= 2 ? realBowlers : bowlXI.slice(-5);
-}
-
-function makeInnings(batTeam, bowlTeam, batXI, bowlXI) {
-  const useBowlers = getEligibleBowlers(bowlXI);
-  return {
-    batTeam, bowlTeam,
-    runs: 0, wkts: 0, balls: 0,
-    strikerIdx: 0, nonStrikerIdx: 1, nextBatIdx: 2,
-    currBowlerId: useBowlers[0].id,
-    batCard: batXI.map(p => ({ id: p.id, name: p.name, runs: 0, balls: 0, fours: 0, sixes: 0, out: false, dismissal: "" })),
-    bowlCard: bowlXI.map(p => ({ id: p.id, name: p.name, bowlSub: p.bowlSub || "Doesn't Bowl", runs: 0, balls: 0, wkts: 0 })),
-    partnerships: [{ p1: batXI[0].name, p2: batXI[1].name, runs: 0, balls: 0 }],
-    overRuns: [],
-    currOverRuns: 0,
-    ballLog: []
-  };
-}
-
-function beginInnings(batFirst, bowlFirst) {
-  const m = LIVE_MATCH;
-  m.stage = "live";
-  const xiBat1 = batFirst === m.teamA ? m.xiA : m.xiB;
-  const xiBowl1 = bowlFirst === m.teamA ? m.xiA : m.xiB;
-  m.innings = [makeInnings(batFirst, bowlFirst, xiBat1, xiBowl1)];
-  m.currInn = 0;
-  renderLiveMatchUI();
-}
-
-function getPlayerObj(id) {
-  return STATE.players.find(p => p.id === id);
-}
-
-function renderLiveMatchUI() {
-  const body = document.getElementById("match-modal-body");
-  if (!LIVE_MATCH) return;
-  if (LIVE_MATCH.stage === "prematch") {
-    body.innerHTML = renderPreMatchScreen();
-    return;
+        <div id="toss-result-area" style="margin-top:10px;"></div>
+      </div>
+    `;
+    window.App.openModal('Pre-Match Toss & Pitch Report', html);
   }
 
-  const m = LIVE_MATCH;
-  const inn = m.innings[m.currInn];
-  const striker = inn.batCard[inn.strikerIdx];
-  const nonStriker = inn.batCard[inn.nonStrikerIdx];
-  const bowler = inn.bowlCard.find(b => b.id === inn.currBowlerId) || inn.bowlCard[0];
-  const sObj = getPlayerObj(striker.id);
-  const bObj = getPlayerObj(bowler.id);
-  const fmtKey = m.format;
-  const sCareer = sObj?.stats?.[fmtKey] || { runs: 0, fours: 0, sixes: 0 };
-  const bCareer = bObj?.stats?.[fmtKey] || { wkts: 0, w5: 0 };
+  function resolveToss(call) {
+    const cfg = window._pendingMatchCfg;
+    if (!cfg) return;
+    const coin = Math.random() < 0.5 ? 'HEADS' : 'TAILS';
+    const userWon = call === coin;
+    const area = document.getElementById('toss-result-area');
 
-  const target = m.currInn === 1 ? m.innings[0].runs + 1 : null;
-  const ballsLeft = m.maxOvers * 6 - inn.balls;
-  const rrr = target && ballsLeft > 0 ? (((target - inn.runs) / ballsLeft) * 6).toFixed(2) : null;
-  const userIsBatting = inn.batTeam === "ABR";
-
-  const trapActive = !userIsBatting && (m.userBowlPlan === sObj?.batWeakPoint);
-  const exploitActive = userIsBatting && (m.userBatPlan === bObj?.bowlWeakPoint);
-  const dropdownBowlers = inn.bowlCard.filter(bw => bw.bowlSub !== "Doesn't Bowl");
-  const finalBowlerList = dropdownBowlers.length > 0 ? dropdownBowlers : inn.bowlCard;
-
-  body.innerHTML = `
-    <div class="card" style="background:linear-gradient(135deg,#0f172a,#1e293b);">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <div>
-          <div style="font-size:22px;font-weight:900;color:#34d399;">${inn.batTeam} ${inn.runs}/${inn.wkts}</div>
-          <div class="player-meta">Overs: ${Math.floor(inn.balls/6)}.${inn.balls%6} / ${m.maxOvers} ${target ? `• Target: ${target} (RRR: ${rrr})` : ''}</div>
+    if (userWon) {
+      area.innerHTML = `
+        <p style="color:#4ade80;font-weight:800;margin-bottom:8px;">It's ${coin}! ${cfg.teamA.name} won the toss!</p>
+        <div class="btn-group" style="justify-content:center;">
+          <button class="btn btn-success" onclick="window.MatchEngine.launchAfterToss(true)">Elect to BAT First</button>
+          <button class="btn btn-primary" onclick="window.MatchEngine.launchAfterToss(false)">Elect to BOWL First</button>
         </div>
-        <div style="text-align:right;">
-          <button class="btn-sm btn-purple" onclick="LIVE_MATCH.showScorecard=!LIVE_MATCH.showScorecard;renderLiveMatchUI()">📊 ${m.showScorecard ? 'Hide' : 'Pro'} Scorecard</button>
-        </div>
-      </div>
-    </div>
+      `;
+    } else {
+      const oppBatsFirst = cfg.pitch.id === 'FLAT' || Math.random() < 0.55;
+      area.innerHTML = `
+        <p style="color:#facc15;font-weight:800;margin-bottom:8px;">It's ${coin}! ${cfg.teamB.name} won the toss and chose to ${oppBatsFirst ? 'BAT' : 'BOWL'} first.</p>
+        <button class="btn btn-primary" onclick="window.MatchEngine.launchAfterToss(${!oppBatsFirst})">Start 2D Match</button>
+      `;
+    }
+  }
 
-    ${m.showScorecard ? renderProScorecardHTML(m) : ''}
+  function launchAfterToss(userBatsFirst) {
+    const cfg = window._pendingMatchCfg;
+    if (!cfg) return;
+    window.App.closeModal();
 
-    <div class="ground-wrap" style="padding:8px;">
-      <div style="display:flex;gap:4px;justify-content:center;flex-wrap:wrap;margin-bottom:6px;width:100%;">
-        <button class="sub-btn ${m.viewMode==='3d'&&C3D.camMode==='broadcast'?'active':''}" onclick="switchMatchCamera('3d','broadcast')">🎥 3D TV</button>
-        <button class="sub-btn ${m.viewMode==='3d'&&C3D.camMode==='batsman'?'active':''}" onclick="switchMatchCamera('3d','batsman')">🏏 Batsman</button>
-        <button class="sub-btn ${m.viewMode==='3d'&&C3D.camMode==='aerial'?'active':''}" onclick="switchMatchCamera('3d','aerial')">🚁 Aerial</button>
-        <button class="sub-btn ${m.viewMode==='2d'?'active':''}" onclick="switchMatchCamera('2d','2d')">📡 2D Radar</button>
-      </div>
-      ${m.viewMode === '3d'
-        ? `<div id="ground-3d-wrap" style="width:100%;max-width:360px;height:240px;position:relative;border-radius:10px;overflow:hidden;border:1px solid #334155;background:#0b192c;"></div>`
-        : `<canvas id="ground-canvas" width="320" height="220"></canvas>`
+    const maxOvers = getFormatOvers(cfg.format);
+    const batTeam = userBatsFirst ? cfg.teamA : cfg.teamB;
+    const bowlTeam = userBatsFirst ? cfg.teamB : cfg.teamA;
+    const batXI = userBatsFirst ? cfg.teamAXI : cfg.teamBXI;
+    const bowlXI = userBatsFirst ? cfg.teamBXI : cfg.teamAXI;
+
+    match = {
+      id: 'M_' + Date.now(), format: cfg.format, isAcl: cfg.isAcl,
+      contextLabel: cfg.contextLabel, stadium: cfg.stadium, pitch: cfg.pitch, weather: cfg.weather,
+      userTeamId: cfg.teamA.id, teamA: cfg.teamA, teamB: cfg.teamB, teamAXI: cfg.teamAXI, teamBXI: cfg.teamBXI,
+      maxOvers, innings: [buildInnings(batTeam, bowlTeam, batXI, bowlXI, maxOvers, null)],
+      curInnIdx: 0,
+      commentary: [`Toss complete at ${cfg.stadium}. ${batTeam.name} will bat first on a ${cfg.pitch.name}.`],
+      status: 'LIVE', resultText: '', winnerId: null, pendingDRS: null, superOver: false,
+      day: 1, session: 1, onFinish: cfg.onFinish
+    };
+
+    tactics.selectedShotId = 'AUTO';
+    tactics.selectedVarId = 1;
+    subTab = 'live';
+    isAnimating = false;
+    window.App.openTab('match');
+    render();
+  }
+
+  function currentInn() { return match ? match.innings[match.curInnIdx] : null; }
+  function isUserBatting() { const inn = currentInn(); return inn && inn.batTeam.id === match.userTeamId; }
+
+  function pushComm(text, tag = '') {
+    if (!match) return;
+    match.commentary.unshift({ text, tag });
+    if (match.commentary.length > 50) match.commentary.pop();
+  }
+
+  function chooseDeliveryAndShot(inn, striker, bowler, userControlled) {
+    window.GameData.assignDefaultSkills(striker);
+    window.GameData.assignDefaultSkills(bowler);
+
+    const bowlCatalog = window.GameData.getBowlerVariations(bowler.bowlType);
+    const unlockedVars = bowlCatalog.filter(v => bowler.bowlSkills.includes(v.id));
+    const safeVars = unlockedVars.length > 0 ? unlockedVars : [bowlCatalog[0]];
+
+    const shotCatalog = window.GameData.getShotCatalog(striker.batHand);
+    const unlockedShots = shotCatalog.filter(s => striker.batSkills.includes(s.id));
+    const safeShots = unlockedShots.length > 0 ? unlockedShots : [shotCatalog[0]];
+
+    let variation, length, line;
+    if (userControlled && !isUserBatting()) {
+      variation = safeVars.find(v => v.id === tactics.selectedVarId) || safeVars[0];
+      length = tactics.bowlLength || variation.defLen || 'GOOD';
+      line = tactics.bowlLine || 'OFF';
+    } else {
+      variation = safeVars[Math.floor(Math.random() * safeVars.length)];
+      length = Math.random() < 0.7 ? variation.defLen : window.GameData.PITCH_LENGTHS[Math.floor(Math.random() * 4)].id;
+      line = window.GameData.PITCH_LINES[Math.floor(Math.random() * 3)].id;
+    }
+
+    let shot;
+    if (userControlled && isUserBatting() && tactics.selectedShotId !== 'AUTO') {
+      shot = safeShots.find(s => s.id === tactics.selectedShotId) || safeShots[0];
+    } else {
+      const matching = safeShots.filter(s => s.bestLen.includes(length) || s.bestType.includes(bowler.bowlType));
+      const pool = matching.length > 0 && Math.random() < 0.78 ? matching : safeShots;
+      shot = pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    return { variation, length, line, shot };
+  }
+
+  function computeBallOutcome(inn, striker, bowler, userControlled) {
+    const { variation, length, line, shot } = chooseDeliveryAndShot(inn, striker, bowler, userControlled);
+    const pitch = match.pitch;
+    const weather = match.weather;
+    const isPace = bowler.bowlType === 'FAST' || bowler.bowlType === 'MEDIUM';
+    const pitchBowlFactor = isPace ? pitch.paceMod : pitch.spinMod;
+    const dayWear = match.format === 'TEST' ? 1 + (match.day - 1) * 0.05 : 1;
+
+    const batSkill = striker.bat * (0.85 + striker.form / 300) * pitch.batMod;
+    const bowlSkill = bowler.bowl * (0.85 + bowler.form / 300) * (0.88 + bowler.stamina / 400) * pitchBowlFactor * weather.swing * dayWear;
+    const edge = (batSkill - bowlSkill) / 140;
+
+    let shotMatchMod = 1.0;
+    let riskMatchMod = 1.0;
+    if (shot.bestLen.includes(length)) { shotMatchMod += 0.16; riskMatchMod -= 0.12; }
+    if (shot.bestType.includes(bowler.bowlType)) { shotMatchMod += 0.10; }
+    if ((shot.id === 6 || shot.id === 7 || shot.id === 12) && length === 'YORKER') {
+      shotMatchMod -= 0.25; riskMatchMod += 0.45;
+    }
+    if ((shot.id === 8 || shot.id === 9) && bowler.bowlType === 'FAST' && length === 'SHORT') {
+      shotMatchMod -= 0.20; riskMatchMod += 0.35;
+    }
+
+    let agg = shot.power * shotMatchMod * variation.econMod;
+    let wktRisk = shot.risk * riskMatchMod * variation.wktMod;
+
+    if (isUserBatting()) {
+      if (tactics.batIntent === 'DEFEND') { agg *= 0.56; wktRisk *= 0.52; }
+      else if (tactics.batIntent === 'ATTACK') { agg *= 1.28; wktRisk *= 1.26; }
+      else if (tactics.batIntent === 'SLOG') { agg *= 1.56; wktRisk *= 1.65; }
+    } else {
+      const formatAgg = match.format === 'T10' ? 1.32 : (match.format === 'T20I' ? 1.10 : (match.format === 'TEST' ? 0.72 : 0.96));
+      agg *= formatAgg;
+      if (tactics.field === 'ATTACKING') { agg *= 1.08; wktRisk *= 1.16; }
+      else if (tactics.field === 'DEFENSIVE') { agg *= 0.85; wktRisk *= 0.84; }
+    }
+
+    if (Math.random() < 0.036) {
+      return { extra: Math.random() < 0.7 ? 'WD' : 'NB', outcome: 1, wicketType: '', closeCall: false, variation, length, line, shot };
+    }
+
+    const baseWkt = match.format === 'T10' ? 0.065 : (match.format === 'T20I' ? 0.054 : (match.format === 'ODI' ? 0.038 : 0.028));
+    const pWkt = Math.max(0.015, Math.min(0.24, baseWkt * wktRisk * (1 - edge * 0.85)));
+
+    const roll = Math.random();
+    if (roll < pWkt) {
+      const wRoll = Math.random();
+      let wType = 'Caught', closeCall = false;
+      if (length === 'YORKER' && wRoll < 0.55) { wType = wRoll < 0.35 ? 'Bowled' : 'LBW'; closeCall = wType === 'LBW'; }
+      else if (wRoll < 0.24) wType = 'Bowled';
+      else if (wRoll < 0.42) { wType = 'LBW'; closeCall = true; }
+      else if (wRoll < 0.50) wType = 'Run Out';
+      else { wType = 'Caught'; closeCall = Math.random() < 0.35; }
+      return { extra: null, outcome: 'W', wicketType: wType, closeCall, variation, length, line, shot };
+    }
+
+    const r = Math.random();
+    const loftSixBoost = shot.loft ? 1.28 : 0.75;
+    const pSix = Math.max(0.01, Math.min(0.24, (match.format === 'TEST' ? 0.014 : 0.062) * agg * loftSixBoost * (1 + edge)));
+    const pFour = Math.max(0.04, Math.min(0.30, 0.135 * agg * (1 + edge * 0.8)));
+    const pThree = 0.024, pTwo = 0.095, pOne = 0.34;
+
+    let outcome = 0;
+    if (r < pSix) outcome = 6;
+    else if (r < pSix + pFour) outcome = 4;
+    else if (r < pSix + pFour + pThree) outcome = 3;
+    else if (r < pSix + pFour + pThree + pTwo) outcome = 2;
+    else if (r < pSix + pFour + pThree + pTwo + pOne) outcome = 1;
+
+    return { extra: null, outcome, wicketType: '', closeCall: false, variation, length, line, shot };
+  }
+
+  function playBallAnimated() {
+    if (!match || match.status === 'FINISHED' || isAnimating) return;
+    const inn = currentInn();
+    const striker = inn.battingOrder[inn.strikerIdx];
+    const bowler = inn.bowlingOrder[inn.bowlerIdx];
+    const res = computeBallOutcome(inn, striker, bowler, true);
+
+    isAnimating = true;
+    match.pendingDRS = null;
+
+    const lenObj = window.GameData.PITCH_LENGTHS.find(l => l.id === res.length) || window.GameData.PITCH_LENGTHS[2];
+    const lineObj = window.GameData.PITCH_LINES.find(l => l.id === res.line) || window.GameData.PITCH_LINES[1];
+    const speedKmh = res.variation.kmh + Math.floor(Math.random() * 5 - 2);
+    const deliveryTag = `#${res.variation.id} ${res.variation.name} • ${speedKmh} km/h`;
+
+    const shotInfo = window.Match2D.animateBall(
+      {
+        outcome: res.extra ? 0 : res.outcome,
+        shotDeg: res.shot.deg,
+        isLoft: res.shot.loft,
+        wicketType: res.wicketType,
+        varCurve: res.variation.curve,
+        varBounce: res.variation.bounce,
+        pitchYFrac: lenObj.yFrac,
+        pitchXOff: lineObj.xOffset,
+        deliveryTag,
+        speedMult: tactics.speed
+      },
+      () => {
+        applyBallResult(res, shotInfo, true);
+        isAnimating = false;
+        render();
       }
-      <div style="display:flex;align-items:center;gap:8px;width:100%;max-width:340px;margin-top:6px;">
-        <span style="font-size:11px;color:#d1fae5;">Field: Attack</span>
-        <input type="range" min="1" max="5" value="${m.fieldSpread}" style="margin:0;flex:1;" oninput="onFieldSpreadChange(this.value)">
-        <span style="font-size:11px;color:#d1fae5;">Defend</span>
-      </div>
-    </div>
+    );
+  }
 
-    ${m.aiPrompt ? `
-      <div class="ai-card">
-        <div style="font-weight:800;color:#c7d2fe;margin-bottom:4px;">🧠 AI Captain Advice (${m.aiPrompt.situation})</div>
-        <div style="font-size:12px;margin-bottom:8px;">${m.aiPrompt.msg}</div>
-        <div class="grid-2">
-          <button class="btn-sm btn" onclick="respondAI(true)">✅ Accept Plan (+5% Boost)</button>
-          <button class="btn-sm btn-danger" onclick="respondAI(false)">❌ Reject (My Call)</button>
-        </div>
-      </div>
-    ` : ''}
+  function applyBallResult(res, shotInfo, showToasts) {
+    const inn = currentInn();
+    if (!inn || match.status === 'FINISHED') return;
 
-    <div class="grid-2">
-      <div class="card" style="margin-bottom:8px;">
-        <div class="player-meta">🏏 Striker (${sObj?.batType || 'Balanced'})</div>
-        <div class="player-name" onclick="openPlayerProfile('${striker.id}')">${striker.name}* — ${striker.runs} (${striker.balls})</div>
-        <div class="player-meta">${fmtKey} Career: ${sCareer.runs}R • ${sCareer.fours}x4 • ${sCareer.sixes}x6</div>
-        <div style="margin-top:4px;"><span class="pill pill-warn">Weak: ${sObj?.batWeakPoint || 'None'}</span></div>
-        <div class="player-meta" style="margin-top:4px;">Non-Striker: ${nonStriker.name} ${nonStriker.runs}(${nonStriker.balls})</div>
-      </div>
-      <div class="card" style="margin-bottom:8px;">
-        <div class="player-meta">⚾ Active Bowler</div>
-        <div class="player-name" onclick="openPlayerProfile('${bowler.id}')">${bowler.name} (${bowler.wkts}/${bowler.runs})</div>
-        <div class="player-meta">${bObj?.bowlSub || ''} • ${fmtKey}: ${bCareer.wkts}W (${bCareer.w5}x5W)</div>
-        <div style="margin-top:4px;"><span class="pill pill-ok">Weak: ${bObj?.bowlWeakPoint || 'None'}</span></div>
-      </div>
-    </div>
+    const striker = inn.battingOrder[inn.strikerIdx];
+    const bowler = inn.bowlingOrder[inn.bowlerIdx];
+    const batSt = inn.batStats[striker.id];
+    const bowlSt = inn.bowlStats[bowler.id];
 
-    ${m.stage === "finished" ? `
-      <div class="card" style="text-align:center;border-color:var(--gold);">
-        <div style="font-size:16px;font-weight:800;color:var(--gold);margin-bottom:8px;">🏆 ${m.resultText}</div>
-        <button class="btn" onclick="closeMatchModal()">✅ Save & Return</button>
-      </div>
-    ` : `
-      <div class="card">
-        ${userIsBatting ? `
-          <label>🎯 Batting Shot Plan ${exploitActive ? '<span class="pill pill-ok">💥 EXPLOIT ACTIVE! (+Runs)</span>' : ''}</label>
-          <select onchange="LIVE_MATCH.userBatPlan=this.value;renderLiveMatchUI()">
-            <option value="Balanced" ${m.userBatPlan==='Balanced'?'selected':''}>Balanced</option>
-            <option value="Aggressive" ${m.userBatPlan==='Aggressive'?'selected':''}>Aggressive</option>
-            <option value="Defensive" ${m.userBatPlan==='Defensive'?'selected':''}>Defensive</option>
-            ${BOWL_WEAKNESSES.map(w => `<option value="${w}" ${m.userBatPlan===w?'selected':''}>Target: ${w}</option>`).join("")}
-          </select>
-        ` : `
-          <label>⚾ Select Bowler (Only Eligible Bowlers)</label>
-          <select onchange="LIVE_MATCH.innings[LIVE_MATCH.currInn].currBowlerId=this.value;renderLiveMatchUI()">
-            ${finalBowlerList.map(bw => `
-              <option value="${bw.id}" ${bw.id===inn.currBowlerId?'selected':''}>${bw.name} (${bw.bowlSub}) — ${Math.floor(bw.balls/6)}.${bw.balls%6} ov, ${bw.wkts}/${bw.runs}</option>
-            `).join("")}
-          </select>
-          <label>🎯 Bowling Trap Plan ${trapActive ? '<span class="pill pill-warn">🔥 TRAP SET! (+Wkt)</span>' : ''}</label>
-          <select onchange="LIVE_MATCH.userBowlPlan=this.value;renderLiveMatchUI()">
-            <option value="Standard" ${m.userBowlPlan==='Standard'?'selected':''}>Standard Line & Length</option>
-            ${BAT_WEAKNESSES.map(w => `<option value="${w}" ${m.userBowlPlan===w?'selected':''}>Trap: ${w}</option>`).join("")}
-          </select>
-        `}
+    bowler.stamina = Math.max(35, bowler.stamina - 0.35);
 
-        ${!userIsBatting ? `
-          <div style="margin:8px 0;padding:8px;background:var(--card-alt);border:1px solid var(--border);border-radius:8px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-size:12px;">📋 10-Over Bowling Plan (${Object.keys(m.bowlingPlan).length} Assigned)</strong>
-              <div style="display:flex;gap:4px;">
-                <button class="btn-sm btn-blue" onclick="autoFillBowlingPlan()">⚡ Auto-Fill</button>
-                <button class="btn-sm btn-outline" onclick="LIVE_MATCH.showBowlPlan=!LIVE_MATCH.showBowlPlan;renderLiveMatchUI()">${m.showBowlPlan ? 'Hide' : 'Assign Overs'}</button>
-              </div>
-            </div>
-            ${m.showBowlPlan ? `
-              <div class="grid-2" style="margin-top:8px;max-height:210px;overflow-y:auto;">
-                ${Array.from({ length: Math.min(10, m.maxOvers) }, (_, oi) => {
-                  const ovNum = oi + 1;
-                  const currOv = Math.floor(inn.balls / 6) + 1;
-                  const done = ovNum < currOv;
-                  return `
-                    <div style="font-size:11px;">
-                      <label style="margin:0 0 2px 0;color:${ovNum===currOv?'#34d399':'var(--muted)'};">Over ${ovNum} ${ovNum===currOv?'(Live)':(done?'✓':'')}</label>
-                      <select style="margin:0;padding:4px;font-size:11px;" ${done?'disabled':''} onchange="setOverBowlerPlan(${ovNum}, this.value)">
-                        <option value="">-- Auto --</option>
-                        ${finalBowlerList.map(bw => `<option value="${bw.id}" ${m.bowlingPlan[ovNum]===bw.id?'selected':''}>${bw.name.split(' ')[0]} (${bw.bowlSub.split(' ')[0]})</option>`).join("")}
-                      </select>
-                    </div>`;
-                }).join("")}
-              </div>
-            ` : ''}
-          </div>
-        ` : ''}
-
-        <div style="margin:8px 0 6px 0;">
-          <label style="margin-bottom:3px;">⏱️ Auto-Sim Stop Option</label>
-          <select onchange="LIVE_MATCH.autoSimStopMode=this.value;renderLiveMatchUI()" style="margin-bottom:4px;">
-            <option value="innings" ${m.autoSimStopMode==='innings'?'selected':''}>🏁 End of Innings (Jab tak Inning khatam na ho)</option>
-            <option value="over" ${m.autoSimStopMode==='over'?'selected':''}>1️⃣ Stop After 1 Over</option>
-            <option value="wicket" ${m.autoSimStopMode==='wicket'?'selected':''}>☝️ Stop On Wicket</option>
-            <option value="plan" ${m.autoSimStopMode==='plan'?'selected':''}>📋 Stop After Assigned Overs (${Math.max(1, ...Object.keys(m.bowlingPlan).map(Number), 0)} ov)</option>
-          </select>
-        </div>
-
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-          <button class="btn" style="flex:1;" onclick="playBall()">⚾ Play Ball</button>
-          <button class="btn btn-blue" style="flex:1;" onclick="playOver()">⏩ 1 Over</button>
-          <button class="btn ${m.autoSimRunning ? 'btn-danger' : 'btn-gold'}" style="flex:1;" onclick="toggleAutoSim()">${m.autoSimRunning ? '⏸ Pause Sim' : '⚡ Auto-Sim'}</button>
-          <button class="btn-sm btn-outline" onclick="LIVE_MATCH.aiEnabled=!LIVE_MATCH.aiEnabled;renderLiveMatchUI()">🤖 AI: ${m.aiEnabled?'ON':'OFF'}</button>
-        </div>
-      </div>
-    `}
-  `;
-
-  if (m.viewMode === "3d" && typeof C3D !== "undefined" && typeof THREE !== "undefined") {
-    C3D.mount("ground-3d-wrap", m);
-    if (m.lastAnim && m._trigger3DAnim) {
-      m._trigger3DAnim = false;
-      C3D.playBallAnimation(m.lastAnim, m.autoSimRunning);
+    if (!res.extra) {
+      inn.pitchMap.push({
+        bowlerId: bowler.id, varId: res.variation.id, varName: res.variation.name,
+        length: res.length, line: res.line, outcome: res.outcome
+      });
+      const masterBowler = window.App.state.players.find(x => x.id === bowler.id);
+      if (masterBowler) {
+        if (!Array.isArray(masterBowler.career.pitchMap)) masterBowler.career.pitchMap = [];
+        masterBowler.career.pitchMap.push({
+          varId: res.variation.id, varName: res.variation.name,
+          length: res.length, line: res.line, outcome: res.outcome
+        });
+        if (masterBowler.career.pitchMap.length > 150) masterBowler.career.pitchMap.shift();
+      }
     }
-  } else {
-    draw2DGround(m.lastAnim);
-  }
-}
 
-function switchMatchCamera(viewMode, camMode) {
-  if (!LIVE_MATCH) return;
-  LIVE_MATCH.viewMode = viewMode;
-  if (viewMode === "3d" && typeof C3D !== "undefined") {
-    C3D.setCameraMode(camMode);
-  }
-  renderLiveMatchUI();
-}
+    if (res.extra) {
+      inn.runs += 1; inn.extras += 1; inn.partnershipRuns += 1;
+      bowlSt.runs += 1; bowlSt.overRunsTemp += 1; inn.currentOverRuns += 1;
+      inn.thisOver.push(res.extra);
+      pushComm(`${window.ScorecardUI.fmtOvers(inn.balls)} ${bowler.name} (${res.variation.name}) bowls a ${res.extra === 'WD' ? 'WIDE' : 'NO BALL'}! +1 run.`);
+      checkInningsEnd(showToasts);
+      return;
+    }
 
-function onFieldSpreadChange(val) {
-  if (!LIVE_MATCH) return;
-  LIVE_MATCH.fieldSpread = Number(val);
-  if (LIVE_MATCH.viewMode === "3d" && typeof C3D !== "undefined") {
-    C3D.syncMatchActors(LIVE_MATCH);
-  } else {
-    draw2DGround(LIVE_MATCH.lastAnim);
-  }
-}
+    inn.balls += 1; batSt.balls += 1; bowlSt.balls += 1;
+    const ov = window.ScorecardUI.fmtOvers(inn.balls);
 
-function triggerAICheck() {
-  const m = LIVE_MATCH;
-  if (!m || !m.aiEnabled || m.aiPrompt || m.stage !== "live") return false;
-  if (m.autoSimRunning && m.autoSimStopMode === "innings") return false;
-  const inn = m.innings[m.currInn];
-  const target = m.currInn === 1 ? m.innings[0].runs + 1 : null;
-  const ballsLeft = m.maxOvers * 6 - inn.balls;
-  const rrr = target && ballsLeft > 0 ? ((target - inn.runs) / ballsLeft) * 6 : 0;
+    if (res.outcome === 'W') {
+      inn.wickets += 1; inn.currentOverWkts += 1; inn.consecutiveWkts += 1;
+      batSt.out = true; batSt.onCrease = false;
+      batSt.dismissal = res.wicketType === 'Run Out' ? 'run out' : `${res.wicketType.toLowerCase()} b ${bowler.name}`;
+      if (res.wicketType !== 'Run Out') bowlSt.wickets += 1;
+      inn.thisOver.push('W');
+      inn.fow.push({ score: inn.runs, player: striker.name, over: ov });
+      inn.partnershipRuns = 0; inn.partnershipAlerted50 = false; inn.partnershipAlerted100 = false;
 
-  if (inn.balls > 0 && inn.balls % 18 === 0) {
-    if (rrr > 8.5) {
-      m.aiPrompt = { situation: "High Required Rate", msg: `RRR is ${rrr.toFixed(1)}. Recommend switching to Aggressive / Bowler Weak-Point Exploit!` };
-    } else if (inn.wkts >= 3 && inn.balls < m.maxOvers * 3) {
-      m.aiPrompt = { situation: "Early Collapse", msg: `${inn.wkts} wickets down early. Recommend stabilizing partnership for 2 overs.` };
-    } else if (ballsLeft <= 24) {
-      m.aiPrompt = { situation: "Death Overs", msg: `Final overs! Recommend Yorker/Slower Trap or Power Hitting.` };
+      pushComm(`${ov} WICKET! ${bowler.name}'s #${res.variation.id} ${res.variation.name} (${res.length}) traps ${striker.name} playing #${res.shot.id} ${res.shot.name} — ${res.wicketType} for ${batSt.runs}(${batSt.balls})!`, 'cW');
+
+      if (showToasts && res.closeCall && isUserBatting() && inn.drsLeftBat > 0) {
+        match.pendingDRS = { batterId: striker.id, bowlerId: bowler.id, wicketType: res.wicketType };
+      }
+      if (showToasts && inn.consecutiveWkts === 3) window.App.toast(`HAT-TRICK! ${bowler.name} strikes 3 in 3!`);
+      if (showToasts && bowlSt.wickets === 5 && !bowlSt.fiveAlerted) {
+        bowlSt.fiveAlerted = true;
+        window.App.toast(`5-WICKET HAUL! ${bowler.name} (5/${bowlSt.runs})`);
+      }
+
+      if (inn.nextBatIdx < inn.battingOrder.length && inn.wickets < 10) {
+        inn.strikerIdx = inn.nextBatIdx++;
+        const nextBat = inn.battingOrder[inn.strikerIdx];
+        inn.batStats[nextBat.id].batted = true;
+        inn.batStats[nextBat.id].onCrease = true;
+        tactics.selectedShotId = 'AUTO';
+      }
     } else {
-      return false;
+      const r = res.outcome;
+      inn.consecutiveWkts = 0;
+      inn.runs += r; batSt.runs += r; bowlSt.runs += r; bowlSt.overRunsTemp += r;
+      inn.currentOverRuns += r; inn.partnershipRuns += r;
+      if (r === 4) batSt.fours += 1;
+      if (r === 6) batSt.sixes += 1;
+      inn.thisOver.push(String(r));
+
+      if (r > 0 && shotInfo) {
+        inn.wagonShots.push({
+          batterId: striker.id, shotId: res.shot.id, shotName: res.shot.name,
+          batHand: striker.batHand, runs: r, angle: shotInfo.angle, tx: shotInfo.tx, ty: shotInfo.ty
+        });
+        const masterBat = window.App.state.players.find(x => x.id === striker.id);
+        if (masterBat) {
+          if (!Array.isArray(masterBat.career.shotMap)) masterBat.career.shotMap = [];
+          masterBat.career.shotMap.push({
+            shotId: res.shot.id, shotName: res.shot.name, runs: r, angle: shotInfo.angle, batHand: striker.batHand
+          });
+          if (masterBat.career.shotMap.length > 150) masterBat.career.shotMap.shift();
+        }
+      }
+
+      if (r === 6) pushComm(`${ov} HUGE SIX! ${striker.name} nails #${res.shot.id} ${res.shot.name} off ${bowler.name}'s ${res.variation.name}!`, 'c6');
+      else if (r === 4) pushComm(`${ov} FOUR! Crisp #${res.shot.id} ${res.shot.name} by ${striker.name} against ${res.variation.name}.`, 'c4');
+      else if (r === 3) pushComm(`${ov} 3 Runs! ${striker.name} plays #${res.shot.id} ${res.shot.name} — batsmen sprint 3 as fielder chases deep.`);
+      else if (r === 2) pushComm(`${ov} 2 Runs! #${res.shot.id} ${res.shot.name} into the gap off ${res.variation.name}.`);
+      else if (r === 1) pushComm(`${ov} Single via #${res.shot.id} ${res.shot.name} against ${bowler.name}'s ${res.variation.name}.`);
+      else pushComm(`${ov} Dot ball! ${bowler.name} beats ${striker.name} with a ${res.length.toLowerCase()} ${res.variation.name}.`);
+
+      if (showToasts) {
+        if (batSt.runs >= 50 && !batSt.fiftyAlerted) { batSt.fiftyAlerted = true; window.App.toast(`FIFTY! ${striker.name} reaches 50 off ${batSt.balls} balls!`); }
+        if (batSt.runs >= 100 && !batSt.hundredAlerted) { batSt.hundredAlerted = true; window.App.toast(`CENTURY! ${striker.name} smashes 100 off ${batSt.balls} balls!`); }
+        if (inn.partnershipRuns >= 50 && !inn.partnershipAlerted50) { inn.partnershipAlerted50 = true; window.App.toast(`50-run Partnership up for ${inn.batTeam.code}!`); }
+        if (inn.partnershipRuns >= 100 && !inn.partnershipAlerted100) { inn.partnershipAlerted100 = true; window.App.toast(`100-run Partnership! Complete dominance!`); }
+      }
+
+      if (r % 2 === 1) {
+        const tmp = inn.strikerIdx;
+        inn.strikerIdx = inn.nonStrikerIdx;
+        inn.nonStrikerIdx = tmp;
+        const newS = inn.battingOrder[inn.strikerIdx];
+        if (tactics.selectedShotId !== 'AUTO' && !newS.batSkills.includes(tactics.selectedShotId)) {
+          tactics.selectedShotId = 'AUTO';
+        }
+      }
     }
-    if (m.autoSimRunning) {
-      m.pausedForAI = true;
-      clearTimeout(autoSimTimer);
+
+    if (inn.balls % 6 === 0) {
+      if (bowlSt.overRunsTemp === 0) bowlSt.maidens += 1;
+      bowlSt.overRunsTemp = 0;
+      inn.overRuns.push({ runs: inn.currentOverRuns, wickets: inn.currentOverWkts });
+      inn.currentOverRuns = 0; inn.currentOverWkts = 0; inn.thisOver = [];
+
+      const tmp = inn.strikerIdx;
+      inn.strikerIdx = inn.nonStrikerIdx;
+      inn.nonStrikerIdx = tmp;
+
+      inn.bowlerIdx = (inn.bowlerIdx + 1) % inn.bowlingOrder.length;
+      const nextB = inn.bowlingOrder[inn.bowlerIdx];
+      tactics.selectedVarId = (nextB.bowlSkills && nextB.bowlSkills[0]) || 1;
+
+      if (match.format === 'TEST') {
+        const totalBalls = match.innings.reduce((acc, x) => acc + x.balls, 0);
+        match.day = Math.min(5, 1 + Math.floor(totalBalls / 540));
+        match.session = 1 + (Math.floor(totalBalls / 180) % 3);
+      }
+
+      if (
+        match.format !== 'TEST' && !match.superOver && match.curInnIdx === 1 && !inn.dlsApplied &&
+        match.weather.id === 'RAIN' && inn.balls === Math.floor(inn.maxOvers * 6 * 0.4) && Math.random() < 0.45
+      ) {
+        inn.dlsApplied = true;
+        const cutOvers = Math.max(2, Math.floor(inn.maxOvers * 0.2));
+        inn.maxOvers = Math.max(Math.ceil(inn.balls / 6) + 2, inn.maxOvers - cutOvers);
+        const factor = inn.maxOvers / match.maxOvers;
+        inn.target = Math.max(inn.runs + 6, Math.round(inn.target * factor) + 2);
+        pushComm(`RAIN INTERRUPTION! DLS applied — Reduced to ${inn.maxOvers} overs. Revised Target: ${inn.target}!`, 'c6');
+        if (showToasts) window.App.toast(`DLS Revised Target: ${inn.target} in ${inn.maxOvers} overs!`);
+      }
     }
-    renderLiveMatchUI();
-    return true;
-  }
-  return false;
-}
 
-function respondAI(accepted) {
-  const m = LIVE_MATCH;
-  if (!m) return;
-  m.aiBoost = accepted ? 0.05 : 0;
-  m.aiPrompt = null;
-  showToast(accepted ? "AI Plan Accepted (+5% Confidence)!" : "Rejected — Playing Your Call!");
-  renderLiveMatchUI();
-  if (m.pausedForAI && m.autoSimRunning) {
-    m.pausedForAI = false;
-    scheduleNextAutoSimBall();
-  }
-}
-
-function playBall(fromAuto = false) {
-  const m = LIVE_MATCH;
-  if (!m || m.stage !== "live") return;
-  if (m.aiPrompt) return;
-
-  const inn = m.innings[m.currInn];
-  const striker = inn.batCard[inn.strikerIdx];
-  const bowler = inn.bowlCard.find(b => b.id === inn.currBowlerId) || inn.bowlCard[0];
-  const sObj = getPlayerObj(striker.id);
-  const bObj = getPlayerObj(bowler.id);
-
-  const userIsBatting = inn.batTeam === "ABR";
-  const trapActive = !userIsBatting && (m.userBowlPlan === sObj?.batWeakPoint);
-  const exploitActive = userIsBatting && (m.userBatPlan === bObj?.bowlWeakPoint);
-
-  // Batting Type (Radical / Brute / Balanced / Defensive) modifiers
-  const bType = sObj?.batType || "Balanced";
-  let typeRunMod = 0, typeWktMod = 0;
-  if (bType === "Brute")     { typeRunMod = 0.08;  typeWktMod = 0.008; }
-  if (bType === "Radical")   { typeRunMod = 0.06;  typeWktMod = 0.005; }
-  if (bType === "Defensive") { typeRunMod = -0.05; typeWktMod = -0.008; }
-
-  let wktChance = 0.028 + typeWktMod;
-  if (trapActive) wktChance += 0.055;
-  if (m.userBatPlan === "Aggressive") wktChance += 0.015;
-  if (m.userBatPlan === "Defensive") wktChance -= 0.012;
-  wktChance = Math.max(0.01, wktChance);
-
-  m._lastBallWicket = false;
-  m._lastBallInningsEnded = false;
-  const roll = Math.random();
-  inn.balls++;
-  striker.balls++;
-  bowler.balls++;
-  const currPart = inn.partnerships[inn.partnerships.length - 1];
-  currPart.balls++;
-
-  if (roll < wktChance) {
-    inn.wkts++;
-    m._lastBallWicket = true;
-    bowler.wkts++;
-    striker.out = true;
-    const isCatch = Math.random() < 0.65;
-    striker.dismissal = isCatch ? `c Fielder b ${bowler.name}` : `b ${bowler.name}`;
-    inn.ballLog.push("W");
-    m.lastAnim = { type: isCatch ? "catch" : "wicket", runs: 0 }; m._trigger3DAnim = true;
-
-    if (inn.wkts < 10 && inn.nextBatIdx < inn.batCard.length) {
-      inn.strikerIdx = inn.nextBatIdx++;
-      inn.partnerships.push({ p1: inn.batCard[inn.strikerIdx].name, p2: inn.batCard[inn.nonStrikerIdx].name, runs: 0, balls: 0 });
-    }
-  } else {
-    const runRoll = Math.random() + typeRunMod + (exploitActive ? 0.14 : 0) + (m.aiBoost || 0) + (m.userBatPlan === "Aggressive" ? 0.08 : 0);
-    let runs = 0;
-    if (runRoll > 0.94) runs = 6;
-    else if (runRoll > 0.80) runs = 4;
-    else if (runRoll > 0.70) runs = 2;
-    else if (runRoll > 0.42) runs = 1;
-    else runs = 0;
-
-    inn.runs += runs;
-    inn.currOverRuns += runs;
-    striker.runs += runs;
-    bowler.runs += runs;
-    currPart.runs += runs;
-    if (runs === 4) striker.fours++;
-    if (runs === 6) striker.sixes++;
-    inn.ballLog.push(String(runs));
-    m.lastAnim = { type: runs === 6 ? "six" : (runs === 4 ? "four" : "run"), runs, angle: Math.random() * Math.PI * 2 }; m._trigger3DAnim = true;
-
-    if (runs % 2 === 1) {
-      const tmp = inn.strikerIdx; inn.strikerIdx = inn.nonStrikerIdx; inn.nonStrikerIdx = tmp;
-    }
+    checkInningsEnd(showToasts);
   }
 
-  m._lastBallOverEnded = false;
-  if (inn.balls % 6 === 0) {
-    m._lastBallOverEnded = true;
-    inn.overRuns.push(inn.currOverRuns);
-    inn.currOverRuns = 0;
-    const tmp = inn.strikerIdx; inn.strikerIdx = inn.nonStrikerIdx; inn.nonStrikerIdx = tmp;
-    const nextOverNum = Math.floor(inn.balls / 6) + 1;
-    const plannedId = (inn.batTeam !== "ABR") ? m.bowlingPlan[nextOverNum] : null;
-    if (plannedId && inn.bowlCard.some(bw => bw.id === plannedId)) {
-      inn.currBowlerId = plannedId;
+  function changeBowler(newIdx) {
+    const inn = currentInn();
+    if (!inn || isAnimating) return;
+    if (inn.balls % 6 !== 0) { window.App.toast('Bowler can only be changed at the start of an over!'); return; }
+    inn.bowlerIdx = parseInt(newIdx, 10) || 0;
+    const b = inn.bowlingOrder[inn.bowlerIdx];
+    tactics.selectedVarId = (b.bowlSkills && b.bowlSkills[0]) || 1;
+    render();
+  }
+
+  function takeDRS() {
+    if (!match || !match.pendingDRS) return;
+    const inn = currentInn();
+    if (inn.drsLeftBat <= 0) return;
+    const drs = match.pendingDRS;
+    match.pendingDRS = null;
+
+    const overturned = Math.random() < 0.42;
+    const umpiresCall = !overturned && Math.random() < 0.35;
+    if (!overturned && !umpiresCall) inn.drsLeftBat -= 1;
+
+    const pitching = 'IN LINE';
+    const impact = overturned ? 'OUTSIDE OFF' : (umpiresCall ? "UMPIRE'S CALL" : 'IN LINE');
+    const wickets = overturned ? 'MISSING STUMPS' : 'HITTING STUMPS';
+
+    if (overturned) {
+      inn.wickets = Math.max(0, inn.wickets - 1);
+      inn.fow.pop();
+      const batSt = inn.batStats[drs.batterId];
+      const bowlSt = inn.bowlStats[drs.bowlerId];
+      batSt.out = false; batSt.dismissal = ''; batSt.onCrease = true;
+      if (bowlSt && bowlSt.wickets > 0) bowlSt.wickets -= 1;
+
+      const restoredIdx = inn.battingOrder.findIndex(p => p.id === drs.batterId);
+      if (inn.strikerIdx !== restoredIdx) {
+        const tempNext = inn.battingOrder[inn.strikerIdx];
+        if (tempNext && inn.batStats[tempNext.id].balls === 0) {
+          inn.batStats[tempNext.id].batted = false;
+          inn.batStats[tempNext.id].onCrease = false;
+          inn.nextBatIdx = Math.max(2, inn.nextBatIdx - 1);
+        }
+        inn.strikerIdx = restoredIdx;
+      }
+      pushComm(`DRS OVERTURNED! Third Umpire says NOT OUT — Batter survives!`, 'c4');
     } else {
-      const eligible = inn.bowlCard.filter(bw => bw.bowlSub !== "Doesn't Bowl");
-      const pool = eligible.length >= 2 ? eligible : inn.bowlCard.slice(-5);
-      const nextB = pool[Math.floor(inn.balls / 6) % pool.length];
-      if (nextB) inn.currBowlerId = nextB.id;
+      pushComm(`DRS UPHELD! ${umpiresCall ? "Umpire's Call (Review Retained)." : 'Original decision stands (Review Lost).'}`, 'cW');
     }
+
+    const html = `
+      <div style="text-align:center;">
+        <div class="stat-label">THIRD UMPIRE — BALL TRACKING (2D HAWK-EYE)</div>
+        <div class="grid-3" style="margin:12px 0;">
+          <div class="stat-box"><div class="stat-label">Pitching</div><div style="color:#4ade80;font-weight:800;">${pitching}</div></div>
+          <div class="stat-box"><div class="stat-label">Impact</div><div style="color:${overturned ? '#4ade80' : '#facc15'};font-weight:800;">${impact}</div></div>
+          <div class="stat-box"><div class="stat-label">Wickets</div><div style="color:${overturned ? '#4ade80' : '#ef4444'};font-weight:800;">${wickets}</div></div>
+        </div>
+        <div style="font-size:24px;font-weight:900;padding:12px;border-radius:10px;background:${overturned ? '#14532d' : '#7f1d1d'};color:#fff;">
+          ${overturned ? 'DECISION OVERTURNED — NOT OUT!' : 'ORIGINAL DECISION — OUT!'}
+        </div>
+        <p class="card-sub" style="margin-top:8px;">Reviews Remaining: ${inn.drsLeftBat}</p>
+        <button class="btn btn-primary" style="margin-top:12px;" onclick="window.App.closeModal()">Back to 2D Pitch</button>
+      </div>
+    `;
+    window.App.openModal('DRS Ball-Tracking Review', html);
+    render();
   }
 
-  const target = m.currInn === 1 ? m.innings[0].runs + 1 : null;
-  const innOver = inn.wkts >= 10 || inn.balls >= m.maxOvers * 6 || (target && inn.runs >= target);
-
-  if (innOver) {
-    if (m.currInn === 0) {
-      const xiBat2 = inn.bowlTeam === m.teamA ? m.xiA : m.xiB;
-      const xiBowl2 = inn.batTeam === m.teamA ? m.xiA : m.xiB;
-      m.innings.push(makeInnings(inn.bowlTeam, inn.batTeam, xiBat2, xiBowl2));
-      m.currInn = 1;
-      m._lastBallInningsEnded = true;
-      m.bowlingPlan = {};
-      showToast(`Innings Break! Target: ${inn.runs + 1}`);
-    } else {
-      finishLiveMatch();
-      return;
-    }
+  function declareTestInnings() {
+    if (!match || match.format !== 'TEST' || match.status === 'FINISHED') return;
+    const inn = currentInn();
+    inn.declared = true;
+    pushComm(`${inn.batTeam.name} have DECLARED at ${inn.runs}/${inn.wickets}!`, 'c6');
+    checkInningsEnd(true);
+    render();
   }
 
-  if (!fromAuto) {
-    if (!triggerAICheck()) renderLiveMatchUI();
-  }
-}
+  function checkInningsEnd(showToasts) {
+    const inn = currentInn();
+    const maxBalls = inn.maxOvers * 6;
+    const allOut = inn.wickets >= (match.superOver ? 2 : 10);
+    const ballsDone = inn.balls >= maxBalls;
+    const chased = inn.target !== null && inn.runs >= inn.target;
+    if (!(allOut || ballsDone || chased || inn.declared)) return;
 
-function playOver() {
-  for (let i = 0; i < 6; i++) {
-    if (!LIVE_MATCH || LIVE_MATCH.stage !== "live" || LIVE_MATCH.aiPrompt) break;
-    playBall(true);
-  }
-  if (LIVE_MATCH && !triggerAICheck()) renderLiveMatchUI();
-}
-
-function toggleAutoSim() {
-  if (!LIVE_MATCH || LIVE_MATCH.stage !== "live") return;
-  if (LIVE_MATCH.autoSimRunning) {
-    stopAutoSim();
-    renderLiveMatchUI();
-  } else {
-    LIVE_MATCH.autoSimRunning = true;
-    LIVE_MATCH.pausedForAI = false;
-    renderLiveMatchUI();
-    scheduleNextAutoSimBall();
-  }
-}
-
-function setOverBowlerPlan(overNum, bowlerId) {
-  if (!LIVE_MATCH) return;
-  if (!bowlerId) delete LIVE_MATCH.bowlingPlan[overNum];
-  else LIVE_MATCH.bowlingPlan[overNum] = bowlerId;
-  const inn = LIVE_MATCH.innings[LIVE_MATCH.currInn];
-  const currOv = Math.floor(inn.balls / 6) + 1;
-  if (overNum === currOv && inn.balls % 6 === 0 && bowlerId) {
-    inn.currBowlerId = bowlerId;
-  }
-  renderLiveMatchUI();
-}
-
-function autoFillBowlingPlan() {
-  if (!LIVE_MATCH) return;
-  const inn = LIVE_MATCH.innings[LIVE_MATCH.currInn];
-  const eligible = inn.bowlCard.filter(bw => bw.bowlSub !== "Doesn't Bowl");
-  const pool = eligible.length >= 2 ? eligible : inn.bowlCard.slice(-5);
-  const maxPlan = Math.min(10, LIVE_MATCH.maxOvers);
-  for (let ov = 1; ov <= maxPlan; ov++) {
-    LIVE_MATCH.bowlingPlan[ov] = pool[(ov - 1) % pool.length].id;
-  }
-  const currOv = Math.floor(inn.balls / 6) + 1;
-  if (inn.balls % 6 === 0 && LIVE_MATCH.bowlingPlan[currOv]) {
-    inn.currBowlerId = LIVE_MATCH.bowlingPlan[currOv];
-  }
-  LIVE_MATCH.showBowlPlan = true;
-  showToast(`Assigned bowlers for Overs 1–${maxPlan}!`);
-  renderLiveMatchUI();
-}
-
-function scheduleNextAutoSimBall() {
-  clearTimeout(autoSimTimer);
-  if (!LIVE_MATCH || !LIVE_MATCH.autoSimRunning || LIVE_MATCH.stage !== "live" || LIVE_MATCH.pausedForAI) return;
-  const delay = LIVE_MATCH.autoSimStopMode === "innings"
-    ? (LIVE_MATCH.viewMode === "3d" ? 420 : 90)
-    : (LIVE_MATCH.viewMode === "3d" ? 800 : 180);
-
-  autoSimTimer = setTimeout(() => {
-    if (!LIVE_MATCH || !LIVE_MATCH.autoSimRunning || LIVE_MATCH.stage !== "live") return;
-    playBall(true);
-    if (!LIVE_MATCH || LIVE_MATCH.stage !== "live") return;
-
-    const mode = LIVE_MATCH.autoSimStopMode || "innings";
-    const inn = LIVE_MATCH.innings[LIVE_MATCH.currInn];
-    const completedOvers = Math.floor(inn.balls / 6);
-
-    // 1. Always stop cleanly at Innings Break
-    if (LIVE_MATCH._lastBallInningsEnded) {
-      stopAutoSim();
-      renderLiveMatchUI();
-      showToast("🏁 Innings Complete! Auto-Sim Stopped.");
-      return;
-    }
-    // 2. Stop on Wicket
-    if (mode === "wicket" && LIVE_MATCH._lastBallWicket) {
-      stopAutoSim();
-      renderLiveMatchUI();
-      showToast("☝️ Wicket Fallen! Auto-Sim Paused.");
-      return;
-    }
-    // 3. Stop after 1 Over
-    if (mode === "over" && LIVE_MATCH._lastBallOverEnded) {
-      stopAutoSim();
-      renderLiveMatchUI();
-      showToast("1️⃣ Over Complete! Auto-Sim Paused.");
-      return;
-    }
-    // 4. Stop after Assigned Overs (Bowling Plan)
-    if (mode === "plan" && LIVE_MATCH._lastBallOverEnded) {
-      const plannedNums = Object.keys(LIVE_MATCH.bowlingPlan).map(Number);
-      const targetOver = plannedNums.length > 0 ? Math.max(...plannedNums) : 1;
-      if (completedOvers >= targetOver) {
-        stopAutoSim();
-        renderLiveMatchUI();
-        showToast(`📋 Assigned ${targetOver} Overs Complete! Auto-Sim Paused.`);
+    if (match.superOver) {
+      if (match.curInnIdx === 2) {
+        const prev = match.innings[2];
+        const nextBat = prev.bowlTeam, nextBowl = prev.batTeam;
+        const nextBatXI = nextBat.id === match.teamA.id ? match.teamAXI : match.teamBXI;
+        const nextBowlXI = nextBowl.id === match.teamA.id ? match.teamAXI : match.teamBXI;
+        match.innings.push(buildInnings(nextBat, nextBowl, nextBatXI, nextBowlXI, 1, prev.runs + 1));
+        match.curInnIdx = 3;
+        pushComm(`SUPER OVER CHASE: ${nextBat.name} need ${prev.runs + 1} runs in 1 over!`, 'c6');
+        return;
+      } else {
+        const s1 = match.innings[2], s2 = match.innings[3];
+        const winner = s2.runs > s1.runs ? s2.batTeam : (s1.runs > s2.runs ? s1.batTeam : s2.batTeam);
+        finishMatch(winner.id, `${winner.name} won the SUPER OVER thriller!`);
         return;
       }
     }
 
-    if (triggerAICheck()) return;
-    renderLiveMatchUI();
-    scheduleNextAutoSimBall();
-  }, delay);
-}
+    if (match.format !== 'TEST') {
+      if (match.curInnIdx === 0) {
+        const nextBat = inn.bowlTeam, nextBowl = inn.batTeam;
+        const nextBatXI = nextBat.id === match.teamA.id ? match.teamAXI : match.teamBXI;
+        const nextBowlXI = nextBowl.id === match.teamA.id ? match.teamAXI : match.teamBXI;
+        match.innings.push(buildInnings(nextBat, nextBowl, nextBatXI, nextBowlXI, match.maxOvers, inn.runs + 1));
+        match.curInnIdx = 1;
+        tactics.selectedShotId = 'AUTO';
+        tactics.selectedVarId = 1;
+        pushComm(`INNINGS BREAK: ${nextBat.name} need ${inn.runs + 1} runs to win in ${match.maxOvers} overs.`, 'c4');
+        if (showToasts) window.App.toast(`Target: ${inn.runs + 1} runs in ${match.maxOvers} overs!`);
+        return;
+      } else {
+        const inn1 = match.innings[0], inn2 = match.innings[1], target = inn2.target;
+        if (inn2.runs >= target) finishMatch(inn2.batTeam.id, `${inn2.batTeam.name} won by ${10 - inn2.wickets} wickets!`);
+        else if (inn2.runs === target - 1) {
+          match.superOver = true; match.status = 'SUPER_OVER';
+          const sBat = inn2.batTeam, sBowl = inn1.batTeam;
+          const sBatXI = sBat.id === match.teamA.id ? match.teamAXI : match.teamBXI;
+          const sBowlXI = sBowl.id === match.teamA.id ? match.teamAXI : match.teamBXI;
+          match.innings.push(buildInnings(sBat, sBowl, sBatXI, sBowlXI, 1, null));
+          match.curInnIdx = 2;
+          pushComm(`MATCH TIED! Launching 1-Over SUPER OVER!`, 'c6');
+          if (showToasts) window.App.toast('MATCH TIED! SUPER OVER BEGINS!');
+        } else {
+          finishMatch(inn1.batTeam.id, `${inn1.batTeam.name} won by ${(target - 1) - inn2.runs} runs!`);
+        }
+        return;
+      }
+    }
 
-function stopAutoSim() {
-  clearTimeout(autoSimTimer);
-  if (LIVE_MATCH) {
-    LIVE_MATCH.autoSimRunning = false;
-    LIVE_MATCH.pausedForAI = false;
+    if (match.curInnIdx < 3) {
+      const idx = match.curInnIdx, i0 = match.innings[0], i1 = match.innings[1];
+      let nextBat = inn.bowlTeam, nextBowl = inn.batTeam, target = null;
+      if (idx === 1 && i0.runs - i1.runs >= 200) {
+        nextBat = i1.batTeam; nextBowl = i0.batTeam;
+        pushComm(`FOLLOW-ON ENFORCED! ${nextBat.name} bat again trailing by ${i0.runs - i1.runs}.`, 'c6');
+      }
+      if (idx === 2) {
+        const team1Id = i0.batTeam.id;
+        const t1Total = match.innings.filter(x => x.batTeam.id === team1Id).reduce((a, b) => a + b.runs, 0);
+        const t2Total = match.innings.filter(x => x.batTeam.id !== team1Id).reduce((a, b) => a + b.runs, 0);
+        if (nextBat.id === team1Id) {
+          if (t1Total > t2Total) { finishMatch(team1Id, `${i0.batTeam.name} won by an innings and ${t1Total - t2Total} runs!`); return; }
+          target = (t2Total - t1Total) + 1;
+        } else {
+          if (t2Total > t1Total) { finishMatch(nextBat.id, `${nextBat.name} won by an innings and ${t2Total - t1Total} runs!`); return; }
+          target = (t1Total - t2Total) + 1;
+        }
+      }
+      const nextBatXI = nextBat.id === match.teamA.id ? match.teamAXI : match.teamBXI;
+      const nextBowlXI = nextBowl.id === match.teamA.id ? match.teamAXI : match.teamBXI;
+      match.innings.push(buildInnings(nextBat, nextBowl, nextBatXI, nextBowlXI, match.maxOvers, target));
+      match.curInnIdx = idx + 1;
+      pushComm(`TEST INNINGS ${match.curInnIdx + 1}: ${nextBat.name} come out to bat${target ? ` (Target: ${target})` : ''}.`, 'c4');
+    } else {
+      const last = match.innings[3];
+      if (last.target && last.runs >= last.target) finishMatch(last.batTeam.id, `${last.batTeam.name} won the Test by ${10 - last.wickets} wickets!`);
+      else if (last.wickets >= 10) finishMatch(last.bowlTeam.id, `${last.bowlTeam.name} won the Test by ${(last.target - 1) - last.runs} runs!`);
+      else finishMatch('DRAW', '5-Day Test Match ended in a hard-fought DRAW!');
+    }
   }
-}
 
-function finishLiveMatch() {
-  stopAutoSim();
-  const m = LIVE_MATCH;
-  m.stage = "finished";
-  const i1 = m.innings[0], i2 = m.innings[1];
-  let winner = "TIE";
-  if (i2.runs > i1.runs) {
-    winner = i2.batTeam;
-    m.resultText = `${i2.batTeam} won by ${10 - i2.wkts} wickets`;
-  } else if (i1.runs > i2.runs) {
-    winner = i1.batTeam;
-    m.resultText = `${i1.batTeam} won by ${i1.runs - i2.runs} runs`;
-  } else {
-    m.resultText = "Match Tied!";
+  function finishMatch(winnerId, resultText) {
+    match.status = 'FINISHED'; match.winnerId = winnerId; match.resultText = resultText;
+    pushComm(`FULL TIME: ${resultText}`, 'c6');
+    persistMatchStats();
+    window.App.toast(resultText);
+    if (typeof match.onFinish === 'function') match.onFinish(match);
+    window.App.saveAndRefreshHeader();
   }
 
-  const hKey = getH2HKey(m.teamA, m.teamB, m.format);
-  if (!STATE.h2h[hKey]) STATE.h2h[hKey] = { m: 0, wA: 0, wB: 0, t: 0 };
-  STATE.h2h[hKey].m++;
-  if (winner === m.teamA) STATE.h2h[hKey].wA++;
-  else if (winner === m.teamB) STATE.h2h[hKey].wB++;
-  else STATE.h2h[hKey].t++;
+  function persistMatchStats() {
+    const state = window.App.state;
+    const playerMap = new Map(state.players.map(p => [p.id, p]));
+    const countedMatch = new Set();
 
-  const fmt = m.format;
-  m.innings.forEach(inn => {
-    inn.batCard.forEach(b => {
-      if (b.balls === 0 && !b.out) return;
-      const p = getPlayerObj(b.id);
-      if (!p) return;
-      const st = p.stats[fmt];
-      st.m++; st.runs += b.runs; st.balls += b.balls; st.fours += b.fours; st.sixes += b.sixes;
-      if (b.runs > st.hs) st.hs = b.runs;
-      p.logs.unshift({ date: new Date().toISOString().slice(0,10), match: m.title, fmt, bat: `${b.runs}(${b.balls})`, bowl: "-" });
-      if (p.logs.length > 30) p.logs.pop();
+    match.innings.forEach((inn, iIdx) => {
+      if (match.superOver && iIdx >= 2) return;
+      if (inn.runs > state.records.highestTeam.val) {
+        state.records.highestTeam = { val: inn.runs, team: inn.batTeam.name, vs: inn.bowlTeam.name, format: match.format };
+      }
+
+      inn.battingOrder.forEach(bp => {
+        const p = playerMap.get(bp.id);
+        const st = inn.batStats[bp.id];
+        if (!p || !st) return;
+        if (!countedMatch.has(p.id)) {
+          p.career.matches += 1;
+          if (match.isAcl) p.career.aclMatches += 1;
+          countedMatch.add(p.id);
+        }
+        p.career.runs += st.runs; p.career.balls += st.balls; p.career.fours += st.fours; p.career.sixes += st.sixes;
+        if (match.isAcl) p.career.aclRuns += st.runs;
+        if (st.runs > p.career.hs) p.career.hs = st.runs;
+        if (st.runs >= 100) p.career.hundreds += 1;
+        else if (st.runs >= 50) p.career.fifties += 1;
+        if (st.runs >= 45) p.form = Math.min(99, p.form + 4);
+        else if (st.out && st.runs < 8) p.form = Math.max(40, p.form - 3);
+
+        if (st.runs > state.records.highestScore.val) state.records.highestScore = { val: st.runs, player: p.name, vs: inn.bowlTeam.code, format: match.format };
+        if (st.runs >= 50 && st.balls < state.records.fastestFifty.balls) state.records.fastestFifty = { balls: st.balls, player: p.name, format: match.format };
+        if (st.runs >= 100 && st.balls < state.records.fastestHundred.balls) state.records.fastestHundred = { balls: st.balls, player: p.name, format: match.format };
+      });
+
+      inn.bowlingOrder.forEach(bp => {
+        const p = playerMap.get(bp.id);
+        const st = inn.bowlStats[bp.id];
+        if (!p || !st || st.balls === 0) return;
+        p.career.wickets += st.wickets; p.career.oversBalls += st.balls; p.career.runsConceded += st.runs;
+        if (match.isAcl) p.career.aclWickets += st.wickets;
+        if (st.wickets >= 5) p.career.fiveWkts += 1;
+        if (st.wickets > p.career.bestWkts || (st.wickets === p.career.bestWkts && st.runs < p.career.bestRuns)) {
+          p.career.bestWkts = st.wickets; p.career.bestRuns = st.runs;
+        }
+        if (st.wickets > state.records.bestBowling.wkts || (st.wickets === state.records.bestBowling.wkts && st.runs < state.records.bestBowling.runs)) {
+          state.records.bestBowling = { wkts: st.wickets, runs: st.runs, player: p.name, vs: inn.batTeam.code, format: match.format };
+        }
+        if (st.wickets >= 3) p.form = Math.min(99, p.form + 4);
+      });
     });
-    inn.bowlCard.forEach(bw => {
-      if (bw.balls === 0) return;
-      const p = getPlayerObj(bw.id);
-      if (!p) return;
-      const st = p.stats[fmt];
-      st.wkts += bw.wkts; st.runsConceded += bw.runs;
-      if (bw.wkts >= 5) st.w5++;
-      if (bw.wkts >= 10) st.w10++;
-      if (p.logs[0] && p.logs[0].match === m.title) p.logs[0].bowl = `${bw.wkts}/${bw.runs}`;
-      else p.logs.unshift({ date: new Date().toISOString().slice(0,10), match: m.title, fmt, bat: "-", bowl: `${bw.wkts}/${bw.runs}` });
+
+    const userWon = match.winnerId === match.userTeamId;
+    if (userWon) {
+      state.morale = Math.min(100, state.morale + 4);
+      state.fanSupport = Math.min(100, state.fanSupport + 3);
+      state.boardTrust = Math.min(100, state.boardTrust + 2);
+      if (state.activeSponsor) {
+        state.activeSponsor.winsDone += 1;
+        if (state.activeSponsor.winsDone === state.activeSponsor.winsNeeded) {
+          state.budget += state.activeSponsor.bonus;
+          window.MailSystem.pushMail('SPONSOR', `Sponsor Bonus Unlocked (+₹${state.activeSponsor.bonus} Cr)!`,
+            `${state.activeSponsor.name} target poora hone par ₹${state.activeSponsor.bonus} Cr credit ho gaye hain!`);
+        }
+      }
+    } else if (match.winnerId !== 'DRAW') {
+      state.morale = Math.max(25, state.morale - 4);
+      state.fanSupport = Math.max(25, state.fanSupport - 2);
+    }
+
+    if (!match.isAcl && state.rankings[match.format]) {
+      const list = state.rankings[match.format];
+      const wObj = list.find(x => x.id === match.winnerId);
+      const lId = match.winnerId === match.teamA.id ? match.teamB.id : match.teamA.id;
+      const lObj = list.find(x => x.id === lId);
+      if (wObj) { wObj.rating = Math.min(140, wObj.rating + 2); wObj.matches += 1; }
+      if (lObj && match.winnerId !== 'DRAW') { lObj.rating = Math.max(30, lObj.rating - 2); lObj.matches += 1; }
+      list.sort((a, b) => b.rating - a.rating);
+
+      if (match.format === 'TEST') {
+        [match.teamA.id, match.teamB.id].forEach(tid => {
+          const row = state.wtcTable.find(x => x.id === tid);
+          if (!row) return;
+          row.p += 1;
+          if (match.winnerId === tid) { row.w += 1; row.pts += 12; }
+          else if (match.winnerId === 'DRAW') { row.d += 1; row.pts += 4; }
+          else { row.l += 1; }
+          row.pct = Number(((row.pts / (row.p * 12)) * 100).toFixed(1));
+        });
+        state.wtcTable.sort((a, b) => b.pct - a.pct);
+      }
+    }
+
+    if (window.MailSystem) window.MailSystem.triggerPostMatchEvent(match, userWon);
+  }
+
+  function simBalls(count) {
+    if (!match || match.status === 'FINISHED' || isAnimating) return;
+    const startInn = match.curInnIdx;
+    for (let i = 0; i < count; i++) {
+      if (match.status === 'FINISHED' || match.curInnIdx !== startInn) break;
+      const inn = currentInn();
+      const striker = inn.battingOrder[inn.strikerIdx];
+      const bowler = inn.bowlingOrder[inn.bowlerIdx];
+      const res = computeBallOutcome(inn, striker, bowler, false);
+      const angle = ((res.shot.deg + (Math.random() - 0.5) * 14) * Math.PI) / 180;
+      const dist = res.outcome === 6 ? 1.08 : (res.outcome === 4 ? 1.0 : 0.62);
+      applyBallResult(res, { angle, tx: 360 + Math.cos(angle) * 320 * dist, ty: 247 + Math.sin(angle) * 222 * dist }, false);
+    }
+    window.App.saveAndRefreshHeader();
+    render();
+  }
+
+  function simInnings() {
+    if (!match || match.status === 'FINISHED' || isAnimating) return;
+    const startInn = match.curInnIdx;
+    let safety = 650;
+    while (match.status !== 'FINISHED' && match.curInnIdx === startInn && safety-- > 0) simBalls(6);
+    render();
+  }
+
+  function simFullMatch() {
+    if (!match || match.status === 'FINISHED' || isAnimating) return;
+    let safety = 2600;
+    while (match.status !== 'FINISHED' && safety-- > 0) {
+      const inn = currentInn();
+      const striker = inn.battingOrder[inn.strikerIdx];
+      const bowler = inn.bowlingOrder[inn.bowlerIdx];
+      const res = computeBallOutcome(inn, striker, bowler, false);
+      const angle = ((res.shot.deg + (Math.random() - 0.5) * 14) * Math.PI) / 180;
+      applyBallResult(res, { angle, tx: 360 + Math.cos(angle) * 240, ty: 247 + Math.sin(angle) * 160 }, false);
+    }
+    render();
+  }
+
+  function quickSimFixture(teamA, teamB, teamAXI, teamBXI, format) {
+    const overs = getFormatOvers(format);
+    const simTeam = (batXI, bowlXI, maxOv, target) => {
+      let runs = 0, wkts = 0, balls = 0;
+      const batAvg = batXI.reduce((s, p) => s + p.bat, 0) / batXI.length;
+      const bowlAvg = bowlXI.slice(0, 5).reduce((s, p) => s + p.bowl, 0) / Math.min(5, bowlXI.length);
+      const edge = (batAvg - bowlAvg) / 140;
+      const maxB = maxOv * 6;
+      const bRuns = {}, bWkts = {};
+      let sIdx = 0;
+
+      while (balls < maxB && wkts < 10) {
+        if (target && runs >= target) break;
+        balls++;
+        const batter = batXI[Math.min(sIdx, batXI.length - 1)];
+        const bowler = bowlXI[Math.floor((balls - 1) / 6) % Math.min(5, bowlXI.length)];
+        const wP = (format === 'T10' ? 0.065 : 0.05) * (1 - edge);
+        if (Math.random() < wP) { wkts++; sIdx++; bWkts[bowler.id] = (bWkts[bowler.id] || 0) + 1; }
+        else {
+          const rRoll = Math.random();
+          const agg = format === 'T10' ? 1.32 : (format === 'T20I' ? 1.08 : 0.92);
+          let r = 0;
+          if (rRoll < 0.06 * agg * (1 + edge)) r = 6;
+          else if (rRoll < 0.19 * agg * (1 + edge)) r = 4;
+          else if (rRoll < 0.29) r = 2;
+          else if (rRoll < 0.62) r = 1;
+          runs += r; bRuns[batter.id] = (bRuns[batter.id] || 0) + r;
+        }
+      }
+      return { runs, wkts, balls, oversFaced: wkts >= 10 ? maxOv : balls / 6, bRuns, bWkts };
+    };
+
+    const i1 = simTeam(teamAXI, teamBXI, overs, null);
+    const i2 = simTeam(teamBXI, teamAXI, overs, i1.runs + 1);
+    let winnerId = i2.runs > i1.runs ? teamB.id : (i1.runs > i2.runs ? teamA.id : (Math.random() < 0.5 ? teamA.id : teamB.id));
+    return { winnerId, i1, i2, summary: `${teamA.code} ${i1.runs}/${i1.wkts} vs ${teamB.code} ${i2.runs}/${i2.wkts}` };
+  }
+
+  function setTactic(key, val) {
+    tactics[key] = val;
+    if (key === 'field') window.Match2D.setField(val);
+    if (key === 'selectedVarId' && match) {
+      const inn = currentInn();
+      const b = inn.bowlingOrder[inn.bowlerIdx];
+      const v = window.GameData.getBowlerVariations(b.bowlType).find(x => x.id === val);
+      if (v && v.defLen) tactics.bowlLength = v.defLen;
+    }
+    render();
+  }
+
+  function setSubTab(t) { subTab = t; render(); }
+  function toggleWagon() { window.Match2D.toggleWagon(); render(); }
+  function togglePitchDots() { window.Match2D.togglePitchDots(); render(); }
+
+  function render() {
+    const root = document.getElementById('tab-match');
+    if (!root) return;
+
+    if (!match) {
+      const state = window.App.state;
+      const nationOpts = state.nations.map(n => `<option value="${n.id}">${n.name} (${n.code})</option>`).join('');
+      root.innerHTML = `
+        <div class="hero">
+          <div>
+            <h2>2D Live Match Center (Skills & Maps Pro)</h2>
+            <p>RHB/LHB 12-Shot Selector • Off-Spin, Leg-Spin, Fast & Medium Variations • Saved Shot Map & Bowler Pitch Map!</p>
+          </div>
+          <span class="pill pill-green">2D Dot Engine Ready</span>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">Quick Exhibition Match Setup</div></div>
+          <div class="grid-3">
+            <div class="form-row">
+              <label>Format</label>
+              <select id="qm-format">
+                <option value="T10">T10 Blitz (10 Overs)</option>
+                <option value="T20I" selected>T20 International (20 Overs)</option>
+                <option value="ODI">One Day International (50 Overs)</option>
+                <option value="TEST">5-Day Test Match</option>
+              </select>
+            </div>
+            <div class="form-row"><label>Your Team</label><select id="qm-teamA">${nationOpts}</select></div>
+            <div class="form-row"><label>Opponent</label><select id="qm-teamB">${nationOpts}</select></div>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="window.MatchEngine.startQuickExhibition()">Proceed to Pitch Report & Toss</button>
+        </div>
+      `;
+      const selA = document.getElementById('qm-teamA'), selB = document.getElementById('qm-teamB');
+      if (selA) selA.value = state.userNation;
+      if (selB) selB.value = state.userNation === 'IND' ? 'AUS' : 'IND';
+      return;
+    }
+
+    const inn = currentInn();
+    const striker = inn.battingOrder[inn.strikerIdx];
+    const nonStriker = inn.battingOrder[inn.nonStrikerIdx];
+    const bowler = inn.bowlingOrder[inn.bowlerIdx];
+    window.GameData.assignDefaultSkills(striker);
+    window.GameData.assignDefaultSkills(bowler);
+
+    const sSt = inn.batStats[striker.id], nsSt = inn.batStats[nonStriker.id], bSt = inn.bowlStats[bowler.id];
+    const crr = inn.balls > 0 ? ((inn.runs / inn.balls) * 6).toFixed(2) : '0.00';
+    const ballsRem = Math.max(0, inn.maxOvers * 6 - inn.balls);
+    const needRuns = inn.target ? Math.max(0, inn.target - inn.runs) : null;
+    const rrr = needRuns !== null && ballsRem > 0 ? ((needRuns / ballsRem) * 6).toFixed(2) : null;
+    const userBat = isUserBatting();
+
+    const allShots = window.GameData.getShotCatalog(striker.batHand);
+    const strikerShots = allShots.filter(s => striker.batSkills.includes(s.id));
+    if (tactics.selectedShotId !== 'AUTO' && !striker.batSkills.includes(tactics.selectedShotId)) tactics.selectedShotId = 'AUTO';
+
+    const allVars = window.GameData.getBowlerVariations(bowler.bowlType);
+    const bowlerVars = allVars.filter(v => bowler.bowlSkills.includes(v.id));
+    if (!bowler.bowlSkills.includes(tactics.selectedVarId)) tactics.selectedVarId = bowlerVars[0] ? bowlerVars[0].id : 1;
+
+    const overChips = inn.thisOver.map(b => {
+      const cls = b === '4' ? 'b4' : (b === '6' ? 'b6' : (b === 'W' ? 'bW' : ''));
+      return `<span class="ball-chip ${cls}">${b}</span>`;
+    }).join('') || '<span class="card-sub">New Over</span>';
+
+    const commHtml = match.commentary.slice(0, 18).map(c => {
+      if (typeof c === 'string') return `<div class="comm-item">${c}</div>`;
+      return `<div class="comm-item ${c.tag || ''}">${c.text}</div>`;
+    }).join('');
+
+    const varStats = {};
+    inn.pitchMap.forEach(pt => {
+      const k = pt.varName;
+      if (!varStats[k]) varStats[k] = { b: 0, w: 0, r: 0 };
+      varStats[k].b += 1;
+      if (pt.outcome === 'W') varStats[k].w += 1;
+      else if (typeof pt.outcome === 'number') varStats[k].r += pt.outcome;
     });
-  });
 
-  if (typeof m.onComplete === "function") m.onComplete({ winner, resultText: m.resultText, i1, i2 });
-  saveState();
-  renderLiveMatchUI();
-}
+    root.innerHTML = `
+      <div class="subtabs">
+        <button class="subtab ${subTab === 'live' ? 'active' : ''}" onclick="window.MatchEngine.setSubTab('live')">2D Live Pitch</button>
+        <button class="subtab ${subTab === 'scorecard' ? 'active' : ''}" onclick="window.MatchEngine.setSubTab('scorecard')">Full Scorecard</button>
+        <button class="subtab ${subTab === 'analytics' ? 'active' : ''}" onclick="window.MatchEngine.setSubTab('analytics')">Shot & Pitch Maps</button>
+        <button class="subtab" onclick="window.MatchEngine.exitMatch()">Exit / New Match</button>
+      </div>
 
-function closeMatchModal() {
-  stopAutoSim();
-  document.getElementById("match-modal").classList.add("hidden");
-  LIVE_MATCH = null;
-  refreshAllUI();
-}
+      ${subTab === 'live' ? `
+        <div class="match-layout">
+          <div class="canvas-shell">
+            <canvas id="pitch-canvas"></canvas>
+            <div id="canvas-banner" class="canvas-banner"></div>
+            <div class="broadcast-ticker">
+              <div>
+                <div class="score-main">
+                  <span class="team-dot" style="background:${inn.batTeam.color};"></span>
+                  ${inn.batTeam.code} ${inn.runs}/${inn.wickets}
+                  <span style="font-size:13px;color:#94a3b8;font-weight:700;">(${window.ScorecardUI.fmtOvers(inn.balls)} / ${inn.maxOvers})</span>
+                </div>
+                <div class="score-meta">
+                  ${match.format}${match.format === 'TEST' ? ` • Day ${match.day} S${match.session}` : ''} • CRR: ${crr}
+                  ${needRuns !== null ? ` • <strong style="color:#facc15;">Need ${needRuns} in ${ballsRem}b (RRR ${rrr})</strong>` : ''}
+                  ${match.superOver ? ' • <strong style="color:#facc15;">SUPER OVER</strong>' : ''}
+                </div>
+              </div>
+              <div class="ball-bubbles">${overChips}</div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            ${match.status === 'FINISHED' ? `
+              <div class="card" style="border-color:#facc15;background:rgba(250,204,21,0.1);text-align:center;">
+                <div class="card-title" style="color:#facc15;font-size:16px;">${match.resultText}</div>
+                <div class="btn-group" style="justify-content:center;margin-top:10px;">
+                  <button class="btn btn-primary" onclick="window.MatchEngine.setSubTab('scorecard')">Full Scorecard</button>
+                  <button class="btn" onclick="window.MatchEngine.setSubTab('analytics')">Shot & Pitch Maps</button>
+                  <button class="btn btn-gold" onclick="window.MatchEngine.exitMatch()">Continue</button>
+                </div>
+              </div>
+            ` : `
+              <div class="card">
+                <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+                  <div class="stat-box" style="cursor:pointer;" onclick="window.ScorecardUI.openPlayerProfile('${striker.id}')">
+                    <div class="stat-label">Batters (P'ship: ${inn.partnershipRuns})</div>
+                    <div style="font-size:12px;margin-top:3px;">
+                      <strong>${striker.name}*</strong> <span class="mini-tag ${striker.batHand === 'LHB' ? 'lhb' : 'rhb'}">${striker.batHand}</span>: ${sSt.runs}(${sSt.balls})
+                    </div>
+                    <div style="font-size:11px;color:#94a3b8;">${nonStriker.name}: ${nsSt.runs}(${nsSt.balls})</div>
+                  </div>
+                  <div class="stat-box" style="cursor:pointer;" onclick="window.ScorecardUI.openPlayerProfile('${bowler.id}')">
+                    <div class="stat-label">Bowler • ${bowler.bowlType}</div>
+                    <div style="font-size:12px;margin-top:3px;"><strong>${bowler.name}</strong></div>
+                    <div style="font-size:11px;color:#38bdf8;">${window.ScorecardUI.fmtOvers(bSt.balls)} - ${bSt.runs} - ${bSt.wickets} (${bowlerVars.length}/${allVars.length} skills)</div>
+                  </div>
+                </div>
+
+                ${match.pendingDRS ? `
+                  <div style="background:rgba(239,68,68,0.18);border:1px solid #ef4444;border-radius:10px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <span style="font-size:12px;font-weight:700;color:#fecaca;">Close ${match.pendingDRS.wicketType} Call! Reviews: ${inn.drsLeftBat}</span>
+                    <button class="btn btn-gold btn-sm" onclick="window.MatchEngine.takeDRS()">Take DRS Review</button>
+                  </div>
+                ` : ''}
+
+                ${userBat ? `
+                  <div class="stat-label" style="margin-bottom:4px;">Batting Intent</div>
+                  <div class="tactic-grid">
+                    ${['DEFEND', 'BALANCED', 'ATTACK', 'SLOG'].map(m => `
+                      <button class="tactic-btn ${tactics.batIntent === m ? 'active' : ''}" onclick="window.MatchEngine.setTactic('batIntent','${m}')">${m}</button>
+                    `).join('')}
+                  </div>
+
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <span class="stat-label">${striker.name}'s Unlocked Shots (${striker.batHand} • ${strikerShots.length}/12)</span>
+                    <button class="btn btn-sm" style="padding:2px 7px;font-size:10px;" onclick="window.CustomUI.openSkillEditor('${striker.id}')">Edit Skills</button>
+                  </div>
+                  <div class="skill-grid">
+                    <button class="skill-chip ${tactics.selectedShotId === 'AUTO' ? 'active' : ''}" onclick="window.MatchEngine.setTactic('selectedShotId','AUTO')">
+                      AUTO (Smart Shot)
+                    </button>
+                    ${strikerShots.map(sh => `
+                      <button class="skill-chip ${tactics.selectedShotId === sh.id ? 'active' : ''}" onclick="window.MatchEngine.setTactic('selectedShotId',${sh.id})" title="${sh.desc}">
+                        #${sh.id} ${sh.name}
+                      </button>
+                    `).join('')}
+                  </div>
+                ` : `
+                  ${inn.balls % 6 === 0 ? `
+                    <div class="form-row" style="margin-bottom:6px;">
+                      <label>Choose Bowler for This Over</label>
+                      <select onchange="window.MatchEngine.changeBowler(this.value)">
+                        ${inn.bowlingOrder.map((b, i) => `
+                          <option value="${i}" ${i === inn.bowlerIdx ? 'selected' : ''}>${b.name} (${b.bowlType} • ${b.bowlSkills.length} skills • BWL ${b.bowl})</option>
+                        `).join('')}
+                      </select>
+                    </div>
+                  ` : ''}
+
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <span class="stat-label">${bowler.name}'s Variations (${bowler.bowlType} • ${bowlerVars.length}/${allVars.length})</span>
+                    <button class="btn btn-sm" style="padding:2px 7px;font-size:10px;" onclick="window.CustomUI.openSkillEditor('${bowler.id}')">Edit Skills</button>
+                  </div>
+                  <div class="skill-grid">
+                    ${bowlerVars.map(v => `
+                      <button class="skill-chip ${tactics.selectedVarId === v.id ? 'active' : ''}" onclick="window.MatchEngine.setTactic('selectedVarId',${v.id})" title="${v.desc}">
+                        #${v.id} ${v.name}
+                      </button>
+                    `).join('')}
+                  </div>
+
+                  <div class="grid-2" style="gap:6px;margin-bottom:6px;">
+                    <div>
+                      <div class="stat-label" style="margin-bottom:3px;">Length</div>
+                      <div class="tactic-grid" style="margin-bottom:0;">
+                        ${['YORKER', 'FULL', 'GOOD', 'SHORT'].map(l => `
+                          <button class="tactic-btn ${tactics.bowlLength === l ? 'active' : ''}" style="padding:5px 2px;font-size:10px;" onclick="window.MatchEngine.setTactic('bowlLength','${l}')">${l.slice(0,4)}</button>
+                        `).join('')}
+                      </div>
+                    </div>
+                    <div>
+                      <div class="stat-label" style="margin-bottom:3px;">Line</div>
+                      <div class="tactic-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:0;">
+                        ${['OFF', 'MIDDLE', 'LEG'].map(ln => `
+                          <button class="tactic-btn ${tactics.bowlLine === ln ? 'active' : ''}" style="padding:5px 2px;font-size:10px;" onclick="window.MatchEngine.setTactic('bowlLine','${ln}')">${ln === 'MIDDLE' ? 'MID' : ln}</button>
+                        `).join('')}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="stat-label" style="margin-bottom:4px;">Field Setting (2D Dots Move Live)</div>
+                  <div class="tactic-grid" style="grid-template-columns:repeat(3,1fr);">
+                    ${['ATTACKING', 'BALANCED', 'DEFENSIVE'].map(f => `
+                      <button class="tactic-btn ${tactics.field === f ? 'active' : ''}" onclick="window.MatchEngine.setTactic('field','${f}')">${f}</button>
+                    `).join('')}
+                  </div>
+                `}
+
+                <div class="btn-group" style="margin-top:8px;">
+                  <button class="btn btn-primary" style="flex:1.6;" onclick="window.MatchEngine.playBallAnimated()" ${isAnimating ? 'disabled' : ''}>
+                    ${isAnimating ? 'Ball in Play...' : (userBat ? 'Play Ball (2D)' : 'Bowl Ball (2D)')}
+                  </button>
+                  <button class="btn" onclick="window.MatchEngine.simBalls(6)" ${isAnimating ? 'disabled' : ''}>Sim Over</button>
+                  <button class="btn" onclick="window.MatchEngine.simInnings()" ${isAnimating ? 'disabled' : ''}>Sim Inn</button>
+                  <button class="btn btn-gold" onclick="window.MatchEngine.simFullMatch()" ${isAnimating ? 'disabled' : ''}>Quick Sim</button>
+                </div>
+
+                <div class="btn-group" style="margin-top:8px;justify-content:space-between;">
+                  <div class="btn-group">
+                    <button class="btn btn-sm" onclick="window.MatchEngine.toggleWagon()">Shot Map Overlay</button>
+                    <button class="btn btn-sm" onclick="window.MatchEngine.togglePitchDots()">Pitch Dots Overlay</button>
+                  </div>
+                  ${match.format === 'TEST' && userBat ? `<button class="btn btn-danger btn-sm" onclick="window.MatchEngine.declareTestInnings()">Declare</button>` : ''}
+                </div>
+              </div>
+            `}
+
+            <div class="card">
+              <div class="card-header"><div class="card-title">Live Ball-by-Ball Commentary</div></div>
+              <div class="comm-feed">${commHtml}</div>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      ${subTab === 'scorecard' ? window.ScorecardUI.renderFullScorecard(match) : ''}
+
+      ${subTab === 'analytics' ? `
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div class="card-title">Batter Shot Map — ${striker.batHand} (${inn.batTeam.code})</div></div>
+            <canvas id="wagon-canvas" class="analytics-canvas" width="380" height="310"></canvas>
+          </div>
+          <div class="card">
+            <div class="card-header"><div class="card-title">Saved Bowler Pitch Map (${inn.bowlTeam.code})</div></div>
+            <canvas id="pitchmap-canvas" class="analytics-canvas" width="380" height="250"></canvas>
+            <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:4px;">
+              ${Object.entries(varStats).map(([k, v]) => `<span class="pill pill-blue">${k}: ${v.b}b • ${v.w}W • ${v.r}R</span>`).join('') || '<span class="card-sub">Bowl deliveries to record pitch map!</span>'}
+            </div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div class="card-title">Manhattan (Runs / Over)</div></div>
+            <canvas id="manhattan-canvas" class="analytics-canvas" width="380" height="210"></canvas>
+          </div>
+          <div class="card">
+            <div class="card-header"><div class="card-title">Worm Comparison Graph</div></div>
+            <canvas id="worm-canvas" class="analytics-canvas" width="380" height="210"></canvas>
+          </div>
+        </div>
+      ` : ''}
+    `;
+
+    if (subTab === 'live') {
+      window.Match2D.attach('pitch-canvas');
+      window.Match2D.configure({
+        batColor: inn.batTeam.color,
+        batAccent: inn.batTeam.accent || '#facc15',
+        bowlColor: inn.bowlTeam.color,
+        bowlAccent: inn.bowlTeam.accent || '#ffffff',
+        pitchTint: match.pitch.tint,
+        isTest: match.format === 'TEST',
+        batHand: striker.batHand,
+        fieldPreset: tactics.field,
+        wagonShots: inn.wagonShots,
+        pitchPoints: inn.pitchMap
+      });
+    } else if (subTab === 'analytics') {
+      window.ScorecardUI.drawWagonWheel('wagon-canvas', inn.wagonShots, striker.batHand, striker.batSkills);
+      window.ScorecardUI.drawPitchMap('pitchmap-canvas', inn.pitchMap);
+      window.ScorecardUI.drawManhattan('manhattan-canvas', inn);
+      window.ScorecardUI.drawWorm('worm-canvas', match);
+    }
+  }
+
+  function startQuickExhibition() {
+    const state = window.App.state;
+    const fmt = document.getElementById('qm-format').value;
+    const idA = document.getElementById('qm-teamA').value;
+    const idB = document.getElementById('qm-teamB').value;
+    if (idA === idB) { window.App.toast('Please pick two different teams!'); return; }
+    const teamA = state.nations.find(n => n.id === idA);
+    const teamB = state.nations.find(n => n.id === idB);
+    startMatchSetup({
+      format: fmt, teamA, teamB,
+      teamAXI: pickPlayingXI(state.players, idA, false),
+      teamBXI: pickPlayingXI(state.players, idB, false),
+      isAcl: false, contextLabel: 'International Match'
+    });
+  }
+
+  function exitMatch() { match = null; isAnimating = false; render(); }
+  function hasActiveMatch() { return Boolean(match); }
+
+  return {
+    pickPlayingXI, startMatchSetup, resolveToss, launchAfterToss, playBallAnimated,
+    simBalls, simInnings, simFullMatch, quickSimFixture, changeBowler, takeDRS,
+    declareTestInnings, setTactic, setSubTab, toggleWagon, togglePitchDots,
+    startQuickExhibition, exitMatch, hasActiveMatch, render
+  };
+})();

@@ -1,227 +1,150 @@
-// ABRISTAN Cricket HQ — Storage, Auto-Migration v2.2 & 3-Slot / JSON Backup
-const STORAGE_KEY = "abristan_cricket_final_v1";
+// File: storage.js
+// 100% Offline localStorage Persistence with migrateState() (Skills, Shot Maps & Pitch Maps)
 
-let STATE = null;
+window.GameStorage = (() => {
+  const SAVE_KEY = 'ABRISTAN_CRICKET_2D_PRO_V4';
+  const OLD_KEY = 'ABRISTAN_CRICKET_2D_PRO_V3';
 
-function createFreshState() {
-  const { nations, players } = buildAllNationsAndPlayers();
-  const abrIds = players.filter(p => p.nation === "ABR").map(p => p.id);
-  const aclTeams = JSON.parse(JSON.stringify(DEFAULT_ACL_TEAMS));
-  const pool = [...players];
-  aclTeams.forEach((t, ti) => {
-    t.squad = pool.slice(ti * 11, ti * 11 + 11).map(p => p.id);
-  });
-
-  return {
-    version: 2.2,
-    funds: 555000000,
-    nations,
-    players,
-    playingXI: abrIds.slice(0, 11),
-    captainId: "abr1",
-    viceCaptainId: "abr5",
-    stadiums: JSON.parse(JSON.stringify(DEFAULT_STADIUMS)),
-    sponsors: JSON.parse(JSON.stringify(DEFAULT_SPONSORS)),
-    tours: [],
-    tournaments: { wcODI: null, wcT20: null, ctODI: null },
-    acl: { teams: aclTeams, schedule: [], activeSeason: 1, mode: "manual" },
-    h2h: {},
-    custom: {
-      flag: "",
-      nationalEmblem: "",
-      boardEmblem: "",
-      sponsorText: "MUSK",
-      jerseys: {
-        Test: { bg: "#f8fafc", accent: "#1d4ed8", text: "#1e3a8a", img: "" },
-        ODI:  { bg: "#1d4ed8", accent: "#eab308", text: "#ffffff", img: "" },
-        T20:  { bg: "#1d4ed8", accent: "#10b981", text: "#ffffff", img: "" }
-      },
-      helmet: { color: "#1e3a8a", img: "" }
-    },
-    mails: [
-      {
-        id: "m_welcome",
-        from: "ACB Secretariat <board@abristancricket.ab>",
-        subject: "Welcome to ABRISTAN Cricket HQ (555M AD Approved)",
-        body: "Board treasury of 555.00M AD is active. All 15 stadiums across 5 regions and 21-man national squad are registered.",
-        date: "2026-12-15",
-        type: "board",
-        read: false
-      }
-    ]
-  };
-}
-
-function normalizeSponsorType(t) {
-  if (t === "Title" || t === "Match / Series / Tournament") return "Match / Series / Tournament";
-  if (t === "Streaming" || t === "Streaming Partner") return "Streaming Partner";
-  return "Team Sponsor";
-}
-
-function migrateState(saved) {
-  const fresh = createFreshState();
-  if (!saved || typeof saved !== "object") return fresh;
-
-  if (typeof saved.funds === "number" && saved.funds >= 0) fresh.funds = saved.funds;
-  if (Array.isArray(saved.stadiums) && saved.stadiums.length >= 15) fresh.stadiums = saved.stadiums;
-  if (Array.isArray(saved.sponsors) && saved.sponsors.length > 0) {
-    fresh.sponsors = saved.sponsors.map(s => ({
-      id: s.id || ("sp_" + Math.random().toString(36).slice(2, 7)),
-      title: (s.title || (s.name ? s.name.split(" ")[0] : "SPONSOR")).toUpperCase(),
-      name: s.name || s.title || "Sponsor",
-      type: normalizeSponsorType(s.type),
-      value: Number(s.value) || 15
+  function createFreshState() {
+    const players = window.GameData.generateAllPlayers();
+    const nations = JSON.parse(JSON.stringify(window.GameData.NATIONS));
+    const aclTeams = JSON.parse(JSON.stringify(window.GameData.ACL_FRANCHISES)).map(t => ({
+      ...t, squad: [], retained: [], rtmLeft: 2, titles: 0
     }));
-  }
-  if (Array.isArray(saved.tours)) fresh.tours = saved.tours;
-  if (saved.tournaments) fresh.tournaments = { ...fresh.tournaments, ...saved.tournaments };
-  if (saved.acl && Array.isArray(saved.acl.teams)) fresh.acl = { ...fresh.acl, ...saved.acl };
-  if (saved.h2h) fresh.h2h = saved.h2h;
-  if (saved.custom) {
-    fresh.custom = { ...fresh.custom, ...saved.custom };
-    delete fresh.custom.sponsorLogo;
-  }
-  if (Array.isArray(saved.mails) && saved.mails.length > 0) fresh.mails = saved.mails;
 
-  if (Array.isArray(saved.players) && saved.players.length > 0) {
-    const savedMap = new Map(saved.players.map(p => [p.id, p]));
-    fresh.players = fresh.players.map(fp => {
-      const sp = savedMap.get(fp.id);
-      if (!sp) return fp;
-      let role = sp.role || fp.role;
-      if (role === "AR") role = (sp.bat >= sp.bowl) ? "Batting AR" : "Bowling AR";
-      let bowlSub = sp.bowlSub;
-      if (!BOWLING_SUBCATS.includes(bowlSub)) bowlSub = fp.bowlSub;
-      if ((saved.version || 0) < 2.1 && (role === "BAT" || role === "WK") && fp.bowlSub === "Doesn't Bowl") {
-        bowlSub = "Doesn't Bowl";
-      }
-      return {
-        ...fp,
-        ...sp,
-        role,
-        batStyle: sp.batStyle || fp.batStyle,
-        batType: BAT_TYPES.includes(sp.batType) ? sp.batType : fp.batType,
-        bowlSub,
-        batWeakPoint: sp.batWeakPoint || fp.batWeakPoint,
-        bowlWeakPoint: sp.bowlWeakPoint || fp.bowlWeakPoint,
-        stats: sp.stats || fp.stats,
-        logs: Array.isArray(sp.logs) ? sp.logs : []
-      };
+    const makeRankings = (offset) => nations.map((n, i) => ({
+      id: n.id,
+      rating: Math.max(40, n.tier + 25 - Math.floor(i * 1.1) + ((i + offset) % 4)),
+      points: 1000 + (20 - i) * 60,
+      matches: 15
+    })).sort((a, b) => b.rating - a.rating);
+
+    return {
+      version: 4,
+      season: 2026,
+      week: 1,
+      userNation: 'ABR',
+      userAclTeam: 'ACL_ROY',
+      budget: 120,
+      morale: 82,
+      boardTrust: 78,
+      fanSupport: 84,
+      activeSponsor: { name: 'Abristan Telecom', bonus: 15, target: 'Win 3 matches this season', winsNeeded: 3, winsDone: 0 },
+      nations,
+      players,
+      aclTeams,
+      rankings: {
+        T20I: makeRankings(1),
+        ODI: makeRankings(2),
+        TEST: makeRankings(3)
+      },
+      wtcTable: nations.slice(0, 9).map(n => ({ id: n.id, p: 0, w: 0, l: 0, d: 0, pts: 0, pct: 0 })),
+      records: {
+        highestScore: { val: 0, player: '-', vs: '-', format: '-' },
+        bestBowling: { wkts: 0, runs: 999, player: '-', vs: '-', format: '-' },
+        highestTeam: { val: 0, team: '-', vs: '-', format: '-' },
+        fastestFifty: { balls: 99, player: '-', format: '-' },
+        fastestHundred: { balls: 199, player: '-', format: '-' },
+        worldCupChampions: [],
+        aclChampions: [],
+        ctChampions: [],
+        hallOfFame: []
+      },
+      activeTournament: null,
+      activeSeries: null,
+      acl: {
+        season: 2026,
+        phase: 'SETUP',
+        fixtures: [],
+        table: [],
+        playoffs: null,
+        auction: null
+      },
+      mail: [
+        {
+          id: 'M_WELCOME',
+          date: 'Season 2026 • Wk 1',
+          type: 'BOARD',
+          title: 'Welcome to ABRISTAN Cricket HQ (2D Pro — Skills & Maps)',
+          body: 'Board Chairman: "Har player ke paas ab RHB/LHB 12-Shot Skills aur Bowler Variations (Off-Spin, Leg-Spin, Fast, Medium) unlocked hain! Squad mein skills customize karein aur 2D Pitch par har shot aur delivery live khelein."',
+          read: false,
+          actioned: false
+        },
+        {
+          id: 'M_SPONSOR_1',
+          date: 'Season 2026 • Wk 1',
+          type: 'SPONSOR',
+          title: 'Jersey Sponsor Offer: Star Airways (₹25 Cr)',
+          body: 'Star Airways aapki national & franchise kit sponsor karna chahta hai. Deal accept karne par ₹10 Cr signing bonus aur 5 jeet par ₹15 Cr extra milenge.',
+          read: false,
+          actioned: false,
+          meta: { name: 'Star Airways', upfront: 10, bonus: 15, winsNeeded: 5 }
+        }
+      ]
+    };
+  }
+
+  function migrateState(saved) {
+    const fresh = createFreshState();
+    if (!saved || typeof saved !== 'object') return fresh;
+    const merged = { ...fresh, ...saved };
+    merged.version = 4;
+    merged.rankings = { ...fresh.rankings, ...(saved.rankings || {}) };
+    merged.records = { ...fresh.records, ...(saved.records || {}) };
+    merged.acl = { ...fresh.acl, ...(saved.acl || {}) };
+    if (!Array.isArray(merged.players) || merged.players.length < 50) merged.players = fresh.players;
+    if (!Array.isArray(merged.nations) || merged.nations.length < 10) merged.nations = fresh.nations;
+    if (!Array.isArray(merged.aclTeams) || merged.aclTeams.length < 10) merged.aclTeams = fresh.aclTeams;
+    if (!Array.isArray(merged.mail)) merged.mail = fresh.mail;
+    if (!Array.isArray(merged.wtcTable)) merged.wtcTable = fresh.wtcTable;
+
+    merged.players.forEach(p => {
+      if (!p.career) p.career = window.GameData.createEmptyCareer();
+      if (!Array.isArray(p.career.shotMap)) p.career.shotMap = [];
+      if (!Array.isArray(p.career.pitchMap)) p.career.pitchMap = [];
+      if (typeof p.form !== 'number') p.form = 75;
+      if (typeof p.stamina !== 'number') p.stamina = 90;
+      if (typeof p.injuredMatches !== 'number') p.injuredMatches = 0;
+      window.GameData.assignDefaultSkills(p);
     });
+    return merged;
   }
 
-  if (Array.isArray(saved.playingXI) && saved.playingXI.length === 11) {
-    const validIds = new Set(fresh.players.map(p => p.id));
-    if (saved.playingXI.every(id => validIds.has(id))) fresh.playingXI = saved.playingXI;
-  }
-  if (saved.captainId) fresh.captainId = saved.captainId;
-  if (saved.viceCaptainId) fresh.viceCaptainId = saved.viceCaptainId;
-
-  return fresh;
-}
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    STATE = raw ? migrateState(JSON.parse(raw)) : createFreshState();
-  } catch (e) {
-    STATE = createFreshState();
-  }
-  saveState();
-}
-
-function saveState() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE));
-  } catch (e) {
-    console.warn("Storage full or blocked:", e);
-  }
-}
-
-function fmtAD(amount) {
-  return (amount / 1000000).toFixed(2) + "M AD";
-}
-
-function showToast(msg) {
-  const t = document.getElementById("toast");
-  t.textContent = msg;
-  t.classList.remove("hidden");
-  clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => t.classList.add("hidden"), 2600);
-}
-
-function openBackupModal() {
-  const body = document.getElementById("backup-modal-body");
-  let slotsHtml = "";
-  for (let i = 1; i <= 3; i++) {
-    const exists = !!localStorage.getItem(STORAGE_KEY + "_slot_" + i);
-    slotsHtml += `
-      <div class="player-row">
-        <div><strong>Save Slot ${i}</strong><div class="player-meta">${exists ? "Saved data available" : "Empty slot"}</div></div>
-        <div style="display:flex;gap:6px;">
-          <button class="btn-sm btn" onclick="saveSlot(${i})">Save</button>
-          <button class="btn-sm btn-blue" onclick="loadSlot(${i})" ${exists ? "" : "disabled"}>Load</button>
-        </div>
-      </div>`;
-  }
-  body.innerHTML = `
-    <div class="card">
-      <div class="card-title">3 Local Save Slots</div>
-      ${slotsHtml}
-    </div>
-    <div class="card">
-      <div class="card-title">JSON File Backup (Phone / Drive)</div>
-      <div class="grid-2">
-        <button class="btn btn-blue" onclick="exportJSON()">⬇️ Export JSON</button>
-        <label class="btn btn-gold" style="text-align:center;margin:0;cursor:pointer;">
-          ⬆️ Import JSON
-          <input type="file" accept=".json" style="display:none;" onchange="importJSON(event)">
-        </label>
-      </div>
-    </div>
-  `;
-  document.getElementById("backup-modal").classList.remove("hidden");
-}
-
-function saveSlot(n) {
-  localStorage.setItem(STORAGE_KEY + "_slot_" + n, JSON.stringify(STATE));
-  showToast(`Saved to Slot ${n}!`);
-  openBackupModal();
-}
-
-function loadSlot(n) {
-  const raw = localStorage.getItem(STORAGE_KEY + "_slot_" + n);
-  if (!raw) return;
-  STATE = migrateState(JSON.parse(raw));
-  saveState();
-  closeModal("backup-modal");
-  refreshAllUI();
-  showToast(`Loaded Slot ${n}!`);
-}
-
-function exportJSON() {
-  const blob = new Blob([JSON.stringify(STATE, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "abristan_cricket_backup.json";
-  a.click();
-  showToast("JSON Backup Downloaded!");
-}
-
-function importJSON(ev) {
-  const file = ev.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = e => {
+  function load() {
     try {
-      STATE = migrateState(JSON.parse(e.target.result));
-      saveState();
-      closeModal("backup-modal");
-      refreshAllUI();
-      showToast("Backup Restored Successfully!");
-    } catch (err) {
-      showToast("Invalid JSON file!");
+      const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem(OLD_KEY);
+      if (!raw) return createFreshState();
+      return migrateState(JSON.parse(raw));
+    } catch (e) {
+      return createFreshState();
     }
-  };
-  reader.readAsText(file);
-}
+  }
+
+  function save(state) {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    } catch (e) {
+      console.warn('Storage save failed:', e);
+    }
+  }
+
+  function reset() {
+    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(OLD_KEY);
+    const fresh = createFreshState();
+    save(fresh);
+    return fresh;
+  }
+
+  function exportJSON(state) {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `abristan_cricket_save_s${state.season}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return { load, save, reset, migrateState, exportJSON };
+})();

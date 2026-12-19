@@ -1,327 +1,235 @@
-// ABRISTAN Cricket HQ — Main Controller v2.1 (HQ, Full Squad Editor, C/VC, Batting Types, Doesn't Bowl, 15 Stadiums)
+// File: app.js
+// Master Application Controller, Home HQ Dashboard, Season Progression, Modals & Save Backup
 
-let squadNationFilter = "ABR";
-let stadiumRegionFilter = "All";
+window.App = (() => {
+  const state = window.GameStorage.load();
+  let currentTab = 'home';
 
-function switchTab(tab) {
-  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-  document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + tab));
-  if (tab === "hq") renderHQ();
-  if (tab === "squad") renderSquadTab();
-  if (tab === "stadiums") renderStadiumsTab();
-  if (tab === "tours") renderToursTab();
-  if (tab === "cups") renderCupsTab();
-  if (tab === "acl") renderACLTab();
-  if (tab === "records") renderRecordsTab();
-  if (tab === "custom") renderCustomTab();
-  if (tab === "mail") renderMailTab();
-}
+  function toast(msg) {
+    const wrap = document.getElementById('toast-container');
+    if (!wrap) return;
+    const div = document.createElement('div');
+    div.className = 'toast';
+    div.textContent = msg;
+    wrap.appendChild(div);
+    setTimeout(() => { div.remove(); }, 3400);
+  }
 
-function closeModal(id) {
-  document.getElementById(id).classList.add("hidden");
-}
+  function openModal(title, html) {
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-body').innerHTML = html;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+  }
 
-function updateHeaderBranding() {
-  document.getElementById("hdr-board-info").textContent = `Treasury: ${fmtAD(STATE.funds)} • 24 Nations • 15 Grounds`;
-  const fl = document.getElementById("hdr-flag");
-  if (STATE.custom.flag) { fl.src = STATE.custom.flag; fl.classList.remove("hidden"); }
-  else fl.classList.add("hidden");
-  updateMailBadge();
-}
+  function closeModal() {
+    document.getElementById('modal-backdrop').classList.add('hidden');
+  }
 
-function renderHQ() {
-  const cap = STATE.players.find(p => p.id === STATE.captainId);
-  const vc = STATE.players.find(p => p.id === STATE.viceCaptainId);
-  document.getElementById("tab-hq").innerHTML = `
-    <div class="card">
-      <div class="card-title">🏛️ Abristan Cricket Board (ACB) HQ</div>
-      <div class="grid-3">
-        <div class="stat-box"><div class="stat-val">${fmtAD(STATE.funds)}</div><div class="stat-lbl">Board Funds</div></div>
-        <div class="stat-box"><div class="stat-val">${STATE.stadiums.length}</div><div class="stat-lbl">Stadiums</div></div>
-        <div class="stat-box"><div class="stat-val">${STATE.players.length}</div><div class="stat-lbl">Global Players</div></div>
-      </div>
-      <div class="player-row" style="margin-top:10px;">
+  function updateBadges() {
+    const unread = state.mail.filter(m => !m.read).length;
+    ['hdr-mail-badge', 'nav-mail-badge'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.style.display = unread > 0 ? 'inline-block' : 'none';
+      el.textContent = String(unread);
+    });
+  }
+
+  function updateHeader() {
+    const myNat = state.nations.find(n => n.id === state.userNation) || state.nations[0];
+    document.getElementById('hdr-season-info').textContent = `Season ${state.season} • Week ${state.week} • ${myNat.name}`;
+    document.getElementById('hdr-budget').textContent = `₹${state.budget} Cr`;
+    document.getElementById('hdr-morale').textContent = `Morale ${state.morale}%`;
+    updateBadges();
+  }
+
+  function saveAndRefreshHeader() {
+    window.GameStorage.save(state);
+    updateHeader();
+  }
+
+  function openTab(tabName) {
+    currentTab = tabName;
+    document.querySelectorAll('.tab-view').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
+    });
+    const target = document.getElementById(`tab-${tabName}`);
+    if (target) target.classList.add('active');
+
+    if (tabName === 'home') renderHome();
+    else if (tabName === 'match') window.MatchEngine.render();
+    else if (tabName === 'tournaments') window.Tournaments.render();
+    else if (tabName === 'acl') window.ACL.render();
+    else if (tabName === 'records') window.RecordsUI.render();
+    else if (tabName === 'custom') window.CustomUI.render();
+    else if (tabName === 'mail') window.MailSystem.render();
+  }
+
+  function changeUserNation(id) {
+    state.userNation = id;
+    saveAndRefreshHeader();
+    renderHome();
+  }
+
+  // Advance Season: age players, heal injuries, restore stamina, retire 37+ legends into Hall of Fame, send new Sponsor offer
+  function advanceSeason() {
+    state.season += 1;
+    state.week = 1;
+    let retiredNames = [];
+
+    state.players.forEach(p => {
+      if (p.retired) return;
+      p.age += 1;
+      p.stamina = 100;
+      p.injuredMatches = 0;
+      if (p.age >= 38 || (p.age >= 37 && Math.random() < 0.45)) {
+        p.retired = true;
+        retiredNames.push(p.name);
+        if (p.career.runs >= 300 || p.career.wickets >= 15 || p.ovr >= 88) {
+          state.records.hallOfFame.unshift({
+            name: p.name, country: p.country, runs: p.career.runs, wickets: p.career.wickets, season: state.season
+          });
+        }
+      }
+    });
+
+    // Fresh Sponsor Offer for new season
+    const sponsors = ['Abristan Energy', 'Crescent Motors', 'Royal Bank', 'SkyNet 5G'];
+    const sp = sponsors[state.season % sponsors.length];
+    window.MailSystem.pushMail('SPONSOR', `Season ${state.season} Sponsor Offer: ${sp}`,
+      `${sp} naye season ke liye ₹12 Cr upfront + 4 wins par ₹18 Cr bonus offer kar raha hai.`,
+      { name: sp, upfront: 12, bonus: 18, winsNeeded: 4 });
+
+    if (retiredNames.length > 0) {
+      window.MailSystem.pushMail('BOARD', `Season ${state.season} Retirements & Hall of Fame`,
+        `Farewell to retiring stars: ${retiredNames.slice(0, 6).join(', ')}. Youth Academy mein naye trials khul gaye hain!`);
+    }
+
+    toast(`Welcome to Season ${state.season}! Youth Trials & New Sponsor ready.`);
+    saveAndRefreshHeader();
+    renderHome();
+  }
+
+  function importSaveFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        const migrated = window.GameStorage.migrateState(parsed);
+        Object.assign(state, migrated);
+        saveAndRefreshHeader();
+        toast('Save file imported successfully!');
+        renderHome();
+      } catch (err) {
+        toast('Invalid JSON save file.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function resetAllData() {
+    if (!confirm('Reset poora save data aur naye Season 2026 se shuru karein?')) return;
+    const fresh = window.GameStorage.reset();
+    Object.assign(state, fresh);
+    saveAndRefreshHeader();
+    toast('Fresh Career Started!');
+    renderHome();
+  }
+
+  function renderHome() {
+    const root = document.getElementById('tab-home');
+    if (!root) return;
+    const myNat = state.nations.find(n => n.id === state.userNation) || state.nations[0];
+    const myAcl = state.aclTeams.find(t => t.id === state.userAclTeam) || state.aclTeams[0];
+    const t20Rank = state.rankings.T20I.findIndex(r => r.id === myNat.id) + 1;
+    const odiRank = state.rankings.ODI.findIndex(r => r.id === myNat.id) + 1;
+    const testRank = state.rankings.TEST.findIndex(r => r.id === myNat.id) + 1;
+
+    root.innerHTML = `
+      <div class="hero">
         <div>
-          <strong>Captain:</strong> ${cap ? cap.name : 'Not Set'} <span class="pill pill-c">C</span><br>
-          <strong>Vice-Captain:</strong> ${vc ? vc.name : 'Not Set'} <span class="pill pill-vc">VC</span>
+          <span class="pill pill-gold" style="margin-bottom:6px;display:inline-block;">2D PRO DOT ENGINE • 300 PLAYERS • 20 NATIONS</span>
+          <h2><span class="team-dot" style="background:${myNat.color};width:14px;height:14px;"></span>${myNat.name} Cricket HQ</h2>
+          <p>Rankings: T20I #${t20Rank} • ODI #${odiRank} • TEST #${testRank} • ACL Franchise: <strong>${myAcl.name}</strong></p>
         </div>
-        <button class="btn-sm btn-blue" onclick="switchTab('squad')">Manage XI</button>
+        <div class="btn-group">
+          <button class="btn btn-primary" onclick="window.App.openTab('match')">${window.MatchEngine.hasActiveMatch() ? 'Resume 2D Match' : 'Play 2D Match'}</button>
+          <button class="btn btn-gold" onclick="window.App.openTab('acl')">ACL T10 Auction</button>
+          <button class="btn" onclick="window.App.openTab('tournaments')">20-Nation World Cup</button>
+        </div>
       </div>
-    </div>
 
-    <div class="card">
-      <div class="card-title">⚡ Quick Exhibition Match</div>
+      <div class="grid-4">
+        <div class="stat-box">
+          <div class="stat-label">Board Budget</div>
+          <div class="stat-val" style="color:#facc15;">₹${state.budget} Cr</div>
+          <div class="card-sub">${state.activeSponsor ? state.activeSponsor.name : 'No Sponsor'}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Team Morale</div>
+          <div class="stat-val">${state.morale}%</div>
+          <div class="progress-bar"><div class="progress-fill" style="width:${state.morale}%;"></div></div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Board Trust</div>
+          <div class="stat-val">${state.boardTrust}%</div>
+          <div class="progress-bar"><div class="progress-fill" style="width:${state.boardTrust}%;background:#22c55e;"></div></div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Fan Support</div>
+          <div class="stat-val">${state.fanSupport}%</div>
+          <div class="progress-bar"><div class="progress-fill" style="width:${state.fanSupport}%;background:#a855f7;"></div></div>
+        </div>
+      </div>
+
       <div class="grid-2">
-        <select id="q-opp">${STATE.nations.filter(n => n.code !== "ABR").map(n => `<option value="${n.code}">${n.name}</option>`).join("")}</select>
-        <select id="q-fmt"><option>T20</option><option>ODI</option><option>Test</option><option>T10</option></select>
-      </div>
-      <button class="btn" style="width:100%;" onclick="launchQuickMatch()">🏏 Play Quick Match</button>
-    </div>
-  `;
-}
-
-function launchQuickMatch() {
-  const opp = document.getElementById("q-opp").value;
-  const fmt = document.getElementById("q-fmt").value;
-  startMatchFlow({
-    title: `Abristan vs ${opp}`,
-    teamA: "ABR", teamB: opp, format: fmt,
-    venue: STATE.stadiums[0].name
-  });
-}
-
-function renderSquadTab() {
-  const el = document.getElementById("tab-squad");
-  const list = STATE.players.filter(p => p.nation === squadNationFilter);
-  const abrAll = STATE.players.filter(p => p.nation === "ABR");
-
-  el.innerHTML = `
-    <div class="card">
-      <div class="card-title">👥 National Squads (Full Player Editor)</div>
-      <select onchange="squadNationFilter=this.value;renderSquadTab()">
-        ${STATE.nations.map(n => `<option value="${n.code}" ${squadNationFilter===n.code?'selected':''}>${n.name} (${n.code})</option>`).join("")}
-      </select>
-
-      ${squadNationFilter === "ABR" ? `
-        <div class="grid-2" style="margin-bottom:8px;">
-          <div>
-            <label>👑 Select Captain (C)</label>
-            <select onchange="setCaptain(this.value)">
-              ${abrAll.map(p => `<option value="${p.id}" ${STATE.captainId===p.id?'selected':''}>${p.name}</option>`).join("")}
+        <div class="card">
+          <div class="card-header"><div class="card-title">Career & Season Control</div></div>
+          <div class="form-row">
+            <label>Manage National Team (20 Nations)</label>
+            <select onchange="window.App.changeUserNation(this.value)">
+              ${state.nations.map(n => `<option value="${n.id}" ${n.id === state.userNation ? 'selected' : ''}>${n.name} (${n.code})</option>`).join('')}
             </select>
           </div>
-          <div>
-            <label>⭐ Select Vice-Captain (VC)</label>
-            <select onchange="setViceCaptain(this.value)">
-              ${abrAll.map(p => `<option value="${p.id}" ${STATE.viceCaptainId===p.id?'selected':''}>${p.name}</option>`).join("")}
-            </select>
+          <div class="btn-group">
+            <button class="btn btn-success" onclick="window.App.advanceSeason()">Advance to Season ${state.season + 1}</button>
+            <button class="btn" onclick="window.App.openTab('custom')">Youth Academy & Squad</button>
           </div>
         </div>
-      ` : ''}
 
-      ${list.map((p, idx) => {
-        const inXI = squadNationFilter === "ABR" && STATE.playingXI.includes(p.id);
-        const isC = STATE.captainId === p.id;
-        const isVC = STATE.viceCaptainId === p.id;
-        return `
-          <div class="player-row">
-            <div style="flex:1;min-width:0;">
-              <div>
-                <span class="player-name" onclick="openPlayerProfile('${p.id}')">${idx+1}. ${p.name}</span>
-                <span class="pill">#${p.jerseyNo}</span>
-                ${isC ? '<span class="pill pill-c">C</span>' : ''}
-                ${isVC ? '<span class="pill pill-vc">VC</span>' : ''}
-                <span class="pill ${p.role==='WK'?'pill-wk':(p.role.includes('AR')?'pill-ok':'')}">${p.role}</span>
-              </div>
-              <div class="player-meta">${p.batStyle} (<strong>${p.batType || 'Balanced'}</strong>) • <strong>${p.bowlSub || "Doesn't Bowl"}</strong></div>
-              <div class="player-meta">BAT ${p.bat} | BOWL ${p.bowl}</div>
-            </div>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:135px;">
-              <button class="btn-sm btn-purple" onclick="openEditPlayerModal('${p.id}')">✏️ Edit</button>
-              ${squadNationFilter === "ABR" ? `
-                <button class="btn-sm ${inXI?'btn':'btn-outline'}" onclick="toggleXI('${p.id}')">${inXI?'XI ✅':'Bench'}</button>
-                <button class="btn-sm btn-gold" onclick="setCaptain('${p.id}')">C</button>
-                <button class="btn-sm btn-blue" onclick="setViceCaptain('${p.id}')">VC</button>
-              ` : ''}
-            </div>
-          </div>`;
-      }).join("")}
-    </div>
-  `;
-}
-
-// Complete Player Attribute Editor Modal
-function openEditPlayerModal(id) {
-  const p = STATE.players.find(x => x.id === id);
-  if (!p) return;
-  document.getElementById("profile-modal-title").textContent = `✏️ Edit Player — ${p.name}`;
-  const body = document.getElementById("profile-modal-body");
-
-  body.innerHTML = `
-    <div class="card">
-      <div class="grid-2">
-        <div>
-          <label>Player Name</label>
-          <input id="ed-name" value="${p.name}">
-        </div>
-        <div>
-          <label>Jersey Number</label>
-          <input id="ed-num" type="number" min="1" max="99" value="${p.jerseyNo}">
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>Role (Batsman / WK / Batting AR / Bowling AR / Bowler)</label>
-          <select id="ed-role" onchange="autoSyncBowlOnRoleChange()">
-            ${PLAYER_ROLES.map(r => `<option value="${r}" ${p.role===r?'selected':''}>${r}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>Batting Hand</label>
-          <select id="ed-batstyle">
-            <option value="Right-Hand Bat" ${p.batStyle==='Right-Hand Bat'?'selected':''}>Right-Hand Bat</option>
-            <option value="Left-Hand Bat" ${p.batStyle==='Left-Hand Bat'?'selected':''}>Left-Hand Bat</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>Batting Type / Mentality</label>
-          <select id="ed-battype">
-            ${BAT_TYPES.map(bt => `<option value="${bt}" ${(p.batType||'Balanced')===bt?'selected':''}>${bt}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>Bowling Style (or Doesn't Bowl)</label>
-          <select id="ed-bowlsub">
-            ${BOWLING_SUBCATS.map(bs => `<option value="${bs}" ${(p.bowlSub||"Doesn't Bowl")===bs?'selected':''}>${bs}</option>`).join("")}
-          </select>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>Batting Rating (1–99)</label>
-          <input id="ed-bat" type="number" min="1" max="99" value="${p.bat}">
-        </div>
-        <div>
-          <label>Bowling Rating (1–99)</label>
-          <input id="ed-bowl" type="number" min="1" max="99" value="${p.bowl}">
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label>Batting Weak Point</label>
-          <select id="ed-bweak">
-            ${BAT_WEAKNESSES.map(w => `<option value="${w}" ${p.batWeakPoint===w?'selected':''}>${w}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label>Bowling Weak Point</label>
-          <select id="ed-bwweak">
-            ${BOWL_WEAKNESSES.map(w => `<option value="${w}" ${p.bowlWeakPoint===w?'selected':''}>${w}</option>`).join("")}
-          </select>
-        </div>
-      </div>
-
-      <button class="btn" style="width:100%;margin-top:6px;" onclick="saveEditedPlayer('${p.id}')">💾 Save Player Changes</button>
-    </div>
-  `;
-  document.getElementById("profile-modal").classList.remove("hidden");
-}
-
-function autoSyncBowlOnRoleChange() {
-  const role = document.getElementById("ed-role").value;
-  const bs = document.getElementById("ed-bowlsub");
-  if ((role === "BAT" || role === "WK") && bs.value !== "Doesn't Bowl") {
-    bs.value = "Doesn't Bowl";
-  } else if ((role === "BOWL" || role === "Batting AR" || role === "Bowling AR") && bs.value === "Doesn't Bowl") {
-    bs.value = "Right Arm Fast Medium";
-  }
-}
-
-function saveEditedPlayer(id) {
-  const p = STATE.players.find(x => x.id === id);
-  if (!p) return;
-  const name = document.getElementById("ed-name").value.trim();
-  if (!name) return showToast("Player name cannot be empty!");
-
-  p.name = name;
-  p.jerseyNo = Math.max(1, Math.min(99, Number(document.getElementById("ed-num").value) || p.jerseyNo));
-  p.role = document.getElementById("ed-role").value;
-  p.batStyle = document.getElementById("ed-batstyle").value;
-  p.batType = document.getElementById("ed-battype").value;
-  p.bowlSub = document.getElementById("ed-bowlsub").value;
-  p.bat = Math.max(1, Math.min(99, Number(document.getElementById("ed-bat").value) || 50));
-  p.bowl = p.bowlSub === "Doesn't Bowl"
-    ? Math.min(30, Math.max(1, Number(document.getElementById("ed-bowl").value) || 20))
-    : Math.max(1, Math.min(99, Number(document.getElementById("ed-bowl").value) || 50));
-  p.batWeakPoint = document.getElementById("ed-bweak").value;
-  p.bowlWeakPoint = document.getElementById("ed-bwweak").value;
-
-  saveState();
-  closeModal("profile-modal");
-  renderSquadTab();
-  showToast(`${p.name} updated successfully!`);
-}
-
-function setCaptain(id) {
-  STATE.captainId = id;
-  if (STATE.viceCaptainId === id) {
-    const alt = STATE.players.find(p => p.nation === "ABR" && p.id !== id);
-    if (alt) STATE.viceCaptainId = alt.id;
-  }
-  saveState();
-  renderSquadTab();
-  showToast("Captain Updated!");
-}
-
-function setViceCaptain(id) {
-  if (STATE.captainId === id) return showToast("Captain & Vice-Captain must be different!");
-  STATE.viceCaptainId = id;
-  saveState();
-  renderSquadTab();
-  showToast("Vice-Captain Updated!");
-}
-
-function toggleXI(id) {
-  if (STATE.playingXI.includes(id)) {
-    if (STATE.playingXI.length <= 1) return;
-    STATE.playingXI = STATE.playingXI.filter(x => x !== id);
-  } else {
-    if (STATE.playingXI.length >= 11) return showToast("Playing XI already has 11 players! Remove someone first.");
-    STATE.playingXI.push(id);
-  }
-  saveState();
-  renderSquadTab();
-}
-
-function renderStadiumsTab() {
-  const el = document.getElementById("tab-stadiums");
-  const regions = ["All", "Samayun", "Paristan", "Al Noor", "Zanooriz", "Kohistan"];
-  const list = stadiumRegionFilter === "All" ? STATE.stadiums : STATE.stadiums.filter(s => s.region === stadiumRegionFilter);
-
-  el.innerHTML = `
-    <div class="card">
-      <div class="card-title">🏟️ 15 Abristan Stadiums (5 Regions)</div>
-      <div class="sub-tabs">
-        ${regions.map(r => `<button class="sub-btn ${stadiumRegionFilter===r?'active':''}" onclick="stadiumRegionFilter='${r}';renderStadiumsTab()">${r}</button>`).join("")}
-      </div>
-      ${list.map(st => `
-        <div class="player-row">
-          <div>
-            <strong>${st.name}</strong>
-            <div class="player-meta">${st.city} (${st.region}) • Cap: ${st.capacity.toLocaleString()} • Pitch: ${st.pitch}</div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">Offline Save & Backup</div></div>
+          <p class="card-sub" style="margin-bottom:10px;">Poora game 100% offline auto-save hota hai. Chahein toh JSON backup export ya restore karein.</p>
+          <div class="btn-group">
+            <button class="btn btn-primary btn-sm" onclick="window.GameStorage.exportJSON(window.App.state)">Export Save JSON</button>
+            <label class="btn btn-sm" style="cursor:pointer;">Import Save JSON<input type="file" accept=".json" style="display:none;" onchange="window.App.importSaveFile(this.files[0])" /></label>
+            <button class="btn btn-danger btn-sm" onclick="window.App.resetAllData()">Reset Career</button>
           </div>
-          <button class="btn-sm btn-gold" onclick="renameStadium('${st.id}')">✏️ Rename</button>
         </div>
-      `).join("")}
-    </div>
-  `;
-}
-
-function renameStadium(id) {
-  const st = STATE.stadiums.find(x => x.id === id);
-  if (!st) return;
-  const n = prompt("Enter new Stadium name:", st.name);
-  if (n && n.trim()) {
-    st.name = n.trim();
-    saveState();
-    renderStadiumsTab();
-    showToast("Stadium Renamed!");
+      </div>
+    `;
   }
-}
 
-function refreshAllUI() {
-  updateHeaderBranding();
-  const active = document.querySelector(".nav-btn.active")?.dataset.tab || "hq";
-  switchTab(active);
-}
+  function init() {
+    updateHeader();
+    renderHome();
+  }
 
-window.addEventListener("DOMContentLoaded", () => {
-  loadState();
-  refreshAllUI();
-});
+  window.addEventListener('DOMContentLoaded', init);
+
+  return {
+    state,
+    toast,
+    openModal,
+    closeModal,
+    updateBadges,
+    saveAndRefreshHeader,
+    openTab,
+    changeUserNation,
+    advanceSeason,
+    importSaveFile,
+    resetAllData
+  };
+})();
