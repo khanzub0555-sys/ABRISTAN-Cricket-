@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v12 — GitHub Cloud Sync, Custom Field Setup & Squad XI/Bench Tabs</title>
-  <link rel="stylesheet" href="./style.css?v=12" />
+  <title>ABRISTAN Cricket HQ v13 — 23-Player Official Squad (Top 11 Playing XI), Field Setup & Cloud Sync</title>
+  <link rel="stylesheet" href="./style.css?v=13" />
 </head>
 <body>
 
@@ -549,23 +549,23 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 9 v12 files are uploaded together).";
+      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 9 v13 files are uploaded together).";
     }
   });
 </script>
-<script src="./abristan_data.js?v=12"></script>
-<script src="./asset_db.js?v=12"></script>
-<script src="./cloud_sync.js?v=12"></script>
-<script src="./match_engine.js?v=12"></script>
-<script src="./pdf_export.js?v=12"></script>
-<script src="./live_match_ui.js?v=12"></script>
-<script src="./app.js?v=12"></script>
+<script src="./abristan_data.js?v=13"></script>
+<script src="./asset_db.js?v=13"></script>
+<script src="./cloud_sync.js?v=13"></script>
+<script src="./match_engine.js?v=13"></script>
+<script src="./pdf_export.js?v=13"></script>
+<script src="./live_match_ui.js?v=13"></script>
+<script src="./app.js?v=13"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 9 v12 files (index.html, style.css, abristan_data.js, asset_db.js, cloud_sync.js, match_engine.js, pdf_export.js, live_match_ui.js, app.js) are uploaded in the same root folder, then hard-refresh.";
+      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 9 v13 files (index.html, style.css, abristan_data.js, asset_db.js, cloud_sync.js, match_engine.js, pdf_export.js, live_match_ui.js, app.js) are uploaded in the same root folder, then hard-refresh.";
     }
   });
 </script>

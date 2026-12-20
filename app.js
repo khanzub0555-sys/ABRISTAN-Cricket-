@@ -60,6 +60,7 @@
       activeSquadCountry: "ABR",
       activeSquadFormat: "ALL",
       activeSquadXIView: "XI",
+      rosterSyncVersion: 13,
       activeVenueCountry: "ABR",
       activeRecSubTab: "CAREER",
       activeRecFormat: "ODI",
@@ -167,14 +168,68 @@
     };
   }
 
+  function applyRosterSyncV13(st) {
+    if (!st || st.rosterSyncVersion === 13) return st;
+    const prevAbr = Array.isArray(st.playersByCountry && st.playersByCountry["ABR"])
+      ? st.playersByCountry["ABR"]
+      : [];
+    const byId = {};
+    const byName = {};
+    prevAbr.forEach((p) => {
+      if (p && p.id) byId[p.id] = p;
+      if (p && p.fullName) byName[p.fullName.trim().toLowerCase()] = p;
+    });
+
+    const freshDefaults = clone(HQ.DEFAULT_PLAYERS_BY_COUNTRY["ABR"] || []);
+    const matchedIds = new Set();
+
+    const merged = freshDefaults.map((defP) => {
+      const oldP = byId[defP.id] || byName[defP.fullName.trim().toLowerCase()];
+      if (oldP) {
+        if (oldP.id) matchedIds.add(oldP.id);
+        return normalizePlayer({
+          ...defP,
+          career: oldP.career || defP.career
+        });
+      }
+      return normalizePlayer(defP);
+    });
+
+    // Preserve any extra custom players the user manually created (placed on Bench)
+    prevAbr.forEach((p) => {
+      if (!p || !p.fullName) return;
+      const inNew = freshDefaults.some((d) => d.id === p.id || d.fullName.trim().toLowerCase() === p.fullName.trim().toLowerCase());
+      if (!inNew && !matchedIds.has(p.id)) {
+        const copy = normalizePlayer({ ...p });
+        copy.inXI = false;
+        copy.xiByFormat = { TEST: false, ODI: false, T20I: false };
+        merged.push(copy);
+      }
+    });
+
+    if (!st.playersByCountry) st.playersByCountry = {};
+    st.playersByCountry["ABR"] = merged;
+    st.rosterSyncVersion = 13;
+    return st;
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STATE_KEY);
-      if (raw) return normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(raw) });
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const needsSync = parsed.rosterSyncVersion !== 13;
+        const st = applyRosterSyncV13(normalizeStatePlayers({ ...getDefaultState(), ...parsed }));
+        if (needsSync) {
+          st._savedAt = Date.now();
+          try { localStorage.setItem(STATE_KEY, JSON.stringify(st)); } catch {}
+        }
+        return st;
+      }
       for (const prevKey of ["abristan_hq_v11_state", "abristan_hq_v10_state", "abristan_hq_v9_state", "abristan_hq_v8_state"]) {
         const prevRaw = localStorage.getItem(prevKey);
         if (prevRaw) {
-          const migrated = normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(prevRaw) });
+          const migrated = applyRosterSyncV13(normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(prevRaw) }));
           try { localStorage.setItem(STATE_KEY, JSON.stringify(migrated)); } catch {}
           try { localStorage.removeItem(prevKey); } catch {}
           return migrated;
@@ -218,9 +273,14 @@
         const idbTs = Number(idbState._savedAt) || 0;
         const hadLocal = !!localStorage.getItem(STATE_KEY);
         if (!hadLocal || idbTs > localTs) {
-          state = normalizeStatePlayers({ ...getDefaultState(), ...idbState });
-          try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {}
+          const needsSync = idbState.rosterSyncVersion !== 13;
+          state = applyRosterSyncV13(normalizeStatePlayers({ ...getDefaultState(), ...idbState }));
+          if (needsSync) saveState();
+          else { try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {} }
           renderAll();
+        } else if (idbState.rosterSyncVersion !== 13 && state.rosterSyncVersion === 13) {
+          // Ensure IndexedDB mirror also reflects the new v13 default roster
+          DB.saveAppState(state).catch(() => {});
         }
       }
     } catch {}
@@ -2198,9 +2258,9 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 12, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 13, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v12_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v13_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
