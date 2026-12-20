@@ -1,23 +1,151 @@
-// File: live_match_ui.js (v9 — Live 2D Animated Ground, 3 Expandable Side Panels, Turn Controls & Bowling Planner)
+// File: live_match_ui.js (v10 — Full-Screen Landscape Broadcast Arena: Left Batsman Dropdowns, Center Live 360 Ground, Right Bowler Dropdowns, Side Drawer)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const HQ = window.AbristanHQ;
+
+  let arenaOpen = false;
+  let forceRotateLandscape = false;
+  let sfxEnabled = true;
+  let timingModeEnabled = true;
+
   let activePanel = null; // null | "scorecard" | "commentary" | "records"
   let plannerOpen = false;
+
   let selectedAgg = "balanced";
   let selectedShot = "";
   let selectedBowlerId = "";
   let selectedVarNum = "";
   let selectedLength = "good";
+  let selectedSimMode = "1";
+
   let animFrameId = null;
   let currentAnimState = null;
 
+  // Live Timing Meter state
+  let timingAnimId = null;
+  let timingPos = 0.5;
+  let timingDir = 1;
+  let lastTimingBadge = "";
+
+  // Cached player thumbnails for current match
+  const photoCache = {};
+
+  // ==================== OFFLINE WEB AUDIO STADIUM SFX ====================
+  let audioCtx = null;
+  function getAudioCtx() {
+    if (!sfxEnabled) return null;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  function playSfx(kind) {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const tone = (freq, endFreq, dur, type, vol, delay) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type || "triangle";
+        osc.frequency.setValueAtTime(freq, now + (delay || 0));
+        if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + (delay || 0) + dur);
+        gain.gain.setValueAtTime(vol || 0.14, now + (delay || 0));
+        gain.gain.exponentialRampToValueAtTime(0.001, now + (delay || 0) + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + (delay || 0));
+        osc.stop(now + (delay || 0) + dur);
+      };
+
+      if (kind === "six") {
+        tone(220, 90, 0.08, "square", 0.20, 0);
+        tone(523, 784, 0.18, "triangle", 0.14, 0.06);
+        tone(784, 1046, 0.25, "sine", 0.16, 0.18);
+      } else if (kind === "four") {
+        tone(240, 110, 0.07, "triangle", 0.18, 0);
+        tone(440, 660, 0.16, "triangle", 0.12, 0.06);
+      } else if (kind === "wicket") {
+        tone(180, 60, 0.14, "sawtooth", 0.20, 0);
+        tone(130, 50, 0.22, "square", 0.16, 0.08);
+      } else if (kind === "run") {
+        tone(280, 150, 0.06, "triangle", 0.12, 0);
+      } else {
+        tone(190, 110, 0.05, "sine", 0.08, 0);
+      }
+    } catch {}
+  }
+
+  // ==================== FULLSCREEN & LANDSCAPE LOCK ====================
+  async function requestLandscapeFullscreen() {
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement) {
+        if (el.requestFullscreen) await el.requestFullscreen();
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock("landscape");
+      }
+    } catch {}
+  }
+
+  async function exitLandscapeFullscreen() {
+    try {
+      if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+      if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+    } catch {}
+  }
+
+  // ==================== TIMING METER ENGINE ====================
+  function stopTimingLoop() {
+    if (timingAnimId) {
+      cancelAnimationFrame(timingAnimId);
+      timingAnimId = null;
+    }
+  }
+
+  function startTimingLoop() {
+    stopTimingLoop();
+    if (!timingModeEnabled || !arenaOpen) return;
+    let lastTs = performance.now();
+    function step(now) {
+      const bar = document.getElementById("lcTimingCursor");
+      if (!bar || !arenaOpen || !timingModeEnabled) {
+        timingAnimId = null;
+        return;
+      }
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+      timingPos += timingDir * dt * 1.45;
+      if (timingPos >= 1) { timingPos = 1; timingDir = -1; }
+      else if (timingPos <= 0) { timingPos = 0; timingDir = 1; }
+      bar.style.left = (timingPos * 100).toFixed(1) + "%";
+      timingAnimId = requestAnimationFrame(step);
+    }
+    timingAnimId = requestAnimationFrame(step);
+  }
+
+  function evaluateTiming() {
+    if (!timingModeEnabled) return { quality: null, label: "" };
+    const dist = Math.abs(timingPos - 0.5);
+    if (dist <= 0.12) return { quality: "perfect", label: "PERFECT TIMING!" };
+    if (dist <= 0.28) return { quality: "good", label: "GOOD TIMING" };
+    return { quality: "poor", label: "EARLY / LATE!" };
+  }
+
+  // ==================== 2D ANIMATED CRICKET GROUND CANVAS ====================
   function mapShotToCanvas(x, y) {
     return { cx: 20 + x, cy: 10 + y };
   }
 
-  // Universal rounded-rectangle helper (safe on ALL mobile browsers & older WebViews)
   function drawRoundedRectPath(ctx, x, y, w, h, r) {
     const rad = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -57,95 +185,127 @@ window.AbristanHQ = window.AbristanHQ || {};
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // 1. Outer backdrop
+    // Stadium outer frame
     ctx.fillStyle = "#06111f";
     ctx.fillRect(0, 0, W, H);
 
-    // 2. Lush mowed grass outfield oval
+    // Oval stadium stands ring
+    ctx.beginPath();
+    ctx.ellipse(180, 142, 174, 134, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#0f2138";
+    ctx.fill();
+    ctx.strokeStyle = "#264066";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Lush mowed grass outfield
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(180, 144, 162, 124, 0, 0, Math.PI * 2);
+    ctx.ellipse(180, 142, 160, 122, 0, 0, Math.PI * 2);
     ctx.clip();
-    const grad = ctx.createRadialGradient(180, 144, 20, 180, 144, 165);
-    grad.addColorStop(0, "#1d6f3d");
-    grad.addColorStop(1, "#124929");
+    const grad = ctx.createRadialGradient(180, 142, 18, 180, 142, 164);
+    grad.addColorStop(0, "#1f7a42");
+    grad.addColorStop(1, "#124c2a");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "rgba(255,255,255,0.035)";
-    for (let sx = 10; sx < W; sx += 24) {
-      ctx.fillRect(sx, 0, 12, H);
+    ctx.fillStyle = "rgba(255,255,255,0.04)";
+    for (let sx = 12; sx < W; sx += 22) {
+      ctx.fillRect(sx, 0, 11, H);
     }
     ctx.restore();
 
     // Boundary rope & 30-yard circle
     ctx.beginPath();
-    ctx.ellipse(180, 144, 158, 120, 0, 0, Math.PI * 2);
+    ctx.ellipse(180, 142, 156, 118, 0, 0, Math.PI * 2);
     ctx.strokeStyle = "#f8fafc";
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.ellipse(180, 144, 92, 68, 0, 0, Math.PI * 2);
+    ctx.ellipse(180, 142, 90, 66, 0, 0, Math.PI * 2);
     ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = "rgba(255,255,255,0.38)";
+    ctx.strokeStyle = "rgba(255,255,255,0.40)";
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // OFF-SIDE / LEG-SIDE labels mirrored for RHB/LHB
+    // Mirrored OFF-SIDE / LEG-SIDE labels
     const striker = inn.batters[inn.striker] || { battingHand: "RHB" };
     const isLHB = striker.battingHand === "LHB";
-    ctx.font = "bold 9.5px system-ui, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.75)";
+    ctx.font = "bold 9px system-ui, sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,0.82)";
     ctx.textAlign = "center";
-    ctx.fillText(isLHB ? "LEG-SIDE" : "OFF-SIDE", 52, 20);
-    ctx.fillText(isLHB ? "OFF-SIDE" : "LEG-SIDE", 308, 20);
+    ctx.fillText(isLHB ? "LEG-SIDE" : "OFF-SIDE", 48, 18);
+    ctx.fillText(isLHB ? "OFF-SIDE" : "LEG-SIDE", 312, 18);
 
-    // 3. Center pitch, creases & stumps
+    // Center Pitch, Creases & Stumps
     ctx.fillStyle = "#d9bc8c";
-    ctx.fillRect(171, 104, 18, 80);
+    ctx.fillRect(171, 102, 18, 80);
     ctx.strokeStyle = "#a38452";
     ctx.lineWidth = 1;
-    ctx.strokeRect(171, 104, 18, 80);
+    ctx.strokeRect(171, 102, 18, 80);
 
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(166, 114); ctx.lineTo(194, 114);
-    ctx.moveTo(166, 174); ctx.lineTo(194, 174);
+    ctx.moveTo(166, 112); ctx.lineTo(194, 112);
+    ctx.moveTo(166, 172); ctx.lineTo(194, 172);
     ctx.stroke();
 
     ctx.fillStyle = "#facc15";
-    ctx.fillRect(176, 108, 8, 3);
-    ctx.fillRect(176, 177, 8, 3);
+    ctx.fillRect(176, 106, 8, 3);
+    ctx.fillRect(176, 175, 8, 3);
 
-    // 4. Innings Wagon Wheel shot trails
+    // Selected Shot Aim Target Marker (if user picked a shot)
+    const batX = 180, batY = 112;
+    if (selectedShot && inn.teamCode === "ABR") {
+      const hand = isLHB ? "LHB" : "RHB";
+      const targetShot = HQ.BATTING_SHOT_MAPS[hand].shots.find((s) => String(s.num) === String(selectedShot));
+      if (targetShot) {
+        const aimPt = mapShotToCanvas(targetShot.x, targetShot.y);
+        ctx.beginPath();
+        ctx.moveTo(batX, batY);
+        ctx.lineTo(aimPt.cx, aimPt.cy);
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "rgba(250,204,21,0.75)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(aimPt.cx, aimPt.cy, 7, 0, Math.PI * 2);
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    }
+
+    // Historical Wagon Wheel shot lines
     const shots = inn.shotEvents || [];
-    const batX = 180, batY = 114;
     shots.forEach((ev, idx) => {
       const pt = mapShotToCanvas(ev.x, ev.y);
       const isRecent = idx === shots.length - 1;
       const col = ev.runs === 6 ? "rgba(250,204,21,0.58)"
         : ev.runs === 4 ? "rgba(56,189,248,0.55)"
-        : "rgba(226,232,240,0.28)";
+        : "rgba(226,232,240,0.26)";
       ctx.beginPath();
       ctx.moveTo(batX, batY);
       ctx.lineTo(pt.cx, pt.cy);
       ctx.strokeStyle = col;
-      ctx.lineWidth = isRecent ? 2.1 : 1.1;
+      ctx.lineWidth = isRecent ? 2.0 : 1.0;
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(pt.cx, pt.cy, ev.runs >= 4 ? 2.8 : 1.8, 0, Math.PI * 2);
+      ctx.arc(pt.cx, pt.cy, ev.runs >= 4 ? 2.6 : 1.7, 0, Math.PI * 2);
       ctx.fillStyle = col;
       ctx.fill();
     });
 
-    // 5. Dynamic positions (fielders chasing, batters running, ball moving)
+    // Dynamic animated positions
     const fielders = BASE_FIELDERS.map((f) => ({ ...f }));
-    const wkPos = { x: 180, y: 94 };
+    const wkPos = { x: 180, y: 92 };
     const bowlerPos = { x: 180, y: 194 };
-    const strikerPos = { x: 175, y: 116 };
-    const nonStrikerPos = { x: 185, y: 172 };
+    const strikerPos = { x: 175, y: 114 };
+    const nonStrikerPos = { x: 185, y: 170 };
+    let batSwingAngle = 0;
     let ballPos = null;
     let ballRadius = 3.5;
     let ballShadowOffset = 0;
@@ -171,85 +331,87 @@ window.AbristanHQ = window.AbristanHQ || {};
 
       if (t < 0.24) {
         const p = t / 0.24;
-        bowlerPos.y = 198 - p * 18;
-        const curve = Math.sin(p * Math.PI) * (ev.bowlerStyle && ev.bowlerStyle.includes("Left") ? -5 : 5);
-        ballPos = { x: 180 + curve, y: 178 - p * 64 };
-      } else if (ev.isWicket) {
-        const p = (t - 0.24) / 0.76;
-        ballPos = { x: 180 + p * 14, y: 112 - p * 12 };
-        bannerText = "OUT! " + String(ev.dismissalType || "WICKET").toUpperCase();
-        bannerColor = "#ef4444";
-      } else if (ev.runs === 0) {
-        const p = (t - 0.24) / 0.76;
-        if (p < 0.5) {
-          const q = p / 0.5;
-          ballPos = { x: batX + (stopX - batX) * q, y: batY + (stopY - batY) * q };
-        } else {
-          const q = (p - 0.5) / 0.5;
-          ballPos = { x: stopX + (bowlerPos.x - stopX) * q, y: stopY + (bowlerPos.y - stopY) * q };
-        }
-        bannerText = "DOT BALL";
-        bannerColor = "#94a3b8";
+        bowlerPos.y = 200 - p * 22;
+        const curve = Math.sin(p * Math.PI) * (ev.bowlerStyle && ev.bowlerStyle.includes("Left") ? -6 : 6);
+        ballPos = { x: 180 + curve, y: 176 - p * 64 };
       } else {
-        const p = (t - 0.24) / 0.76;
-        activeTrailColor = ev.runs === 6 ? "#facc15" : ev.runs === 4 ? "#38bdf8" : "#4ade80";
-
-        if (ev.runs === 6) {
-          const q = Math.min(1, p / 0.75);
-          ballPos = { x: batX + (stopX - batX) * q, y: batY + (stopY - batY) * q };
-          activeTrailEnd = ballPos;
-          const arc = Math.sin(q * Math.PI);
-          ballRadius = 3.5 + arc * 4.5;
-          ballShadowOffset = arc * 16;
-          const ch = fielders[chaserIdx];
-          ch.x = ch.x + (stopX - ch.x) * Math.min(0.65, q * 0.7);
-          ch.y = ch.y + (stopY - ch.y) * Math.min(0.65, q * 0.7);
-          bannerText = "SIX! " + (ev.shot ? ("#" + ev.shot.num + " " + ev.shot.name) : "");
-          bannerColor = "#facc15";
-        } else if (ev.runs === 4) {
-          const q = Math.min(1, p / 0.72);
-          ballPos = { x: batX + (stopX - batX) * q, y: batY + (stopY - batY) * q };
-          activeTrailEnd = ballPos;
-          const ch = fielders[chaserIdx];
-          ch.x = ch.x + (stopX - ch.x) * Math.min(0.85, q * 0.95);
-          ch.y = ch.y + (stopY - ch.y) * Math.min(0.85, q * 0.95);
-          bannerText = "FOUR! " + (ev.shot ? ("#" + ev.shot.num + " " + ev.shot.name) : "");
-          bannerColor = "#38bdf8";
+        batSwingAngle = Math.min(1, (t - 0.24) * 5) * 1.1;
+        if (ev.isWicket) {
+          const p = (t - 0.24) / 0.76;
+          ballPos = { x: 180 + p * 16, y: 108 - p * 14 };
+          bannerText = "OUT! " + String(ev.dismissalType || "WICKET").toUpperCase();
+          bannerColor = "#ef4444";
+        } else if (ev.runs === 0) {
+          const p = (t - 0.24) / 0.76;
+          if (p < 0.5) {
+            const q = p / 0.5;
+            ballPos = { x: batX + (stopX - batX) * q, y: batY + (stopY - batY) * q };
+          } else {
+            const q = (p - 0.5) / 0.5;
+            ballPos = { x: stopX + (bowlerPos.x - stopX) * q, y: stopY + (bowlerPos.y - stopY) * q };
+          }
+          bannerText = "DOT BALL";
+          bannerColor = "#94a3b8";
         } else {
-          const ch = fielders[chaserIdx];
-          if (p < 0.52) {
-            const q = p / 0.52;
+          const p = (t - 0.24) / 0.76;
+          activeTrailColor = ev.runs === 6 ? "#facc15" : ev.runs === 4 ? "#38bdf8" : "#4ade80";
+
+          if (ev.runs === 6) {
+            const q = Math.min(1, p / 0.74);
             ballPos = { x: batX + (stopX - batX) * q, y: batY + (stopY - batY) * q };
             activeTrailEnd = ballPos;
-            ch.x = ch.x + (stopX - ch.x) * q;
-            ch.y = ch.y + (stopY - ch.y) * q;
+            const arc = Math.sin(q * Math.PI);
+            ballRadius = 3.6 + arc * 4.8;
+            ballShadowOffset = arc * 16;
+            const ch = fielders[chaserIdx];
+            ch.x = ch.x + (stopX - ch.x) * Math.min(0.65, q * 0.72);
+            ch.y = ch.y + (stopY - ch.y) * Math.min(0.65, q * 0.72);
+            bannerText = "SIX! " + (ev.shot ? ("#" + ev.shot.num + " " + ev.shot.name) : "");
+            bannerColor = "#facc15";
+          } else if (ev.runs === 4) {
+            const q = Math.min(1, p / 0.70);
+            ballPos = { x: batX + (stopX - batX) * q, y: batY + (stopY - batY) * q };
+            activeTrailEnd = ballPos;
+            const ch = fielders[chaserIdx];
+            ch.x = ch.x + (stopX - ch.x) * Math.min(0.88, q * 0.96);
+            ch.y = ch.y + (stopY - ch.y) * Math.min(0.88, q * 0.96);
+            bannerText = "FOUR! " + (ev.shot ? ("#" + ev.shot.num + " " + ev.shot.name) : "");
+            bannerColor = "#38bdf8";
           } else {
-            const q = (p - 0.52) / 0.48;
-            ch.x = stopX;
-            ch.y = stopY;
-            activeTrailEnd = { x: stopX, y: stopY };
-            ballPos = { x: stopX + (wkPos.x - stopX) * q, y: stopY + (wkPos.y - stopY) * q };
-          }
+            const ch = fielders[chaserIdx];
+            if (p < 0.52) {
+              const q = p / 0.52;
+              ballPos = { x: batX + (stopX - batX) * q, y: batY + (stopY - batY) * q };
+              activeTrailEnd = ballPos;
+              ch.x = ch.x + (stopX - ch.x) * q;
+              ch.y = ch.y + (stopY - ch.y) * q;
+            } else {
+              const q = (p - 0.52) / 0.48;
+              ch.x = stopX;
+              ch.y = stopY;
+              activeTrailEnd = { x: stopX, y: stopY };
+              ballPos = { x: stopX + (wkPos.x - stopX) * q, y: stopY + (wkPos.y - stopY) * q };
+            }
 
-          // Batters physically sprint back & forth between creases
-          const crossings = ev.runs;
-          const runPhase = Math.min(crossings, p * crossings * 1.15);
-          const legIdx = Math.floor(runPhase);
-          const legFrac = runPhase - legIdx;
-          const evenLeg = legIdx % 2 === 0;
-          const topY = 116, botY = 172;
-          if (runPhase >= crossings) {
-            const swapped = crossings % 2 === 1;
-            strikerPos.y = swapped ? botY : topY;
-            nonStrikerPos.y = swapped ? topY : botY;
-          } else {
-            strikerPos.y = evenLeg ? (topY + (botY - topY) * legFrac) : (botY - (botY - topY) * legFrac);
-            nonStrikerPos.y = evenLeg ? (botY - (botY - topY) * legFrac) : (topY + (botY - topY) * legFrac);
+            // Animate BOTH batters physically sprinting 1, 2, or 3 runs!
+            const crossings = ev.runs;
+            const runPhase = Math.min(crossings, p * crossings * 1.15);
+            const legIdx = Math.floor(runPhase);
+            const legFrac = runPhase - legIdx;
+            const evenLeg = legIdx % 2 === 0;
+            const topY = 114, botY = 170;
+            if (runPhase >= crossings) {
+              const swapped = crossings % 2 === 1;
+              strikerPos.y = swapped ? botY : topY;
+              nonStrikerPos.y = swapped ? topY : botY;
+            } else {
+              strikerPos.y = evenLeg ? (topY + (botY - topY) * legFrac) : (botY - (botY - topY) * legFrac);
+              nonStrikerPos.y = evenLeg ? (botY - (botY - topY) * legFrac) : (topY + (botY - topY) * legFrac);
+            }
+            const completedNow = Math.min(ev.runs, Math.floor(runPhase) + 1);
+            bannerText = "+" + completedNow + " RUN" + (ev.runs > 1 ? "S" : "") + " (" + (ev.shot ? ev.shot.name : "Run") + ")";
+            bannerColor = "#4ade80";
           }
-
-          const completedNow = Math.min(ev.runs, Math.floor(runPhase) + 1);
-          bannerText = "+" + completedNow + " RUN" + (ev.runs > 1 ? "S" : "") + " (" + (ev.shot ? ev.shot.name : "Run") + ")";
-          bannerColor = "#4ade80";
         }
       }
     }
@@ -263,36 +425,59 @@ window.AbristanHQ = window.AbristanHQ || {};
       ctx.stroke();
     }
 
-    const drawPlayerDot = (x, y, fill, ring, label) => {
+    // Draw Realistic Mini Player Figures (Shoulders + Head + Optional Bat)
+    const drawMiniPlayer = (x, y, jerseyCol, capCol, label, withBat, swing) => {
+      ctx.save();
+      ctx.translate(x, y);
+      // Drop shadow
       ctx.beginPath();
-      ctx.arc(x, y, 5, 0, Math.PI * 2);
-      ctx.fillStyle = fill;
+      ctx.ellipse(0, 4, 6, 2.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.fill();
-      ctx.strokeStyle = ring;
-      ctx.lineWidth = 1.4;
+      // Shoulders / Jersey
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 5.8, 3.8, 0, 0, Math.PI * 2);
+      ctx.fillStyle = jerseyCol;
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 0.9;
       ctx.stroke();
+      // Head / Cap
+      ctx.beginPath();
+      ctx.arc(0, -1, 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = capCol;
+      ctx.fill();
+      if (withBat) {
+        ctx.rotate(swing || 0.3);
+        ctx.fillStyle = "#e8c488";
+        ctx.fillRect(3, -1, 8, 2.2);
+      }
+      ctx.restore();
       if (label) {
         ctx.font = "bold 7px system-ui, sans-serif";
-        ctx.fillStyle = "#e2e8f0";
+        ctx.fillStyle = "#f1f5f9";
         ctx.textAlign = "center";
         ctx.fillText(label, x, y + 12);
       }
     };
 
-    const fieldCol = inn.bowlTeamCode === "ABR" ? "#2563eb" : "#e11d48";
-    const batCol   = inn.teamCode === "ABR" ? "#facc15" : "#38bdf8";
+    const fieldCol = inn.bowlTeamCode === "ABR" ? "#1d4ed8" : "#dc2626";
+    const fieldCap = inn.bowlTeamCode === "ABR" ? "#facc15" : "#fef2f2";
+    const batCol   = inn.teamCode === "ABR" ? "#2563eb" : "#e11d48";
+    const batCap   = "#facc15";
 
-    fielders.forEach((f) => drawPlayerDot(f.x, f.y, fieldCol, "#ffffff", ""));
-    drawPlayerDot(wkPos.x, wkPos.y, fieldCol, "#facc15", "WK");
-    drawPlayerDot(bowlerPos.x, bowlerPos.y, fieldCol, "#ffffff", "BWL");
-    drawPlayerDot(strikerPos.x, strikerPos.y, batCol, "#09111d", "");
-    drawPlayerDot(nonStrikerPos.x, nonStrikerPos.y, batCol, "#09111d", "");
+    fielders.forEach((f) => drawMiniPlayer(f.x, f.y, fieldCol, fieldCap, "", false, 0));
+    drawMiniPlayer(wkPos.x, wkPos.y, fieldCol, "#facc15", "WK", false, 0);
+    drawMiniPlayer(bowlerPos.x, bowlerPos.y, fieldCol, fieldCap, "BWL", false, 0);
+    drawMiniPlayer(strikerPos.x, strikerPos.y, batCol, batCap, "", true, batSwingAngle);
+    drawMiniPlayer(nonStrikerPos.x, nonStrikerPos.y, batCol, "#ffffff", "", true, 0.2);
 
+    // Draw Ball
     if (ballPos) {
       if (ballShadowOffset > 1) {
         ctx.beginPath();
         ctx.arc(ballPos.x + 3, ballPos.y + ballShadowOffset, 3, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(0,0,0,0.42)";
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
         ctx.fill();
       }
       ctx.beginPath();
@@ -304,12 +489,13 @@ window.AbristanHQ = window.AbristanHQ || {};
       ctx.stroke();
     }
 
+    // TV Broadcast Callout Pill
     if (bannerText) {
-      ctx.fillStyle = "rgba(6, 14, 26, 0.90)";
-      drawRoundedRectPath(ctx, 72, 246, 216, 24, 12);
+      ctx.fillStyle = "rgba(6, 14, 26, 0.92)";
+      drawRoundedRectPath(ctx, 68, 246, 224, 24, 12);
       ctx.fill();
       ctx.strokeStyle = bannerColor;
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.font = "bold 10.5px system-ui, sans-serif";
       ctx.fillStyle = bannerColor;
@@ -322,7 +508,13 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   function startGroundAnimation(inn, ev) {
     if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
-    const duration = (ev.runs >= 1 && ev.runs <= 3) ? 1350 : 1050;
+    if (ev.isWicket) playSfx("wicket");
+    else if (ev.runs === 6) playSfx("six");
+    else if (ev.runs === 4) playSfx("four");
+    else if (ev.runs > 0) playSfx("run");
+    else playSfx("dot");
+
+    const duration = (ev.runs >= 1 && ev.runs <= 3) ? 1300 : 1000;
     const startTs = performance.now();
     currentAnimState = { inn, ev, progress: 0 };
 
@@ -332,112 +524,88 @@ window.AbristanHQ = window.AbristanHQ || {};
       const p = Math.min(1, (now - startTs) / duration);
       currentAnimState.progress = p;
       drawLiveGround(canvas, inn, currentAnimState);
-      if (p < 1) {
-        animFrameId = requestAnimationFrame(tick);
-      } else {
-        animFrameId = null;
-      }
+      if (p < 1) animFrameId = requestAnimationFrame(tick);
+      else animFrameId = null;
     }
     animFrameId = requestAnimationFrame(tick);
   }
 
-  // ==================== 3 EXPANDABLE SIDE PANELS (POINT 7) ====================
-  function buildScorecardPanelHTML(session) {
-    const blocks = session.innings.map((inn, idx) => {
-      const batRows = inn.batters
-        .filter((b, bi) => b.balls > 0 || b.out || bi === inn.striker || bi === inn.nonStriker)
-        .map((b) => {
-          const sr = b.balls ? ((b.runs / b.balls) * 100).toFixed(1) : "0.0";
-          const star = b.out ? "" : "*";
-          const statusTxt = b.out ? b.howOut : "not out";
-          return "<tr><td><b>" + b.name + "</b>" + star + " <span class=\"muted\">(" + b.battingHand + ")</span></td>"
-            + "<td class=\"muted\">" + statusTxt + "</td>"
-            + "<td><b>" + b.runs + "</b></td><td>" + b.balls + "</td><td>" + b.fours + "</td><td>" + b.sixes + "</td><td>" + sr + "</td></tr>";
-        }).join("");
+  // ==================== SIDE DRAWER CONTENT (SCORECARD / COMMENTARY / RECORD BOOK) ====================
+  function buildDrawerInnerHTML(session, appState) {
+    if (activePanel === "scorecard") {
+      const blocks = session.innings.map((inn, idx) => {
+        const batRows = inn.batters
+          .filter((b, bi) => b.balls > 0 || b.out || bi === inn.striker || bi === inn.nonStriker)
+          .map((b) => {
+            const sr = b.balls ? ((b.runs / b.balls) * 100).toFixed(1) : "0.0";
+            return "<tr><td><b>" + b.name + "</b>" + (b.out ? "" : "*") + "</td>"
+              + "<td class=\"muted\">" + (b.out ? b.howOut : "not out") + "</td>"
+              + "<td><b>" + b.runs + "</b></td><td>" + b.balls + "</td><td>" + b.fours + "</td><td>" + b.sixes + "</td><td>" + sr + "</td></tr>";
+          }).join("");
 
-      const bowlFiltered = inn.bowlers.filter((bw) => bw.balls > 0);
-      const bowlRows = bowlFiltered.length
-        ? bowlFiltered.map((bw) => {
-            const econ = bw.balls ? (bw.runs / (bw.balls / 6)).toFixed(2) : "0.00";
-            return "<tr><td><b>" + bw.name + "</b></td><td class=\"muted\">" + bw.bowlingStyle + "</td>"
-              + "<td>" + HQ.MatchEngine.fmtOvers(bw.balls) + "</td><td>" + bw.runs + "</td>"
-              + "<td><b class=\"gold\">" + bw.wickets + "</b></td><td>" + econ + "</td></tr>";
-          }).join("")
-        : "<tr><td colspan=\"6\" class=\"muted\">No overs bowled yet</td></tr>";
+        const bwList = inn.bowlers.filter((bw) => bw.balls > 0);
+        const bowlRows = bwList.length
+          ? bwList.map((bw) => {
+              const econ = bw.balls ? (bw.runs / (bw.balls / 6)).toFixed(2) : "0.00";
+              return "<tr><td><b>" + bw.name + "</b></td><td class=\"muted\">" + bw.bowlingStyle + "</td>"
+                + "<td>" + HQ.MatchEngine.fmtOvers(bw.balls) + "</td><td>" + bw.runs + "</td>"
+                + "<td><b class=\"gold\">" + bw.wickets + "</b></td><td>" + econ + "</td></tr>";
+            }).join("")
+          : "<tr><td colspan=\"6\" class=\"muted\">No overs bowled yet</td></tr>";
 
-      return "<div style=\"margin-bottom:10px;\">"
-        + "<div class=\"gold\" style=\"font-size:0.78rem;font-weight:800;margin-bottom:4px;\">"
-        + "Innings " + (idx + 1) + ": " + inn.team + " — " + inn.runs + "/" + inn.wickets + " (" + inn.oversText + " ov)</div>"
-        + "<div class=\"table-wrap\" style=\"margin-bottom:6px;\"><table>"
-        + "<thead><tr><th>Batter</th><th>Status</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead>"
-        + "<tbody>" + batRows + "</tbody></table></div>"
-        + "<div class=\"table-wrap\"><table>"
-        + "<thead><tr><th>Bowler</th><th>Style</th><th>O</th><th>R</th><th>W</th><th>Econ</th></tr></thead>"
-        + "<tbody>" + bowlRows + "</tbody></table></div></div>";
-    }).join("");
+        return "<div style=\"margin-bottom:10px;\">"
+          + "<div class=\"gold\" style=\"font-size:0.78rem;font-weight:800;margin-bottom:4px;\">Innings " + (idx + 1) + ": " + inn.team + " — " + inn.runs + "/" + inn.wickets + " (" + inn.oversText + " ov)</div>"
+          + "<div class=\"table-wrap\" style=\"margin-bottom:6px;\"><table><thead><tr><th>Batter</th><th>Status</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>" + batRows + "</tbody></table></div>"
+          + "<div class=\"table-wrap\"><table><thead><tr><th>Bowler</th><th>Style</th><th>O</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody>" + bowlRows + "</tbody></table></div></div>";
+      }).join("");
+      return { title: "Complete Live Scorecard", body: blocks };
+    }
 
-    return "<div class=\"mc-side-panel\">"
-      + "<div class=\"mc-panel-head\"><span>Complete Live Scorecard</span><button class=\"btn btn-sm\" id=\"btnCloseSidePanel\" type=\"button\">Hide</button></div>"
-      + blocks + "</div>";
+    if (activePanel === "commentary") {
+      const comm = session.innings.slice().reverse().flatMap((inn) => [
+        { type: "milestone-near", text: "=== " + inn.team + ": " + inn.runs + "/" + inn.wickets + " (" + inn.oversText + " ov) ===" },
+        ...inn.commentary
+      ]);
+      const rows = comm.length
+        ? comm.map((c) => "<div class=\"comm-line " + (c.type || "") + "\">" + c.text + "</div>").join("")
+        : "<div class=\"muted\">Ball-by-ball commentary match start hote hi yahan dikhegi.</div>";
+      return { title: "Live Ball-by-Ball Commentary", body: "<div class=\"commentary-box\" style=\"max-height:none;\">" + rows + "</div>" };
+    }
+
+    if (activePanel === "records") {
+      const fmt = session.format;
+      const st = appState.stadiums.find((s) => s.id === session.stadium.id) || session.stadium;
+      const sortedCodes = [session.teamA.code, session.teamB.code].sort();
+      const h2h = appState.h2h[sortedCodes[0] + "_" + sortedCodes[1] + "_" + fmt];
+      const abrPlayers = appState.playersByCountry["ABR"] || [];
+      const getR = (p) => (p.career && p.career[fmt]) ? p.career[fmt].runs : 0;
+      const getHS = (p) => (p.career && p.career[fmt]) ? p.career[fmt].hs : 0;
+      const getW = (p) => (p.career && p.career[fmt]) ? p.career[fmt].wickets : 0;
+
+      const topBatHtml = [...abrPlayers].sort((a, b) => getR(b) - getR(a)).slice(0, 5)
+        .map((p, i) => "<div class=\"muted\" style=\"font-size:0.72rem;margin-top:3px;\">" + (i + 1) + ". <b>" + p.fullName + "</b> — " + getR(p) + " runs (HS " + getHS(p) + ")</div>").join("");
+      const topBowlHtml = [...abrPlayers].sort((a, b) => getW(b) - getW(a)).slice(0, 5)
+        .map((p, i) => "<div class=\"muted\" style=\"font-size:0.72rem;margin-top:3px;\">" + (i + 1) + ". <b>" + p.fullName + "</b> — " + getW(p) + " wkts</div>").join("");
+      const h2hText = h2h
+        ? ("Played: <b>" + h2h.p + "</b><br/>" + h2h.team1 + " Wins: <b class=\"green\">" + h2h.w1 + "</b> · " + h2h.team2 + " Wins: <b class=\"blue\">" + h2h.w2 + "</b> · Draw/Tie: <b>" + h2h.d + "</b>")
+        : "First official meeting in this format!";
+
+      const html = "<div class=\"mc-rec-grid\">"
+        + "<div class=\"mc-rec-card\"><b class=\"gold\">Venue — " + st.name + "</b>"
+        + "<div class=\"muted\" style=\"margin-top:4px;line-height:1.5;\">City: <b>" + st.city + "</b> (" + st.region + ")<br/>"
+        + "Matches: <b>" + st.records.matches + "</b> · High Total: <b class=\"gold\">" + st.records.highestTotal + "</b> (" + st.records.highestTeam + ")<br/>"
+        + "Top Scorer: <b class=\"green\">" + st.records.topScorer + "</b></div></div>"
+        + "<div class=\"mc-rec-card\"><b class=\"gold\">Head-to-Head (" + session.teamA.code + " vs " + session.teamB.code + " · " + fmt + ")</b>"
+        + "<div class=\"muted\" style=\"margin-top:4px;line-height:1.5;\">" + h2hText + "</div></div></div>"
+        + "<div class=\"mc-rec-grid\" style=\"margin-top:8px;\">"
+        + "<div class=\"mc-rec-card\"><b class=\"gold\">ABRISTAN Top " + fmt + " Batters</b>" + topBatHtml + "</div>"
+        + "<div class=\"mc-rec-card\"><b class=\"gold\">ABRISTAN Top " + fmt + " Bowlers</b>" + topBowlHtml + "</div></div>";
+      return { title: "Match Record Book (" + fmt + ")", body: html };
+    }
+    return null;
   }
 
-  function buildCommentaryPanelHTML(session) {
-    const comm = session.innings.slice().reverse().flatMap((inn) => [
-      { type: "milestone-near", text: "=== " + inn.team + ": " + inn.runs + "/" + inn.wickets + " (" + inn.oversText + " ov) ===" },
-      ...inn.commentary
-    ]);
-    const rows = comm.length
-      ? comm.map((c) => "<div class=\"comm-line " + (c.type || "") + "\">" + c.text + "</div>").join("")
-      : "<div class=\"muted\">Match shuru hote hi ball-by-ball commentary yahan dikhegi.</div>";
-
-    return "<div class=\"mc-side-panel\">"
-      + "<div class=\"mc-panel-head\"><span>Live Ball-by-Ball Commentary</span><button class=\"btn btn-sm\" id=\"btnCloseSidePanel\" type=\"button\">Hide</button></div>"
-      + "<div class=\"commentary-box\" style=\"max-height:280px;\">" + rows + "</div></div>";
-  }
-
-  function buildRecordsPanelHTML(session, appState) {
-    const fmt = session.format;
-    const st = appState.stadiums.find((s) => s.id === session.stadium.id) || session.stadium;
-    const sortedCodes = [session.teamA.code, session.teamB.code].sort();
-    const h2h = appState.h2h[sortedCodes[0] + "_" + sortedCodes[1] + "_" + fmt];
-    const abrPlayers = appState.playersByCountry["ABR"] || [];
-    const getRuns = (p) => (p.career && p.career[fmt]) ? p.career[fmt].runs : 0;
-    const getHS   = (p) => (p.career && p.career[fmt]) ? p.career[fmt].hs : 0;
-    const getWkts = (p) => (p.career && p.career[fmt]) ? p.career[fmt].wickets : 0;
-
-    const topBatHtml = [...abrPlayers].sort((a, b) => getRuns(b) - getRuns(a)).slice(0, 5)
-      .map((p, i) => "<div class=\"muted\" style=\"font-size:0.73rem;margin-top:3px;\">" + (i + 1) + ". <b>" + p.fullName + "</b> — " + getRuns(p) + " runs (HS " + getHS(p) + ")</div>").join("");
-    const topBowlHtml = [...abrPlayers].sort((a, b) => getWkts(b) - getWkts(a)).slice(0, 5)
-      .map((p, i) => "<div class=\"muted\" style=\"font-size:0.73rem;margin-top:3px;\">" + (i + 1) + ". <b>" + p.fullName + "</b> — " + getWkts(p) + " wkts</div>").join("");
-
-    const h2hText = h2h
-      ? ("Played: <b>" + h2h.p + "</b><br/>" + h2h.team1 + " Wins: <b class=\"green\">" + h2h.w1 + "</b> · " + h2h.team2 + " Wins: <b class=\"blue\">" + h2h.w2 + "</b> · Draw/Tie: <b>" + h2h.d + "</b>")
-      : "First official meeting in this format!";
-
-    return "<div class=\"mc-side-panel\">"
-      + "<div class=\"mc-panel-head\"><span>Match Record Book (" + fmt + ")</span><button class=\"btn btn-sm\" id=\"btnCloseSidePanel\" type=\"button\">Hide</button></div>"
-      + "<div class=\"mc-rec-grid\">"
-      + "<div class=\"mc-rec-card\"><b class=\"gold\">Venue Record — " + st.name + "</b>"
-      + "<div class=\"muted\" style=\"margin-top:4px;line-height:1.5;\">City: <b>" + st.city + "</b> (" + st.region + ")<br/>"
-      + "Matches Logged: <b>" + st.records.matches + "</b><br/>"
-      + "Highest Total: <b class=\"gold\">" + st.records.highestTotal + "</b> (" + st.records.highestTeam + ")<br/>"
-      + "Top Scorer: <b class=\"green\">" + st.records.topScorer + "</b></div></div>"
-      + "<div class=\"mc-rec-card\"><b class=\"gold\">Head-to-Head (" + session.teamA.code + " vs " + session.teamB.code + " · " + fmt + ")</b>"
-      + "<div class=\"muted\" style=\"margin-top:4px;line-height:1.5;\">" + h2hText + "</div></div></div>"
-      + "<div class=\"mc-rec-grid\" style=\"margin-top:8px;\">"
-      + "<div class=\"mc-rec-card\"><b class=\"gold\">ABRISTAN Top " + fmt + " Run Scorers</b>" + topBatHtml + "</div>"
-      + "<div class=\"mc-rec-card\"><b class=\"gold\">ABRISTAN Top " + fmt + " Wicket Takers</b>" + topBowlHtml + "</div>"
-      + "</div></div>";
-  }
-
-  function buildSidePanelContent(session, appState) {
-    if (activePanel === "scorecard") return buildScorecardPanelHTML(session);
-    if (activePanel === "commentary") return buildCommentaryPanelHTML(session);
-    if (activePanel === "records") return buildRecordsPanelHTML(session, appState);
-    return "";
-  }
-
-  // ==================== BOWLING PLANNER VALIDATOR ====================
+  // ==================== OVER-BY-OVER BOWLING PLANNER OVERLAY ====================
   function validateBowlingPlan(session, inn) {
     const cap = HQ.MatchEngine.getBowlerOverCap(session);
     const counts = {};
@@ -450,30 +618,27 @@ window.AbristanHQ = window.AbristanHQ || {};
     for (let ov = startOver; ov <= endOver; ov++) {
       const bid = inn.overPlan[String(ov)];
       if (!bid) continue;
-      if (ov === startOver && inn.balls % 6 !== 0) {
-        prevId = bid;
-        continue;
-      }
-      if (bid === prevId) warnings.push("Over " + ov + ": Same bowler consecutive over nahi kar sakta!");
+      if (ov === startOver && inn.balls % 6 !== 0) { prevId = bid; continue; }
+      if (bid === prevId) warnings.push("Over " + ov + ": Consecutive over not allowed!");
       counts[bid] = (counts[bid] || 0) + 1;
       if (counts[bid] > cap) {
         const found = inn.bowlers.find((b) => b.id === bid);
-        warnings.push((found ? found.name : bid) + " quota limit (" + cap + " ov) se zyada ho gaya!");
+        warnings.push((found ? found.name : bid) + " max " + cap + " ov limit cross!");
       }
       prevId = bid;
     }
-    return { counts, cap, warnings, startOver, endOver };
+    return { cap, warnings, startOver, endOver };
   }
 
-  function buildPlannerHTML(session, inn, activeBowler, cap) {
-    const planInfo = validateBowlingPlan(session, inn);
+  function buildPlannerModalHTML(session, inn, activeBowler) {
+    const info = validateBowlingPlan(session, inn);
     const cells = [];
-    for (let ov = planInfo.startOver; ov <= planInfo.endOver; ov++) {
-      const locked = (ov === planInfo.startOver && inn.balls % 6 !== 0);
+    for (let ov = info.startOver; ov <= info.endOver; ov++) {
+      const locked = (ov === info.startOver && inn.balls % 6 !== 0);
       const assignedId = inn.overPlan[String(ov)] || (locked ? activeBowler.id : "");
       const opts = inn.bowlers.map((b) => {
         const sel = assignedId === b.id ? " selected" : "";
-        return "<option value=\"" + b.id + "\"" + sel + ">" + b.name + " (" + Math.floor(b.balls / 6) + "/" + cap + ")</option>";
+        return "<option value=\"" + b.id + "\"" + sel + ">" + b.name + " (" + Math.floor(b.balls / 6) + "/" + info.cap + ")</option>";
       }).join("");
       cells.push(
         "<div class=\"planner-over-cell\"><label>Over " + ov + (locked ? " (Live)" : "") + "</label>"
@@ -481,54 +646,129 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "<option value=\"\">Auto</option>" + opts + "</select></div>"
       );
     }
-    const statusBanner = planInfo.warnings.length
-      ? "<div class=\"planner-warn\">" + planInfo.warnings.slice(0, 3).join(" · ") + "</div>"
-      : "<div class=\"planner-ok\">Plan valid hai — Run Plan dabate hi aapke set kiye hue bowlers ke hisaab se match sim hoga!</div>";
+    const statusBanner = info.warnings.length
+      ? "<div class=\"planner-warn\">" + info.warnings.slice(0, 3).join(" · ") + "</div>"
+      : "<div class=\"planner-ok\">Plan ready! Run Plan dabate hi aapke bowlers ke hisaab se innings auto-sim ho jayegi.</div>";
 
-    return "<div class=\"mc-planner-box\">"
-      + "<div style=\"display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;\">"
-      + "<div><b class=\"gold\" style=\"font-size:0.8rem;\">Over-by-Over Bowling Plan (Overs " + planInfo.startOver + "–" + planInfo.endOver + ")</b>"
-      + "<div class=\"muted\">Har over ke liye bowler assign karein (Max " + cap + " ov/bowler, no consecutive overs)</div></div>"
-      + "<div style=\"display:flex;gap:5px;flex-wrap:wrap;\">"
-      + "<button class=\"btn btn-sm\" id=\"btnAutoFillPlan\" type=\"button\">Auto-Fill Plan</button>"
-      + "<button class=\"btn btn-gold btn-sm\" id=\"btnRunBowlingPlan\" type=\"button\">Run Plan (Auto-Sim)</button>"
-      + "</div></div>" + statusBanner + "<div class=\"planner-grid\">" + cells.join("") + "</div></div>";
+    return "<div class=\"lc-overlay-modal\">"
+      + "<div class=\"lc-overlay-card\">"
+      + "<div class=\"mc-panel-head\"><span>Over-by-Over Bowling Planner (Overs " + info.startOver + "–" + info.endOver + " · Max " + info.cap + " ov/bowler)</span>"
+      + "<button class=\"btn btn-sm\" id=\"btnClosePlannerModal\" type=\"button\">Close</button></div>"
+      + statusBanner
+      + "<div class=\"planner-grid\" style=\"max-height:52vh;\">" + cells.join("") + "</div>"
+      + "<div style=\"display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap;\">"
+      + "<button class=\"btn btn-sm\" id=\"btnAutoFillPlan\" type=\"button\">Auto-Fill Smart Plan</button>"
+      + "<button class=\"btn btn-gold btn-sm\" id=\"btnRunBowlingPlan\" type=\"button\">Run Plan (Auto-Sim Innings)</button>"
+      + "</div></div></div>";
   }
 
-  // ==================== MAIN MATCH CENTRE RENDERER ====================
+  async function ensurePlayerPhoto(DB, playerId, format) {
+    if (!playerId) return null;
+    const key = playerId + "_" + format;
+    if (photoCache[key] !== undefined) return photoCache[key];
+    try {
+      const p = await DB.getPlayerPhoto(playerId, format, "front");
+      photoCache[key] = p || null;
+      return photoCache[key];
+    } catch {
+      photoCache[key] = null;
+      return null;
+    }
+  }
+
+  // ==================== ENSURE FULL-SCREEN ARENA HOST ELEMENT ====================
+  function getArenaOverlayEl() {
+    let el = document.getElementById("landscapeArenaOverlay");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "landscapeArenaOverlay";
+      el.className = "lc-arena-overlay";
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
+  function closeArenaOverlay() {
+    arenaOpen = false;
+    stopTimingLoop();
+    if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+    document.body.classList.remove("match-arena-open");
+    const el = document.getElementById("landscapeArenaOverlay");
+    if (el) el.classList.remove("open", "force-rotate");
+    exitLandscapeFullscreen();
+  }
+
+  // ==================== MAIN RENDERER (SUMMARY CARD IN HQ + FULL-SCREEN LANDSCAPE ARENA) ====================
   async function renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast }) {
     if (!container) return;
 
+    // 1. Always render clean compact status / launch card inside HQ tab
     if (!session) {
-      container.innerHTML = "<div class=\"muted\" style=\"text-align:center;padding:18px;line-height:1.6;\">"
+      closeArenaOverlay();
+      container.innerHTML = "<div class=\"muted\" style=\"text-align:center;padding:16px;line-height:1.6;\">"
         + "Upar se <b>Format</b>, <b>Opponent</b> aur <b>Host Stadium</b> select karke <b>Start Live International Match</b> dabayein.<br/>"
-        + "Live Animated Ground (Ball + Fielder Chase + Batters Running), Batting/Bowling Controls, Auto-Sim (1/10/20/Full) aur Over-by-Over Bowling Planner yahan open hoga.</div>";
+        + "Match seedha <b>Full-Screen Landscape Broadcast Mode</b> me khulega — Left me Batsman Dropdowns, Center me Live 360° Ground, Right me Bowler Dropdowns, aur Side Panel me Scorecard/Commentary/Record Book!</div>";
       return;
     }
 
-    const kitThumbs = [];
-    for (const gs of ["flag", "symbol", "boardLogo"]) {
-      const img = await DB.get(DB.globalKey(gs));
-      if (img) kitThumbs.push("<div class=\"sb-kit-thumb\" title=\"" + gs + "\"><img src=\"" + img + "\" /></div>");
-    }
-    for (const fs of ["jersey", "helmet", "bat", "ball"]) {
-      const img = await DB.get(DB.formatKey(session.format, fs));
-      if (img) kitThumbs.push("<div class=\"sb-kit-thumb\" title=\"" + session.format + " " + fs + "\"><img src=\"" + img + "\" /></div>");
-    }
-    const kitRowHtml = kitThumbs.length ? ("<div class=\"sb-kit-row\">" + kitThumbs.join("") + "</div>") : "";
+    const firstInn = session.innings[0];
+    const secondInn = session.innings[1];
+    const curInn = session.innings[session.currentInningsIdx];
+    const isFinished = session.status === "FINISHED";
 
-    // 1. TOSS DECISION SCREEN
+    container.innerHTML = "<div class=\"scoreboard\" style=\"margin:0;\">"
+      + "<div class=\"sb-top\"><span><b>" + session.format + "</b> · " + session.stadium.name + ", " + session.stadium.city + "</span>"
+      + "<span class=\"gold\"><b>" + (isFinished ? session.summary : (session.status === "TOSS_DECISION" ? "Toss Ready" : "LIVE MATCH IN PROGRESS")) + "</b></span></div>"
+      + "<div class=\"sb-teams\">"
+      + "<div><b>" + (firstInn ? firstInn.team : session.teamA.name) + "</b><div class=\"sb-score\">" + (firstInn ? (firstInn.runs + "/" + firstInn.wickets) : "-") + "</div><div class=\"sb-meta\">" + (firstInn ? (firstInn.oversText + " ov") : "") + "</div></div>"
+      + "<div class=\"muted\"><b>VS</b></div>"
+      + "<div><b>" + (secondInn ? secondInn.team : (firstInn && firstInn.teamCode === session.teamA.code ? session.teamB.name : session.teamA.name)) + "</b><div class=\"sb-score\">" + (secondInn ? (secondInn.runs + "/" + secondInn.wickets) : "-") + "</div><div class=\"sb-meta\">" + (secondInn ? (secondInn.oversText + " ov") : "") + "</div></div></div>"
+      + "<div style=\"display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;\">"
+      + "<button class=\"btn btn-gold\" id=\"btnOpenLandscapeArena\" type=\"button\">" + (isFinished ? "View Match Broadcast & Scorecard" : "Open Full-Screen Landscape Match Arena") + "</button>"
+      + "</div></div>";
+
+    document.getElementById("btnOpenLandscapeArena").onclick = () => {
+      arenaOpen = true;
+      requestLandscapeFullscreen();
+      renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+    };
+
+    // 2. If arena isn't open, stop here
+    if (!arenaOpen) {
+      stopTimingLoop();
+      return;
+    }
+
+    // 3. Render FULL-SCREEN LANDSCAPE BROADCAST ARENA OVERLAY
+    document.body.classList.add("match-arena-open");
+    const overlay = getArenaOverlayEl();
+    overlay.classList.add("open");
+    overlay.classList.toggle("force-rotate", forceRotateLandscape);
+
+    // Toss Decision inside Full-Screen Arena
     if (session.status === "TOSS_DECISION") {
-      container.innerHTML = "<div class=\"scoreboard\" style=\"text-align:center;padding:18px;\">"
-        + "<div class=\"gold\" style=\"font-size:0.85rem;font-weight:800;\">COIN TOSS — " + session.format + "</div>"
-        + "<h3 style=\"margin:8px 0 4px;\">ABRISTAN won the toss!</h3>"
-        + "<div class=\"muted\" style=\"margin-bottom:12px;\">Venue: <b>" + session.stadium.name + ", " + session.stadium.city + "</b><br/>"
+      stopTimingLoop();
+      overlay.innerHTML = "<div class=\"lc-topbar\">"
+        + "<div class=\"lc-tb-left\"><span class=\"fmt-pill-tag " + session.format + "\">" + session.format + "</span> <b>" + session.teamA.code + " vs " + session.teamB.code + "</b> · <span class=\"muted\">" + session.stadium.name + "</span></div>"
+        + "<div class=\"lc-tb-right\">"
+        + "<button class=\"lc-mini-btn\" id=\"btnArenaRotate\" type=\"button\">Rotate 90°</button>"
+        + "<button class=\"lc-mini-btn\" id=\"btnArenaFull\" type=\"button\">Fullscreen</button>"
+        + "<button class=\"lc-mini-btn danger\" id=\"btnArenaExit\" type=\"button\">Exit</button></div></div>"
+        + "<div class=\"lc-toss-center\">"
+        + "<div class=\"lc-toss-card\">"
+        + "<div class=\"gold\" style=\"font-size:0.82rem;font-weight:800;letter-spacing:0.6px;\">OFFICIAL COIN TOSS</div>"
+        + "<h2 style=\"margin:6px 0;\">ABRISTAN Won The Toss!</h2>"
+        + "<div class=\"muted\" style=\"font-size:0.78rem;margin-bottom:14px;\">"
+        + session.stadium.name + ", " + session.stadium.city + "<br/>"
         + "Pitch: Bat " + session.stadium.pitch.batting + "/10 · Pace " + session.stadium.pitch.pace + "/10 · Spin " + session.stadium.pitch.spin + "/10 · Dew " + session.stadium.pitch.dew + "/10</div>"
-        + "<div style=\"display:flex;gap:10px;justify-content:center;flex-wrap:wrap;\">"
-        + "<button class=\"btn btn-gold\" id=\"btnTossBat\" type=\"button\">Bat First</button>"
-        + "<button class=\"btn btn-primary\" id=\"btnTossBowl\" type=\"button\">Bowl First</button>"
-        + "</div>" + kitRowHtml + "</div>";
+        + "<div style=\"display:flex;gap:12px;justify-content:center;\">"
+        + "<button class=\"btn btn-gold\" id=\"btnTossBat\" type=\"button\" style=\"min-width:120px;\">Bat First</button>"
+        + "<button class=\"btn btn-primary\" id=\"btnTossBowl\" type=\"button\" style=\"min-width:120px;\">Bowl First</button>"
+        + "</div></div></div>";
 
+      document.getElementById("btnArenaExit").onclick = () => { closeArenaOverlay(); renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast }); };
+      document.getElementById("btnArenaFull").onclick = () => requestLandscapeFullscreen();
+      document.getElementById("btnArenaRotate").onclick = () => { forceRotateLandscape = !forceRotateLandscape; overlay.classList.toggle("force-rotate", forceRotateLandscape); };
       document.getElementById("btnTossBat").onclick = () => {
         HQ.MatchEngine.startAfterToss(session, "Bat");
         onStateChanged();
@@ -542,9 +782,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       return;
     }
 
-    // 2. LIVE OR FINISHED MATCH SCREEN
-    const inn = session.innings[session.currentInningsIdx];
-    const isFinished = session.status === "FINISHED";
+    // Live / Finished 3-Column Landscape Broadcast Screen
+    const inn = curInn;
     const isUserBatting = !isFinished && inn.teamCode === "ABR";
     const isUserBowling = !isFinished && inn.bowlTeamCode === "ABR";
 
@@ -552,153 +791,232 @@ window.AbristanHQ = window.AbristanHQ || {};
     const nonStriker = inn.batters[inn.nonStriker] || inn.batters[1];
     const activeBowler = inn.bowlers[inn.activeBowlerIdx] || inn.bowlers[0];
 
+    const strikerPhoto = await ensurePlayerPhoto(DB, striker.id, session.format);
+    const bowlerPhoto  = await ensurePlayerPhoto(DB, activeBowler.id, session.format);
+
     const crr = inn.balls > 0 ? (inn.runs / (inn.balls / 6)).toFixed(2) : "0.00";
-    let chaseBanner = "";
+    let chasePill = "";
     if (!isFinished && inn.target !== null) {
       const needRuns = Math.max(0, inn.target - inn.runs);
       const remBalls = Math.max(0, inn.maxBalls - inn.balls);
       const rrr = remBalls > 0 ? (needRuns / (remBalls / 6)).toFixed(2) : "0.00";
-      chaseBanner = "<div class=\"mc-chase-bar\"><span>Target: <b class=\"gold\">" + inn.target + "</b></span>"
-        + "<span>Need <b class=\"green\">" + needRuns + "</b> off <b>" + remBalls + "</b> balls</span>"
-        + "<span>RRR: <b class=\"gold\">" + rrr + "</b></span></div>";
+      chasePill = "<span class=\"lc-chase-pill\">Target <b>" + inn.target + "</b> · Need <b>" + needRuns + "</b> (" + remBalls + "b) · RRR <b>" + rrr + "</b></span>";
     }
 
     const last6 = inn.lastBalls.slice(-6);
     const last6Html = last6.length
-      ? last6.map((b) => "<span class=\"ball-chip " + b.kind + "\">" + b.label + "</span>").join("")
-      : "<span class=\"muted\" style=\"font-size:0.72rem;\">First ball coming up...</span>";
+      ? last6.map((b) => "<span class=\"ball-chip sm " + b.kind + "\">" + b.label + "</span>").join("")
+      : "<span class=\"muted\" style=\"font-size:0.65rem;\">Ready</span>";
 
-    const firstInn = session.innings[0];
-    const secondInn = session.innings[1];
-    const team1Name = firstInn ? firstInn.team : session.teamA.name;
-    const team1Score = firstInn ? (firstInn.runs + "/" + firstInn.wickets) : "-";
-    const team1Overs = firstInn ? (firstInn.oversText + " ov") : "Yet to bat";
-    const team2Name = secondInn ? secondInn.team : (firstInn && firstInn.teamCode === session.teamA.code ? session.teamB.name : session.teamA.name);
-    const team2Score = secondInn ? (secondInn.runs + "/" + secondInn.wickets) : "-";
-    const team2Overs = secondInn ? (secondInn.oversText + " ov") : "Yet to bat";
+    // ---- LEFT COLUMN: BATSMAN SIDE (COMPACT DROPDOWNS) ----
+    const hand = striker.battingHand === "LHB" ? "LHB" : "RHB";
+    const shotOpts = HQ.BATTING_SHOT_MAPS[hand].shots.map((s) => {
+      const sel = String(selectedShot) === String(s.num) ? " selected" : "";
+      return "<option value=\"" + s.num + "\"" + sel + ">#" + s.num + " " + s.name + "</option>";
+    }).join("");
 
-    let test2ndInnHtml = "";
-    if (session.innings.length > 2) {
-      const i3 = session.innings[2], i4 = session.innings[3];
-      test2ndInnHtml = "<div style=\"text-align:center;font-size:0.74rem;margin-top:5px;\" class=\"gold\">2nd Innings: "
-        + i3.team + " " + i3.runs + "/" + i3.wickets + " (" + i3.oversText + ")"
-        + (i4 ? (" · " + i4.team + " " + i4.runs + "/" + i4.wickets + " (" + i4.oversText + ")") : "") + "</div>";
-    }
+    const aggOpts = [["defensive", "Defensive"], ["balanced", "Balanced"], ["attacking", "Attacking"], ["loft", "Loft / Slog"]]
+      .map(([k, lbl]) => "<option value=\"" + k + "\"" + (selectedAgg === k ? " selected" : "") + ">" + lbl + "</option>").join("");
 
-    const simRowHtml = "<div class=\"mc-sim-row\"><span class=\"muted\" style=\"font-size:0.7rem;font-weight:700;\">Auto-Sim:</span>"
-      + "<button class=\"btn btn-sm\" data-sim=\"1\" type=\"button\">1 Over</button>"
-      + "<button class=\"btn btn-sm\" data-sim=\"10\" type=\"button\">10 Overs</button>"
-      + "<button class=\"btn btn-sm\" data-sim=\"20\" type=\"button\">20 Overs</button>"
-      + "<button class=\"btn btn-primary btn-sm\" data-sim=\"INNINGS\" type=\"button\">Full Innings</button>"
-      + "<button class=\"btn btn-green btn-sm\" data-sim=\"MATCH\" type=\"button\">Finish Match</button></div>";
+    const simOpts = [["1", "Sim 1 Over"], ["10", "Sim 10 Overs"], ["20", "Sim 20 Overs"], ["INNINGS", "Sim Full Innings"], ["MATCH", "Finish Match"]]
+      .map(([k, lbl]) => "<option value=\"" + k + "\"" + (selectedSimMode === k ? " selected" : "") + ">" + lbl + "</option>").join("");
 
-    let controlsHTML = "";
-    if (isFinished) {
-      controlsHTML = "<div class=\"mc-finish-box\"><div class=\"gold\" style=\"font-size:1rem;font-weight:800;\">" + session.summary + "</div>"
-        + "<div class=\"muted\" style=\"margin-top:4px;\">Player of the Match: <b class=\"gold\">" + session.motm + "</b> · All Career Stats, Rankings &amp; Record Book Updated!</div></div>";
-    } else if (isUserBatting) {
-      const hand = striker.battingHand === "LHB" ? "LHB" : "RHB";
-      const shotOptions = HQ.BATTING_SHOT_MAPS[hand].shots.map((s) => {
-        const sel = String(selectedShot) === String(s.num) ? " selected" : "";
-        return "<option value=\"" + s.num + "\"" + sel + ">#" + s.num + " " + s.name + "</option>";
-      }).join("");
-      const aggBtns = [["defensive", "Defensive"], ["balanced", "Balanced"], ["attacking", "Attacking"], ["loft", "Loft / Slog"]]
-        .map(([k, lbl]) => "<button class=\"pill " + (selectedAgg === k ? "active" : "") + "\" data-agg=\"" + k + "\" type=\"button\">" + lbl + "</button>").join("");
+    const timingBarHtml = timingModeEnabled
+      ? "<div class=\"lc-timing-wrap\">"
+        + "<div class=\"lc-timing-track\">"
+        + "<div class=\"lc-zone red\"></div><div class=\"lc-zone yellow\"></div><div class=\"lc-zone green\"></div><div class=\"lc-zone yellow\"></div><div class=\"lc-zone red\"></div>"
+        + "<div class=\"lc-timing-cursor\" id=\"lcTimingCursor\" style=\"left:50%;\"></div></div>"
+        + "<div class=\"lc-timing-hint\">" + (lastTimingBadge || "Green par tap = Perfect Timing") + "</div></div>"
+      : "";
 
-      controlsHTML = "<div class=\"mc-control-box bat-mode\">"
-        + "<div class=\"mc-ctrl-title\"><span>BATTING TURN — " + striker.name + " (" + hand + ")</span><span class=\"muted\">Aggression &amp; Shot Control</span></div>"
-        + "<div class=\"pill-row\" id=\"mcAggPills\" style=\"margin-bottom:8px;\">" + aggBtns + "</div>"
-        + "<div class=\"row-2\" style=\"margin-bottom:8px;\">"
-        + "<div class=\"field\" style=\"margin:0;\"><label>Preferred Shot (" + hand + " 360° Map)</label>"
-        + "<select id=\"mcShotSelect\"><option value=\"\">Auto (Best Shot)</option>" + shotOptions + "</select></div>"
-        + "<div class=\"field\" style=\"margin:0;display:flex;align-items:flex-end;\">"
-        + "<button class=\"btn btn-gold\" id=\"btnPlayNextBall\" type=\"button\" style=\"width:100%;height:36px;\">Play Next Ball (Live)</button></div></div>"
-        + simRowHtml + "</div>";
-    } else if (isUserBowling) {
-      const overStart = inn.balls % 6 === 0;
-      const cap = HQ.MatchEngine.getBowlerOverCap(session);
-      if (!selectedBowlerId || !overStart) selectedBowlerId = activeBowler.id;
-      const curBowlObj = inn.bowlers.find((b) => b.id === selectedBowlerId) || activeBowler;
+    const batColHtml = "<div class=\"lc-col lc-bat-col " + (isUserBatting ? "active-turn" : "passive-turn") + "\">"
+      + "<div class=\"lc-col-head\"><span>BATSMAN</span><span class=\"lc-turn-tag " + (isUserBatting ? "gold" : "") + "\">" + (isUserBatting ? "YOUR TURN" : (isFinished ? "DONE" : "AI BAT")) + "</span></div>"
+      + "<div class=\"lc-player-mini\">"
+      + (strikerPhoto ? "<img class=\"lc-avatar\" src=\"" + strikerPhoto + "\" alt=\"\" />" : "<div class=\"lc-avatar-ph\">" + hand + "</div>")
+      + "<div class=\"lc-pinfo\"><div class=\"lc-pname\">" + striker.name + "*</div>"
+      + "<div class=\"lc-pstat\"><b>" + striker.runs + "</b> (" + striker.balls + ") · " + striker.fours + "x4 " + striker.sixes + "x6</div>"
+      + "<div class=\"lc-pstat muted\">NS: " + nonStriker.name.split(" ")[0] + " " + nonStriker.runs + "(" + nonStriker.balls + ")</div></div></div>"
 
-      const bowlOpts = inn.bowlers.map((b, bi) => {
-        const ok = !overStart || HQ.MatchEngine.isBowlerEligible(session, inn, bi);
-        const sel = b.id === curBowlObj.id ? " selected" : "";
-        const dis = ok ? "" : " disabled";
-        return "<option value=\"" + b.id + "\"" + sel + dis + ">" + b.name + " · " + b.bowlingStyle + " (" + HQ.MatchEngine.fmtOvers(b.balls) + "/" + cap + ")</option>";
-      }).join("");
+      + "<div class=\"lc-dd-group\">"
+      + "<label>Aggression</label>"
+      + "<select id=\"lcAggSelect\"" + (isUserBatting ? "" : " disabled") + ">" + aggOpts + "</select>"
+      + "</div>"
+      + "<div class=\"lc-dd-group\">"
+      + "<label>Shot (" + hand + " · ya Ground Tap)</label>"
+      + "<select id=\"lcShotSelect\"" + (isUserBatting ? "" : " disabled") + "><option value=\"\">Auto (Best Shot)</option>" + shotOpts + "</select>"
+      + "</div>"
 
-      const varOpts = (curBowlObj.varList || []).map((v) => {
-        const sel = String(selectedVarNum) === String(v.num) ? " selected" : "";
-        return "<option value=\"" + v.num + "\"" + sel + ">#" + v.num + " " + v.name + "</option>";
-      }).join("");
+      + (isUserBatting ? timingBarHtml : "")
+      + (isUserBatting
+          ? "<button class=\"btn btn-gold lc-action-btn\" id=\"btnPlayNextBall\" type=\"button\">HIT / PLAY BALL</button>"
+          : "<div class=\"lc-wait-pill\">" + (isFinished ? "Innings Finished" : "Bowling Turn Active ->") + "</div>")
 
-      const lenBtns = [["yorker", "Yorker"], ["full", "Full"], ["good", "Good"], ["short", "Short"]]
-        .map(([k, lbl]) => "<button class=\"pill " + (selectedLength === k ? "active" : "") + "\" data-len=\"" + k + "\" type=\"button\">" + lbl + "</button>").join("");
+      + (!isFinished && isUserBatting
+          ? "<div class=\"lc-sim-bar\"><select id=\"lcBatSimSelect\">" + simOpts + "</select><button class=\"btn btn-primary btn-sm\" id=\"btnBatSimGo\" type=\"button\">Sim</button></div>"
+          : "")
+      + "</div>";
 
-      const plannerHTML = plannerOpen ? buildPlannerHTML(session, inn, activeBowler, cap) : "";
+    // ---- RIGHT COLUMN: BOWLER SIDE (COMPACT DROPDOWNS + PLANNER) ----
+    const overStart = inn.balls % 6 === 0;
+    const cap = HQ.MatchEngine.getBowlerOverCap(session);
+    if (!selectedBowlerId || !overStart || !isUserBowling) selectedBowlerId = activeBowler.id;
+    const curBowlObj = inn.bowlers.find((b) => b.id === selectedBowlerId) || activeBowler;
 
-      controlsHTML = "<div class=\"mc-control-box bowl-mode\">"
-        + "<div class=\"mc-ctrl-title\"><span>BOWLING TURN — " + curBowlObj.name + " (" + curBowlObj.bowlingStyle + ")</span>"
-        + "<button class=\"btn btn-gold btn-sm\" id=\"btnTogglePlanner\" type=\"button\">" + (plannerOpen ? "Hide Bowling Plan" : "Over-by-Over Plan") + "</button></div>"
-        + "<div class=\"row-2\" style=\"margin-bottom:7px;\">"
-        + "<div class=\"field\" style=\"margin:0;\"><label>Bowler " + (overStart ? "(Select for New Over)" : "(Mid-Over Locked)") + "</label>"
-        + "<select id=\"mcBowlerSelect\"" + (overStart ? "" : " disabled") + ">" + bowlOpts + "</select></div>"
-        + "<div class=\"field\" style=\"margin:0;\"><label>Bowling Variation (" + curBowlObj.bowlingStyle + ")</label>"
-        + "<select id=\"mcVarSelect\"><option value=\"\">Auto Variation</option>" + varOpts + "</select></div></div>"
-        + "<div style=\"display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;\">"
-        + "<div class=\"pill-row\" id=\"mcLenPills\" style=\"margin:0;\">" + lenBtns + "</div>"
-        + "<button class=\"btn btn-gold\" id=\"btnBowlNextBall\" type=\"button\" style=\"flex:1;min-width:150px;\">Bowl Next Ball (Live)</button></div>"
-        + plannerHTML + simRowHtml + "</div>";
-    }
+    const bowlOpts = inn.bowlers.map((b, bi) => {
+      const ok = !overStart || HQ.MatchEngine.isBowlerEligible(session, inn, bi);
+      const sel = b.id === curBowlObj.id ? " selected" : "";
+      const dis = ok ? "" : " disabled";
+      return "<option value=\"" + b.id + "\"" + sel + dis + ">" + b.name + " (" + HQ.MatchEngine.fmtOvers(b.balls) + "/" + cap + ")</option>";
+    }).join("");
 
-    const latestCommText = inn.commentary[0] ? inn.commentary[0].text : "Match is ready! Play Next Ball ya Auto-Sim select karein.";
+    const varOpts = (curBowlObj.varList || []).map((v) => {
+      const sel = String(selectedVarNum) === String(v.num) ? " selected" : "";
+      return "<option value=\"" + v.num + "\"" + sel + ">#" + v.num + " " + v.name + "</option>";
+    }).join("");
 
-    container.innerHTML = "<div class=\"scoreboard\">"
-      + "<div class=\"sb-top\"><span><b>" + session.format + "</b> · " + session.stadium.name + ", " + session.stadium.city + "</span>"
-      + "<span class=\"gold\"><b>" + (isFinished ? session.summary : ("Innings " + (session.currentInningsIdx + 1) + " · CRR " + crr)) + "</b></span></div>"
-      + "<div class=\"sb-teams\">"
-      + "<div><b>" + team1Name + "</b><div class=\"sb-score\">" + team1Score + "</div><div class=\"sb-meta\">" + team1Overs + "</div></div>"
-      + "<div class=\"muted\"><b>VS</b></div>"
-      + "<div><b>" + team2Name + "</b><div class=\"sb-score\">" + team2Score + "</div><div class=\"sb-meta\">" + team2Overs + "</div></div></div>"
-      + test2ndInnHtml + chaseBanner
-      + "<div style=\"text-align:center;font-size:0.72rem;margin-top:5px;\" class=\"muted\">" + session.toss + "</div>"
-      + kitRowHtml + "</div>"
+    const lenOpts = [["yorker", "Yorker"], ["full", "Full Length"], ["good", "Good Length"], ["short", "Short / Bouncer"]]
+      .map(([k, lbl]) => "<option value=\"" + k + "\"" + (selectedLength === k ? " selected" : "") + ">" + lbl + "</option>").join("");
 
-      + "<div class=\"mc-live-strip\">"
-      + "<div class=\"mc-mini-card\"><div class=\"muted\" style=\"font-size:0.66rem;text-transform:uppercase;\">At The Crease (" + inn.team + ")</div>"
-      + "<div style=\"font-size:0.78rem;margin-top:3px;\"><b class=\"gold\">" + striker.name + "*</b> (" + striker.battingHand + ") — <b>" + striker.runs + "</b> (" + striker.balls + ") [" + striker.fours + "x4, " + striker.sixes + "x6]</div>"
-      + "<div style=\"font-size:0.74rem;margin-top:2px;\" class=\"muted\">" + nonStriker.name + " (" + nonStriker.battingHand + ") — <b>" + nonStriker.runs + "</b> (" + nonStriker.balls + ")</div></div>"
-      + "<div class=\"mc-mini-card\"><div class=\"muted\" style=\"font-size:0.66rem;text-transform:uppercase;\">Current Bowler (" + inn.bowlTeam + ")</div>"
-      + "<div style=\"font-size:0.78rem;margin-top:3px;\"><b>" + activeBowler.name + "</b> <span class=\"muted\">(" + activeBowler.bowlingStyle + ")</span></div>"
-      + "<div style=\"font-size:0.74rem;margin-top:2px;\"><b class=\"gold\">" + activeBowler.wickets + "/" + activeBowler.runs + "</b> in <b>" + HQ.MatchEngine.fmtOvers(activeBowler.balls) + "</b> ov</div></div></div>"
+    const bowlColHtml = "<div class=\"lc-col lc-bowl-col " + (isUserBowling ? "active-turn" : "passive-turn") + "\">"
+      + "<div class=\"lc-col-head\"><span>BOWLER</span><span class=\"lc-turn-tag " + (isUserBowling ? "cyan" : "") + "\">" + (isUserBowling ? "YOUR TURN" : (isFinished ? "DONE" : "AI BOWL")) + "</span></div>"
+      + "<div class=\"lc-player-mini\">"
+      + (bowlerPhoto ? "<img class=\"lc-avatar\" src=\"" + bowlerPhoto + "\" alt=\"\" />" : "<div class=\"lc-avatar-ph\">BWL</div>")
+      + "<div class=\"lc-pinfo\"><div class=\"lc-pname\">" + curBowlObj.name + "</div>"
+      + "<div class=\"lc-pstat\"><b class=\"gold\">" + curBowlObj.wickets + "/" + curBowlObj.runs + "</b> (" + HQ.MatchEngine.fmtOvers(curBowlObj.balls) + "/" + cap + " ov)</div>"
+      + "<div class=\"lc-pstat muted\">" + curBowlObj.bowlingStyle + "</div></div></div>"
 
-      + "<div class=\"mc-last6-row\"><span class=\"muted\" style=\"font-size:0.72rem;font-weight:700;\">Last 6 Balls:</span>"
-      + "<div class=\"mc-ball-chips\">" + last6Html + "</div></div>"
+      + "<div class=\"lc-dd-group\">"
+      + "<label>Bowler " + (isUserBowling && overStart ? "(Pick Over)" : "(Active)") + "</label>"
+      + "<select id=\"lcBowlerSelect\"" + (isUserBowling && overStart ? "" : " disabled") + ">" + bowlOpts + "</select>"
+      + "</div>"
+      + "<div class=\"lc-dd-group\">"
+      + "<label>Variation</label>"
+      + "<select id=\"lcVarSelect\"" + (isUserBowling ? "" : " disabled") + "><option value=\"\">Auto Variation</option>" + varOpts + "</select>"
+      + "</div>"
+      + "<div class=\"lc-dd-group\">"
+      + "<label>Pitch Length</label>"
+      + "<select id=\"lcLenSelect\"" + (isUserBowling ? "" : " disabled") + ">" + lenOpts + "</select>"
+      + "</div>"
 
-      + "<div class=\"mc-side-toggles\">"
-      + "<button class=\"mc-side-btn " + (activePanel === "scorecard" ? "active" : "") + "\" data-panel=\"scorecard\" type=\"button\">Scorecard</button>"
-      + "<button class=\"mc-side-btn " + (activePanel === "commentary" ? "active" : "") + "\" data-panel=\"commentary\" type=\"button\">Commentary</button>"
-      + "<button class=\"mc-side-btn " + (activePanel === "records" ? "active" : "") + "\" data-panel=\"records\" type=\"button\">Record Book</button></div>"
-      + buildSidePanelContent(session, appState)
+      + (isUserBowling ? timingBarHtml : "")
+      + (isUserBowling
+          ? "<div style=\"display:flex;gap:4px;\">"
+            + "<button class=\"btn btn-gold lc-action-btn\" id=\"btnBowlNextBall\" type=\"button\" style=\"flex:1;\">BOWL BALL</button>"
+            + "<button class=\"btn btn-primary btn-sm\" id=\"btnOpenPlanner\" type=\"button\" title=\"20/50 Over Bowling Plan\">Plan</button></div>"
+          : "<div class=\"lc-wait-pill\">" + (isFinished ? "Match Finished" : "<- Batting Turn Active") + "</div>")
 
-      + "<div class=\"mc-arena-grid\">"
-      + "<div class=\"svg-stage\" style=\"padding:8px;\">"
-      + "<div style=\"font-size:0.74rem;font-weight:800;color:var(--gold);margin-bottom:5px;\">Live 360° Ground &amp; Wagon Wheel (Ball · Fielder Chase · Batters Run)</div>"
-      + "<canvas id=\"liveGroundCanvas\" style=\"width:100%;max-width:360px;height:auto;border-radius:10px;display:block;margin:0 auto;\"></canvas>"
-      + "<div class=\"legend-row\"><span><i class=\"legend-dot\" style=\"background:#facc15;\"></i>6 Runs</span>"
-      + "<span><i class=\"legend-dot\" style=\"background:#38bdf8;\"></i>4 Runs</span>"
-      + "<span><i class=\"legend-dot\" style=\"background:#4ade80;\"></i>1-3 Runs</span>"
-      + "<span><i class=\"legend-dot\" style=\"background:#ef4444;\"></i>Wicket</span></div></div>"
-      + "<div>" + controlsHTML
-      + "<div class=\"mc-latest-comm\"><div class=\"muted\" style=\"font-size:0.68rem;font-weight:700;margin-bottom:3px;\">LATEST BALL COMMENTARY</div>"
-      + "<div style=\"font-size:0.77rem;line-height:1.45;\">" + latestCommText + "</div></div></div></div>";
+      + (!isFinished && isUserBowling
+          ? "<div class=\"lc-sim-bar\"><select id=\"lcBowlSimSelect\">" + simOpts + "</select><button class=\"btn btn-primary btn-sm\" id=\"btnBowlSimGo\" type=\"button\">Sim</button></div>"
+          : "")
+      + "</div>";
 
-    // Draw initial ground state
+    // ---- CENTER COLUMN: LIVE ANIMATED 360° GROUND ----
+    const latestComm = inn.commentary[0] ? inn.commentary[0].text : "Ready! Ground par tap karke shot direction chunein ya Play Ball dabayein.";
+    const finishBanner = isFinished
+      ? "<div class=\"lc-finish-banner\"><b>" + session.summary + "</b> · POTM: <span class=\"gold\">" + session.motm + "</span></div>"
+      : "";
+
+    const centerColHtml = "<div class=\"lc-center-col\">"
+      + finishBanner
+      + "<div class=\"lc-canvas-wrap\"><canvas id=\"liveGroundCanvas\"></canvas></div>"
+      + "<div class=\"lc-ticker\">" + latestComm + "</div>"
+      + "</div>";
+
+    // ---- FAR-RIGHT EDGE SIDE PANEL RAIL (SCORECARD / COMMENTARY / RECORD BOOK) ----
+    const sideRailHtml = "<div class=\"lc-side-rail\">"
+      + "<button class=\"lc-rail-btn " + (activePanel === "scorecard" ? "active" : "") + "\" data-panel=\"scorecard\" type=\"button\"><span>Scorecard</span></button>"
+      + "<button class=\"lc-rail-btn " + (activePanel === "commentary" ? "active" : "") + "\" data-panel=\"commentary\" type=\"button\"><span>Commentary</span></button>"
+      + "<button class=\"lc-rail-btn " + (activePanel === "records" ? "active" : "") + "\" data-panel=\"records\" type=\"button\"><span>Record Book</span></button>"
+      + "</div>";
+
+    // Expandable Slide-Over Side Drawer
+    const drawerObj = activePanel ? buildDrawerInnerHTML(session, appState) : null;
+    const drawerHtml = drawerObj
+      ? "<div class=\"lc-drawer-backdrop\" id=\"lcDrawerBackdrop\">"
+        + "<div class=\"lc-drawer-panel\" id=\"lcDrawerPanel\">"
+        + "<div class=\"mc-panel-head\"><span>" + drawerObj.title + "</span>"
+        + "<button class=\"btn btn-sm\" id=\"btnCloseSidePanel\" type=\"button\">Close</button></div>"
+        + "<div class=\"lc-drawer-scroll\">" + drawerObj.body + "</div>"
+        + "</div></div>"
+      : "";
+
+    const plannerModalHtml = (plannerOpen && isUserBowling) ? buildPlannerModalHTML(session, inn, activeBowler) : "";
+
+    // ---- ASSEMBLE FULL BROADCAST ARENA ----
+    overlay.innerHTML = "<div class=\"lc-topbar\">"
+      + "<div class=\"lc-tb-left\">"
+      + "<span class=\"fmt-pill-tag " + session.format + "\">" + session.format + "</span>"
+      + "<span class=\"lc-score-pill\"><b>" + inn.teamCode + " " + inn.runs + "/" + inn.wickets + "</b> <span class=\"muted\">(" + inn.oversText + "/" + inn.maxOvers + ")</span></span>"
+      + "<span class=\"lc-crr-pill\">CRR " + crr + "</span>"
+      + chasePill
+      + "</div>"
+      + "<div class=\"lc-tb-mid\">" + last6Html + "</div>"
+      + "<div class=\"lc-tb-right\">"
+      + "<button class=\"lc-mini-btn " + (timingModeEnabled ? "on" : "") + "\" id=\"btnToggleTiming\" type=\"button\" title=\"Skill Timing Meter\">" + (timingModeEnabled ? "Timing:ON" : "Timing:OFF") + "</button>"
+      + "<button class=\"lc-mini-btn " + (sfxEnabled ? "on" : "") + "\" id=\"btnToggleSfx\" type=\"button\">" + (sfxEnabled ? "SFX:ON" : "SFX:OFF") + "</button>"
+      + "<button class=\"lc-mini-btn " + (forceRotateLandscape ? "on" : "") + "\" id=\"btnArenaRotate\" type=\"button\">Rotate</button>"
+      + "<button class=\"lc-mini-btn\" id=\"btnArenaFull\" type=\"button\">Full</button>"
+      + "<button class=\"lc-mini-btn danger\" id=\"btnArenaExit\" type=\"button\">Exit</button>"
+      + "</div></div>"
+      + "<div class=\"lc-arena-body\">"
+      + batColHtml + centerColHtml + bowlColHtml + sideRailHtml
+      + "</div>"
+      + drawerHtml + plannerModalHtml;
+
+    // Draw Canvas
     const canvas = document.getElementById("liveGroundCanvas");
     drawLiveGround(canvas, inn, (currentAnimState && currentAnimState.inn === inn) ? currentAnimState : null);
 
-    // Bind 3 Expandable Side Panels
-    container.querySelectorAll(".mc-side-btn").forEach((btn) => {
+    // Start live Timing Meter animation if match is LIVE
+    if (!isFinished && timingModeEnabled && !activePanel && !plannerOpen) {
+      startTimingLoop();
+    } else {
+      stopTimingLoop();
+    }
+
+    // Tap on Ground -> pick nearest shot direction when batting!
+    if (canvas && isUserBatting) {
+      canvas.onclick = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const cx = ((e.clientX - rect.left) / rect.width) * 360;
+        const cy = ((e.clientY - rect.top) / rect.height) * 280;
+        const shots = HQ.BATTING_SHOT_MAPS[hand].shots;
+        let best = shots[0], bestD = 1e9;
+        shots.forEach((s) => {
+          const pt = mapShotToCanvas(s.x, s.y);
+          const d = Math.hypot(pt.cx - cx, pt.cy - cy);
+          if (d < bestD) { bestD = d; best = s; }
+        });
+        selectedShot = String(best.num);
+        const ss = document.getElementById("lcShotSelect");
+        if (ss) ss.value = selectedShot;
+        drawLiveGround(canvas, inn, null);
+        showToast("Shot Aim: #" + best.num + " " + best.name);
+      };
+    }
+
+    // Topbar controls
+    document.getElementById("btnArenaExit").onclick = () => {
+      closeArenaOverlay();
+      renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+    };
+    document.getElementById("btnArenaFull").onclick = () => requestLandscapeFullscreen();
+    document.getElementById("btnArenaRotate").onclick = () => {
+      forceRotateLandscape = !forceRotateLandscape;
+      overlay.classList.toggle("force-rotate", forceRotateLandscape);
+    };
+    document.getElementById("btnToggleSfx").onclick = () => {
+      sfxEnabled = !sfxEnabled;
+      renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+    };
+    document.getElementById("btnToggleTiming").onclick = () => {
+      timingModeEnabled = !timingModeEnabled;
+      lastTimingBadge = "";
+      renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+    };
+
+    // Side Rail & Drawer Controls
+    overlay.querySelectorAll(".lc-rail-btn").forEach((btn) => {
       btn.onclick = () => {
         const p = btn.dataset.panel;
         activePanel = activePanel === p ? null : p;
@@ -712,9 +1030,19 @@ window.AbristanHQ = window.AbristanHQ || {};
         renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
       };
     }
+    const backdrop = document.getElementById("lcDrawerBackdrop");
+    if (backdrop) {
+      backdrop.onclick = (e) => {
+        if (e.target === backdrop) {
+          activePanel = null;
+          renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+        }
+      };
+    }
 
+    // Helper after ball/sim
     async function afterAction(lastEv, animateNow) {
-      const curInn = session.innings[session.currentInningsIdx];
+      const activeInn = session.innings[session.currentInningsIdx];
       if (session.status === "FINISHED" && !session.recorded) {
         session.recorded = true;
         onMatchFinished(HQ.MatchEngine.toRecordableResult(session));
@@ -723,32 +1051,52 @@ window.AbristanHQ = window.AbristanHQ || {};
       }
       await renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
       if (animateNow && lastEv && !lastEv.skipped) {
-        startGroundAnimation(curInn, lastEv);
+        startGroundAnimation(activeInn, lastEv);
       }
     }
 
-    // Bind Batting Controls
-    container.querySelectorAll("#mcAggPills .pill").forEach((b) => {
-      b.onclick = () => {
-        selectedAgg = b.dataset.agg;
-        container.querySelectorAll("#mcAggPills .pill").forEach((x) => x.classList.toggle("active", x.dataset.agg === selectedAgg));
+    // Batsman Dropdowns & Play Ball
+    const aggSel = document.getElementById("lcAggSelect");
+    if (aggSel) aggSel.onchange = (e) => { selectedAgg = e.target.value; };
+    const shotSel = document.getElementById("lcShotSelect");
+    if (shotSel) {
+      shotSel.onchange = (e) => {
+        selectedShot = e.target.value;
+        drawLiveGround(document.getElementById("liveGroundCanvas"), inn, null);
       };
-    });
-    const shotSel = document.getElementById("mcShotSelect");
-    if (shotSel) shotSel.onchange = (e) => { selectedShot = e.target.value; };
+    }
     const btnPlayBall = document.getElementById("btnPlayNextBall");
     if (btnPlayBall) {
       btnPlayBall.onclick = () => {
+        const tRes = evaluateTiming();
+        lastTimingBadge = tRes.label;
         const ev = HQ.MatchEngine.playBall(session, {
           aggression: selectedAgg,
-          shotNum: selectedShot ? Number(selectedShot) : null
+          shotNum: selectedShot ? Number(selectedShot) : null,
+          timingQuality: tRes.quality,
+          timingRole: "bat"
         });
         afterAction(ev, true);
       };
     }
+    const batSimSel = document.getElementById("lcBatSimSelect");
+    if (batSimSel) batSimSel.onchange = (e) => { selectedSimMode = e.target.value; };
+    const btnBatSim = document.getElementById("btnBatSimGo");
+    if (btnBatSim) {
+      btnBatSim.onclick = () => {
+        lastTimingBadge = "";
+        const mode = selectedSimMode;
+        const count = (mode === "INNINGS" || mode === "MATCH") ? mode : Number(mode);
+        const res = HQ.MatchEngine.simOvers(session, count, {
+          stopAtInningsEnd: mode !== "MATCH",
+          ballOpts: { aggression: selectedAgg }
+        });
+        afterAction(res.lastEvent, mode === "1");
+      };
+    }
 
-    // Bind Bowling Controls
-    const bowlSel = document.getElementById("mcBowlerSelect");
+    // Bowler Dropdowns & Bowl Ball
+    const bowlSel = document.getElementById("lcBowlerSelect");
     if (bowlSel) {
       bowlSel.onchange = (e) => {
         selectedBowlerId = e.target.value;
@@ -756,31 +1104,50 @@ window.AbristanHQ = window.AbristanHQ || {};
         renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
       };
     }
-    const varSel = document.getElementById("mcVarSelect");
+    const varSel = document.getElementById("lcVarSelect");
     if (varSel) varSel.onchange = (e) => { selectedVarNum = e.target.value; };
-    container.querySelectorAll("#mcLenPills .pill").forEach((b) => {
-      b.onclick = () => {
-        selectedLength = b.dataset.len;
-        container.querySelectorAll("#mcLenPills .pill").forEach((x) => x.classList.toggle("active", x.dataset.len === selectedLength));
-      };
-    });
+    const lenSel = document.getElementById("lcLenSelect");
+    if (lenSel) lenSel.onchange = (e) => { selectedLength = e.target.value; };
     const btnBowlBall = document.getElementById("btnBowlNextBall");
     if (btnBowlBall) {
       btnBowlBall.onclick = () => {
+        const tRes = evaluateTiming();
+        lastTimingBadge = tRes.label;
         const ev = HQ.MatchEngine.playBall(session, {
           bowlerId: selectedBowlerId || null,
           variationNum: selectedVarNum ? Number(selectedVarNum) : null,
-          length: selectedLength
+          length: selectedLength,
+          timingQuality: tRes.quality,
+          timingRole: "bowl"
         });
         afterAction(ev, true);
       };
     }
+    const bowlSimSel = document.getElementById("lcBowlSimSelect");
+    if (bowlSimSel) bowlSimSel.onchange = (e) => { selectedSimMode = e.target.value; };
+    const btnBowlSim = document.getElementById("btnBowlSimGo");
+    if (btnBowlSim) {
+      btnBowlSim.onclick = () => {
+        lastTimingBadge = "";
+        const mode = selectedSimMode;
+        const count = (mode === "INNINGS" || mode === "MATCH") ? mode : Number(mode);
+        const res = HQ.MatchEngine.simOvers(session, count, { stopAtInningsEnd: mode !== "MATCH" });
+        afterAction(res.lastEvent, mode === "1");
+      };
+    }
 
-    // Bind Over-by-Over Bowling Planner
-    const btnTogglePlanner = document.getElementById("btnTogglePlanner");
-    if (btnTogglePlanner) {
-      btnTogglePlanner.onclick = () => {
-        plannerOpen = !plannerOpen;
+    // Over-by-Over Bowling Planner Modal
+    const btnOpenPlan = document.getElementById("btnOpenPlanner");
+    if (btnOpenPlan) {
+      btnOpenPlan.onclick = () => {
+        plannerOpen = true;
+        renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+      };
+    }
+    const btnClosePlan = document.getElementById("btnClosePlannerModal");
+    if (btnClosePlan) {
+      btnClosePlan.onclick = () => {
+        plannerOpen = false;
         renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
       };
     }
@@ -789,11 +1156,11 @@ window.AbristanHQ = window.AbristanHQ || {};
       btnAutoFill.onclick = () => {
         HQ.MatchEngine.autoFillBowlingPlan(session);
         onStateChanged();
-        showToast("Smart Over-by-Over Bowling Plan set ho gaya!");
+        showToast("Smart Over-by-Over Bowling Plan set!");
         renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
       };
     }
-    container.querySelectorAll(".planner-sel").forEach((sel) => {
+    overlay.querySelectorAll(".planner-sel").forEach((sel) => {
       sel.onchange = (e) => {
         inn.overPlan[String(sel.dataset.over)] = e.target.value;
         onStateChanged();
@@ -803,32 +1170,28 @@ window.AbristanHQ = window.AbristanHQ || {};
     const btnRunPlan = document.getElementById("btnRunBowlingPlan");
     if (btnRunPlan) {
       btnRunPlan.onclick = () => {
+        plannerOpen = false;
+        lastTimingBadge = "";
         const res = HQ.MatchEngine.simOvers(session, "INNINGS", { stopAtInningsEnd: true });
         showToast("Bowling Plan executed (" + res.ballsSimulated + " balls simulated)!");
         afterAction(res.lastEvent, true);
       };
     }
-
-    // Bind Auto-Sim Buttons
-    container.querySelectorAll(".mc-sim-row button[data-sim]").forEach((btn) => {
-      btn.onclick = () => {
-        const mode = btn.dataset.sim;
-        const count = (mode === "INNINGS" || mode === "MATCH") ? mode : Number(mode);
-        const res = HQ.MatchEngine.simOvers(session, count, {
-          stopAtInningsEnd: mode !== "MATCH",
-          ballOpts: isUserBatting ? { aggression: selectedAgg } : {}
-        });
-        afterAction(res.lastEvent, mode === "1");
-      };
-    });
   }
 
   window.AbristanHQ.LiveMatchUI = {
     render: renderMatchCentre,
+    openArena() {
+      arenaOpen = true;
+      requestLandscapeFullscreen();
+    },
+    closeArena: closeArenaOverlay,
     resetUI() {
       activePanel = null;
       plannerOpen = false;
       currentAnimState = null;
+      lastTimingBadge = "";
+      stopTimingLoop();
       if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
     }
   };

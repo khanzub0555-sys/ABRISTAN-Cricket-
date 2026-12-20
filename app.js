@@ -3,7 +3,7 @@
   const HQ = window.AbristanHQ;
   const DB = HQ.AssetDB;
   const Engine = HQ.MatchEngine;
-  const STATE_KEY = "abristan_hq_v9_state";
+  const STATE_KEY = "abristan_hq_v10_state";
   try {
     ["abristan_squad_v2", "abristan_hq_full_state_v2", "abristan_hq_v3_state", "abristan_hq_v4_state"].forEach((k) => {
       localStorage.removeItem(k);
@@ -170,12 +170,14 @@
     try {
       const raw = localStorage.getItem(STATE_KEY);
       if (raw) return normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(raw) });
-      // Seamlessly carry over user's v8 edits (22 players + 15 v3 stadiums) into v9
-      const rawV8 = localStorage.getItem("abristan_hq_v8_state");
-      if (rawV8) {
-        const migrated = normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(rawV8) });
-        try { localStorage.removeItem("abristan_hq_v8_state"); } catch {}
-        return migrated;
+      // Seamlessly carry over user's v9 or v8 edits into v10
+      for (const prevKey of ["abristan_hq_v9_state", "abristan_hq_v8_state"]) {
+        const prevRaw = localStorage.getItem(prevKey);
+        if (prevRaw) {
+          const migrated = normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(prevRaw) });
+          try { localStorage.removeItem(prevKey); } catch {}
+          return migrated;
+        }
       }
       ["abristan_hq_v7_state", "abristan_hq_v6_state", "abristan_hq_v5_state"].forEach((k) => {
         try { localStorage.removeItem(k); } catch {}
@@ -531,7 +533,7 @@
     const teamB = state.countries.find((c) => c.code === oppCode);
     const stadium = state.stadiums.find((s) => s.id === venId) || state.stadiums[0];
 
-    if (HQ.LiveMatchUI) HQ.LiveMatchUI.resetUI();
+    if (HQ.LiveMatchUI) { HQ.LiveMatchUI.resetUI(); HQ.LiveMatchUI.openArena(); }
     const session = Engine.createLiveSession({
       format: fmt, teamA, teamB,
       squadA: getPlayingXI("ABR", fmt),
@@ -2101,9 +2103,9 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 9, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 10, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v9_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v10_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {

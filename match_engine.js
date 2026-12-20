@@ -1,4 +1,4 @@
-// File: match_engine.js (v9 — Instant Sim + Interactive Ball-by-Ball Live Match & Over-by-Over Bowling Planner)
+// File: match_engine.js (v10 — Instant Sim + Interactive Ball-by-Ball Live Match & Over-by-Over Bowling Planner)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -356,11 +356,25 @@ window.AbristanHQ = window.AbristanHQ || {};
     const aggMod = aggMap[o.aggression] || aggMap.balanced;
     const lenMod = lenMap[o.length] || { w: 0, r: 0 };
 
+    // Live Timing Meter skill bonus (when player uses manual timing)
+    let timingRunBoost = 0;
+    let timingWktDelta = 0;
+    if (o.timingQuality === "perfect") {
+      if (o.timingRole === "bowl") { timingWktDelta = 0.038; timingRunBoost = -0.14; }
+      else { timingWktDelta = -0.022; timingRunBoost = 0.16; }
+    } else if (o.timingQuality === "good") {
+      if (o.timingRole === "bowl") { timingWktDelta = 0.012; timingRunBoost = -0.05; }
+      else { timingWktDelta = -0.006; timingRunBoost = 0.06; }
+    } else if (o.timingQuality === "poor") {
+      if (o.timingRole === "bowl") { timingWktDelta = -0.018; timingRunBoost = 0.14; }
+      else { timingWktDelta = 0.045; timingRunBoost = -0.14; }
+    }
+
     const pitchBatBoost = (pitch.batting - 6) * 0.012;
     const pitchBowlBoost = ((pitch.pace + pitch.spin + pitch.swing) / 3 - 6) * 0.004;
 
-    let wChance = (isTest ? 0.023 : isT20 ? 0.048 : 0.032) + pitchBowlBoost + aggMod.w + lenMod.w - edge * 0.65;
-    wChance = Math.min(0.16, Math.max(0.010, wChance));
+    let wChance = (isTest ? 0.023 : isT20 ? 0.048 : 0.032) + pitchBowlBoost + aggMod.w + lenMod.w + timingWktDelta - edge * 0.65;
+    wChance = Math.min(0.20, Math.max(0.008, wChance));
 
     let runs = 0;
     let isWicket = false;
@@ -407,7 +421,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
       if (inn.nextBat < 11) inn.striker = inn.nextBat++;
     } else {
-      const roll = Math.random() + pitchBatBoost + edge + aggMod.r + lenMod.r;
+      const roll = Math.random() + pitchBatBoost + edge + aggMod.r + lenMod.r + timingRunBoost;
       if (isT20) {
         if (roll > 0.90) runs = 6;
         else if (roll > 0.76) runs = 4;
