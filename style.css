@@ -493,3 +493,219 @@ tr.elim-row { border-left: 3px solid var(--red); opacity: 0.72; }
 @media (min-width: 680px) {
   .match-maps-grid { grid-template-columns: 1fr 1fr; }
 }
+
+/* v9: Interactive Live Match Centre, Animated Ground, 3 Expandable Side Panels & Bowling Planner */
+.mc-chase-bar {
+  display: flex;
+  justify-content: space-around;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  font-size: 0.76rem;
+}
+.mc-live-strip {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin: 10px 0 8px;
+}
+@media (min-width: 640px) { .mc-live-strip { grid-template-columns: 1.2fr 1fr; } }
+.mc-mini-card {
+  background: #071325;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.mc-last6-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #071325;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+}
+.mc-ball-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ball-chip {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.74rem;
+  font-weight: 800;
+  border: 1px solid var(--border);
+  background: #0e1f38;
+  color: #e2e8f0;
+}
+.ball-chip.four   { background: #0284c7; color: #fff; border-color: #38bdf8; }
+.ball-chip.six    { background: #ca8a04; color: #09111d; border-color: #facc15; }
+.ball-chip.wicket { background: #dc2626; color: #fff; border-color: #f87171; }
+.ball-chip.dot    { background: #1e293b; color: #94a3b8; }
+.ball-chip.run    { background: #065f46; color: #d1fae5; border-color: #10b981; }
+
+.mc-side-toggles {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.mc-side-btn {
+  flex: 1;
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #081529;
+  color: #cbd5e1;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.mc-side-btn.active {
+  background: var(--gold);
+  color: #09111d;
+  border-color: var(--gold);
+}
+.mc-side-panel {
+  background: #06101f;
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  border-radius: 12px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+.mc-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--gold);
+  margin-bottom: 8px;
+}
+.mc-rec-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+@media (min-width: 640px) { .mc-rec-grid { grid-template-columns: 1fr 1fr; } }
+.mc-rec-card {
+  background: #0b192e;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 0.76rem;
+}
+
+.mc-arena-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: start;
+}
+@media (min-width: 780px) { .mc-arena-grid { grid-template-columns: 380px 1fr; } }
+
+.mc-control-box {
+  background: #071325;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px;
+  margin-bottom: 10px;
+}
+.mc-control-box.bat-mode  { border-top: 3px solid var(--gold); }
+.mc-control-box.bowl-mode { border-top: 3px solid #38bdf8; }
+.mc-ctrl-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #fff;
+  margin-bottom: 8px;
+}
+.mc-sim-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255,255,255,0.08);
+}
+.mc-latest-comm {
+  background: #071325;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--gold);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.mc-finish-box {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.16), rgba(16, 185, 129, 0.14));
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+  padding: 14px;
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+.mc-planner-box {
+  background: #050d1a;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  padding: 9px;
+  margin: 8px 0;
+}
+.planner-warn {
+  background: rgba(239, 68, 68, 0.15);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 0.7rem;
+  margin-bottom: 8px;
+}
+.planner-ok {
+  background: rgba(16, 185, 129, 0.12);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 0.7rem;
+  margin-bottom: 8px;
+}
+.planner-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.planner-over-cell {
+  background: #0a182e;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px;
+}
+.planner-over-cell label {
+  display: block;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--gold);
+  margin-bottom: 3px;
+}
+.planner-over-cell select {
+  width: 100%;
+  background: #06101f;
+  color: #fff;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px;
+  font-size: 0.7rem;
+}

@@ -3,7 +3,7 @@
   const HQ = window.AbristanHQ;
   const DB = HQ.AssetDB;
   const Engine = HQ.MatchEngine;
-  const STATE_KEY = "abristan_hq_v8_state";
+  const STATE_KEY = "abristan_hq_v9_state";
   try {
     ["abristan_squad_v2", "abristan_hq_full_state_v2", "abristan_hq_v3_state", "abristan_hq_v4_state"].forEach((k) => {
       localStorage.removeItem(k);
@@ -73,7 +73,8 @@
       acl,
       h2h: {}, // key: "ABR_IND_ODI" -> { p, wA, wB, d }
       history: [],
-      lastMatch: null
+      lastMatch: null,
+      activeLiveMatch: null
     };
   }
 
@@ -99,11 +100,13 @@
     if (!p.captainByFormat) p.captainByFormat = { TEST: !!p.isCaptain, ODI: !!p.isCaptain, T20I: !!p.isCaptain };
     if (!p.vcByFormat) p.vcByFormat = { TEST: !!p.isVC, ODI: !!p.isVC, T20I: !!p.isVC };
     if (!p.battingHand || (p.battingHand !== "RHB" && p.battingHand !== "LHB")) p.battingHand = "RHB";
+    if (p.bowlingStyle === "RA Off Spinner") p.bowlingStyle = "Right Arm Off Break";
+    if (p.bowlingStyle === "RA Leg Spinner") p.bowlingStyle = "Right Arm Leg Break";
     const validStyles = HQ.BOWLING_SUBCATEGORIES.map((x) => x.id);
     if (!p.bowlingStyle || !validStyles.includes(p.bowlingStyle)) {
       const r = (p.role || "").toLowerCase();
-      if (r.includes("leg")) p.bowlingStyle = "RA Leg Spinner";
-      else if (r.includes("off")) p.bowlingStyle = "RA Off Spinner";
+      if (r.includes("leg")) p.bowlingStyle = "Right Arm Leg Break";
+      else if (r.includes("off")) p.bowlingStyle = "Right Arm Off Break";
       else if (r.includes("orthodox")) p.bowlingStyle = "Left Arm Orthodox";
       else if (r.includes("wrist")) p.bowlingStyle = "Left Arm Wrist Spinner";
       else if (r.includes("fast") || r.includes("swing") || r.includes("seam")) p.bowlingStyle = "Right Arm Fast";
@@ -167,7 +170,13 @@
     try {
       const raw = localStorage.getItem(STATE_KEY);
       if (raw) return normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(raw) });
-      // Clean up older pre-v8 keys so new 22-player ABR roster & 15 v3 stadiums load as default
+      // Seamlessly carry over user's v8 edits (22 players + 15 v3 stadiums) into v9
+      const rawV8 = localStorage.getItem("abristan_hq_v8_state");
+      if (rawV8) {
+        const migrated = normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(rawV8) });
+        try { localStorage.removeItem("abristan_hq_v8_state"); } catch {}
+        return migrated;
+      }
       ["abristan_hq_v7_state", "abristan_hq_v6_state", "abristan_hq_v5_state"].forEach((k) => {
         try { localStorage.removeItem(k); } catch {}
       });
@@ -486,81 +495,32 @@
 
   async function renderLiveMatch() {
     const box = document.getElementById("liveMatchContainer");
-    const m = state.lastMatch;
-    if (!m) {
-      box.innerHTML = `<div class="muted" style="text-align:center;padding:16px;">Format, Opponent aur Host Stadium select karke <b>Play Match</b> dabayein. Match ke dauran Milestone Alerts commentary me dikhenge.</div>`;
-      return;
+    const sess = state.activeLiveMatch;
+    if (HQ.LiveMatchUI && typeof HQ.LiveMatchUI.render === "function") {
+      await HQ.LiveMatchUI.render({
+        container: box,
+        session: sess,
+        appState: state,
+        DB,
+        onStateChanged: () => { saveState(); },
+        onMatchFinished: (res) => {
+          state.lastMatch = res;
+          recordInternationalResult(res);
+          saveState();
+          updateHeader();
+          safeRun(renderRankingsTab);
+          safeRun(renderRecordsTab);
+          safeRun(renderStadiumsTab);
+          safeRun(renderPlayersTab);
+          document.getElementById("kpiTestRank").textContent = "#" + getRank("ABR", "TEST");
+          document.getElementById("kpiOdiRank").textContent = "#" + getRank("ABR", "ODI");
+          document.getElementById("kpiT20Rank").textContent = "#" + getRank("ABR", "T20I");
+          document.getElementById("kpiTotalMatches").textContent = state.history.length;
+          showToast(res.summary);
+        },
+        showToast
+      });
     }
-
-    const kitThumbs = [];
-    for (const gs of ["flag", "symbol", "boardLogo"]) {
-      const img = await DB.get(DB.globalKey(gs));
-      if (img) kitThumbs.push(`<div class="sb-kit-thumb" title="${gs}"><img src="${img}" /></div>`);
-    }
-    for (const fs of ["jersey", "helmet", "bat", "ball"]) {
-      const img = await DB.get(DB.formatKey(m.format, fs));
-      if (img) kitThumbs.push(`<div class="sb-kit-thumb" title="${m.format} ${fs}"><img src="${img}" /></div>`);
-    }
-
-    const comm = m.innings.flatMap((inn, idx) => [
-      { type: "", text: `--- Innings ${idx + 1}: ${inn.team} (${inn.runs}/${inn.wickets} in ${inn.oversText} ov) ---` },
-      ...inn.commentary
-    ]);
-
-    box.innerHTML = `
-      <div class="scoreboard">
-        <div class="sb-top">
-          <span><b>${m.format}</b> · ${m.stadium.name}, ${m.stadium.city}</span>
-          <span class="gold"><b>${m.summary}</b></span>
-        </div>
-        <div class="sb-teams">
-          <div>
-            <b>${m.innings[0].team}</b>
-            <div class="sb-score">${m.innings[0].runs}/${m.innings[0].wickets}</div>
-            <div class="sb-meta">${m.innings[0].oversText} ov</div>
-          </div>
-          <div class="muted"><b>VS</b></div>
-          <div>
-            <b>${m.innings[1].team}</b>
-            <div class="sb-score">${m.innings[1].runs}/${m.innings[1].wickets}</div>
-            <div class="sb-meta">${m.innings[1].oversText} ov</div>
-          </div>
-        </div>
-        <div style="text-align:center;font-size:0.74rem;margin-top:6px;" class="muted">
-          ${m.toss} · POTM: <b class="gold">${m.motm}</b>
-        </div>
-        ${kitThumbs.length ? `<div class="sb-kit-row">${kitThumbs.join("")}</div>` : ""}
-      </div>
-      <div class="match-maps-grid">
-        <div class="svg-stage">
-          <div style="font-size:0.75rem;font-weight:700;color:var(--gold);margin-bottom:4px;">${m.innings[0].team} Boundary Shot Map (4s Blue · 6s Gold)</div>
-          ${buildMatchWagonWheelSVG(m.innings[0])}
-        </div>
-        <div class="svg-stage">
-          <div style="font-size:0.75rem;font-weight:700;color:var(--gold);margin-bottom:4px;">${m.innings[1].team} Boundary Shot Map (4s Blue · 6s Gold)</div>
-          ${buildMatchWagonWheelSVG(m.innings[1])}
-        </div>
-      </div>
-      <div class="section-title" style="margin-bottom:4px;"><span>Live Commentary (Shot Map · Bowling Variations · Milestones)</span></div>
-      <div class="commentary-box">
-        ${comm.map((c) => `<div class="comm-line ${c.type || ""}">${c.text}</div>`).join("")}
-      </div>
-      ${m.innings.map((inn, idx) => `
-        <div style="margin-top:9px;">
-          <div class="gold" style="font-size:0.78rem;font-weight:700;margin-bottom:4px;">Innings ${idx + 1}: ${inn.team} (${inn.runs}/${inn.wickets})</div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th></tr></thead>
-              <tbody>
-                ${inn.batters.filter((b) => b.balls > 0 || b.out).map((b) => `
-                  <tr><td>${b.name}${b.out ? "" : "*"}</td><td><b>${b.runs}</b></td><td>${b.balls}</td><td>${b.fours}</td><td>${b.sixes}</td></tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      `).join("")}
-    `;
   }
 
   function executeQuickMatch() {
@@ -571,17 +531,17 @@
     const teamB = state.countries.find((c) => c.code === oppCode);
     const stadium = state.stadiums.find((s) => s.id === venId) || state.stadiums[0];
 
-    const res = Engine.simulateMatch({
+    if (HQ.LiveMatchUI) HQ.LiveMatchUI.resetUI();
+    const session = Engine.createLiveSession({
       format: fmt, teamA, teamB,
       squadA: getPlayingXI("ABR", fmt),
       squadB: getPlayingXI(oppCode, fmt),
       stadium
     });
-    state.lastMatch = res;
-    recordInternationalResult(res);
+    state.activeLiveMatch = session;
     saveState();
-    renderAll();
-    showToast(res.summary);
+    renderLiveMatch();
+    showToast(session.status === "TOSS_DECISION" ? "ABRISTAN won the toss! Bat ya Bowl choose karein." : session.toss);
   }
 
   function playQuickMatch() {
@@ -1499,7 +1459,7 @@
     const listEl = document.getElementById("bowlSkillsList");
     listEl.innerHTML = "";
     if (grp === "NONE") {
-      listEl.innerHTML = `<div class="muted" style="padding:14px;text-align:center;">Upar dropdown se <b>Right Arm Fast</b>, <b>RA Off Spinner</b>, <b>Left Arm Orthodox</b> etc. choose karein taaki us bowler ke variations aur pitch map unlock ho sakein.</div>`;
+      listEl.innerHTML = `<div class="muted" style="padding:14px;text-align:center;">Upar dropdown se <b>Right Arm Fast</b>, <b>Right Arm Off Break</b>, <b>Left Arm Orthodox</b> etc. choose karein taaki us bowler ke variations aur pitch map unlock ho sakein.</div>`;
       return;
     }
 
@@ -2141,9 +2101,9 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 8, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 9, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v8_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v9_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {

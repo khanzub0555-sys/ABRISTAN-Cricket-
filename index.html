@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v8 — 22-Player Roster, 15 Stadiums v3 & Offline PDF Export</title>
-  <link rel="stylesheet" href="./style.css?v=8" />
+  <title>ABRISTAN Cricket HQ v9 — Live Animated Match Centre, Bowling Planner & Auto-Sim</title>
+  <link rel="stylesheet" href="./style.css?v=9" />
 </head>
 <body>
 
@@ -55,7 +55,7 @@
         <div class="field"><label>Host Country</label><select id="matchHostCountry"></select></div>
         <div class="field"><label>Venue (5–15 Stadiums)</label><select id="matchVenue"></select></div>
       </div>
-      <button class="btn btn-gold" id="btnPlayMatch" style="width:100%;">Play International Match</button>
+      <button class="btn btn-gold" id="btnPlayMatch" style="width:100%;">Start Live International Match</button>
     </div>
 
     <div class="card" id="liveMatchContainer"></div>
@@ -357,8 +357,8 @@
                 <option value="Right Arm Fast">Right Arm Fast</option>
                 <option value="Left Arm Fast Medium">Left Arm Fast Medium</option>
                 <option value="Left Arm Fast">Left Arm Fast</option>
-                <option value="RA Off Spinner">RA Off Spinner</option>
-                <option value="RA Leg Spinner">RA Leg Spinner</option>
+                <option value="Right Arm Off Break">Right Arm Off Break</option>
+                <option value="Right Arm Leg Break">Right Arm Leg Break</option>
                 <option value="Left Arm Orthodox">Left Arm Orthodox</option>
                 <option value="Left Arm Wrist Spinner">Left Arm Wrist Spinner</option>
               </select>
@@ -438,8 +438,8 @@
           <option value="Right Arm Fast">Right Arm Fast</option>
           <option value="Left Arm Fast Medium">Left Arm Fast Medium</option>
           <option value="Left Arm Fast">Left Arm Fast</option>
-          <option value="RA Off Spinner">RA Off Spinner</option>
-          <option value="RA Leg Spinner">RA Leg Spinner</option>
+          <option value="Right Arm Off Break">Right Arm Off Break</option>
+          <option value="Right Arm Leg Break">Right Arm Leg Break</option>
           <option value="Left Arm Orthodox">Left Arm Orthodox</option>
           <option value="Left Arm Wrist Spinner">Left Arm Wrist Spinner</option>
         </select>
@@ -507,21 +507,22 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 6 v8 files are uploaded together).";
+      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 8 v9 files are uploaded together).";
     }
   });
 </script>
-<script src="./abristan_data.js?v=8"></script>
-<script src="./asset_db.js?v=8"></script>
-<script src="./match_engine.js?v=8"></script>
-<script src="./pdf_export.js?v=8"></script>
-<script src="./app.js?v=8"></script>
+<script src="./abristan_data.js?v=9"></script>
+<script src="./asset_db.js?v=9"></script>
+<script src="./match_engine.js?v=9"></script>
+<script src="./pdf_export.js?v=9"></script>
+<script src="./live_match_ui.js?v=9"></script>
+<script src="./app.js?v=9"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 7 v8 files (index.html, style.css, abristan_data.js, asset_db.js, match_engine.js, pdf_export.js, app.js) are uploaded in the same root folder, then hard-refresh.";
+      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 8 v9 files (index.html, style.css, abristan_data.js, asset_db.js, match_engine.js, pdf_export.js, live_match_ui.js, app.js) are uploaded in the same root folder, then hard-refresh.";
     }
   });
 </script>
