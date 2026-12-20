@@ -1232,3 +1232,103 @@ body.match-arena-open {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* v12: Squad 2 Tabs (Playing XI vs Out of XI/Bench), Quick Swap Buttons, Field Setup Bar & Cloud Modal */
+.squad-xi-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.squad-xi-tab {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #071325;
+  color: var(--muted);
+  font-size: 0.79rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: 0.15s;
+}
+.squad-xi-tab.active {
+  background: linear-gradient(90deg, rgba(234, 179, 8, 0.24), rgba(16, 185, 129, 0.22));
+  color: #facc15;
+  border-color: var(--gold);
+}
+.card-xi-swap-btn {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #0b1e38;
+  color: #e2e8f0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.card-xi-swap-btn.to-xi {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.45);
+}
+.card-xi-swap-btn.to-bench {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+/* Custom Field Setup Toolbar in Live Landscape Arena */
+.lc-field-bar {
+  flex-shrink: 0;
+  background: #07152a;
+  border: 1px solid #38bdf8;
+  border-radius: 8px;
+  padding: 4px 6px;
+}
+.lc-field-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.lc-field-cnt {
+  margin-left: auto;
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+.lc-field-cnt.warn {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.22);
+}
+.lc-field-hint {
+  font-size: 0.63rem;
+  color: #facc15;
+  margin-top: 3px;
+}
+
+/* GitHub Cloud Sync Modal */
+.cloud-guide-box {
+  background: #061224;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 0.72rem;
+  color: #cbd5e1;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+.cloud-status-line {
+  background: #071325;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 0.72rem;
+  color: #6ee7b7;
+  font-weight: 700;
+}

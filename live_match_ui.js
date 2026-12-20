@@ -1,4 +1,4 @@
-// File: live_match_ui.js (v11 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
+// File: live_match_ui.js (v12 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -11,6 +11,8 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   let activePanel = null; // null | "scorecard" | "commentary" | "records"
   let plannerOpen = false;
+  let fieldSetupMode = false;
+  let selectedFielderIdx = -1;
 
   let selectedAgg = "balanced";
   let selectedShot = "";
@@ -280,7 +282,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       ctx.fill();
     });
 
-    const fielders = BASE_FIELDERS.map((f) => ({ ...f }));
+    const sourceFielders = (inn.fieldPositions && inn.fieldPositions.length === 9) ? inn.fieldPositions : BASE_FIELDERS;
+    const fielders = sourceFielders.map((f) => ({ ...f }));
     const wkPos = { x: 180, y: 92 };
     const bowlerPos = { x: 180, y: 194 };
     const strikerPos = { x: 175, y: 114 };
@@ -442,7 +445,17 @@ window.AbristanHQ = window.AbristanHQ || {};
     const batCol   = isTestWhites ? "#ffffff" : (inn.teamCode === "ABR" ? "#2563eb" : "#e11d48");
     const batCap   = "#facc15";
 
-    fielders.forEach((f) => drawMiniPlayer(f.x, f.y, fieldCol, fieldCap, "", false, 0));
+    fielders.forEach((f, fi) => {
+      const showLbl = fieldSetupMode ? f.name : "";
+      drawMiniPlayer(f.x, f.y, fieldCol, fieldCap, showLbl, false, 0);
+      if (fieldSetupMode) {
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, fi === selectedFielderIdx ? 11 : 8.5, 0, Math.PI * 2);
+        ctx.strokeStyle = fi === selectedFielderIdx ? "#facc15" : "rgba(56, 189, 248, 0.7)";
+        ctx.lineWidth = fi === selectedFielderIdx ? 2.2 : 1.2;
+        ctx.stroke();
+      }
+    });
     drawMiniPlayer(wkPos.x, wkPos.y, fieldCol, "#facc15", "WK", false, 0);
     drawMiniPlayer(bowlerPos.x, bowlerPos.y, fieldCol, fieldCap, "BWL", false, 0);
     drawMiniPlayer(strikerPos.x, strikerPos.y, batCol, batCap, "", true, batSwingAngle);
@@ -1100,8 +1113,9 @@ window.AbristanHQ = window.AbristanHQ || {};
       + (isUserBowling ? timingBarHtml : "")
       + (isUserBowling
           ? "<div style=\"display:flex;gap:4px;\">"
-            + "<button class=\"btn btn-gold lc-action-btn\" id=\"btnBowlNextBall\" type=\"button\" style=\"flex:1;\">BOWL BALL</button>"
-            + "<button class=\"btn btn-primary btn-sm\" id=\"btnOpenPlanner\" type=\"button\">Plan</button></div>"
+            + "<button class=\"btn btn-gold lc-action-btn\" id=\"btnBowlNextBall\" type=\"button\" style=\"flex:1;\">BOWL</button>"
+            + "<button class=\"btn btn-sm " + (fieldSetupMode ? "btn-green" : "") + "\" id=\"btnToggleFieldSetup\" type=\"button\" title=\"Set Custom Field\">" + (fieldSetupMode ? "Field:ON" : "Field") + "</button>"
+            + "<button class=\"btn btn-primary btn-sm\" id=\"btnOpenPlanner\" type=\"button\" title=\"Over-by-Over Bowling Plan\">Plan</button></div>"
           : "<div class=\"lc-wait-pill\">" + (isFinished ? "Match Finished" : "<- Batting Turn Active") + "</div>")
 
       + (!isFinished && isUserBowling
@@ -1117,8 +1131,29 @@ window.AbristanHQ = window.AbristanHQ || {};
           ? "<div class=\"lc-break-banner\"><b>" + tm.breakBanner.title + "</b> — " + tm.breakBanner.sub + "</div>"
           : "");
 
+    let fieldBarHtml = "";
+    if (fieldSetupMode && isUserBowling) {
+      const fList = (inn.fieldPositions && inn.fieldPositions.length === 9) ? inn.fieldPositions : BASE_FIELDERS;
+      const counts = HQ.MatchEngine.countFieldersInsideCircle(fList);
+      const isPowerplayNow = (session.format === "T20I" && inn.balls < 36) || (session.format === "ODI" && inn.balls < 60);
+      const ppWarn = isPowerplayNow && counts.outside > 2;
+      const presetBtns = Object.entries(HQ.MatchEngine.FIELD_PRESETS).map(([k, pr]) => {
+        const act = (inn.fieldPreset === k) ? " on" : "";
+        return "<button class=\"lc-mini-btn field-preset-btn" + act + "\" data-preset=\"" + k + "\" type=\"button\">" + pr.label + "</button>";
+      }).join("");
+      const selHint = selectedFielderIdx >= 0 && fList[selectedFielderIdx]
+        ? ("Moving: <b>" + fList[selectedFielderIdx].name + "</b> — Ground par tap karein")
+        : "Fielder par tap karein, phir ground par jahan rakhna ho wahan tap karein";
+      fieldBarHtml = "<div class=\"lc-field-bar\">"
+        + "<div class=\"lc-field-row\">" + presetBtns
+        + "<span class=\"lc-field-cnt " + (ppWarn ? "warn" : "") + "\">In:" + counts.inside + " Out:" + counts.outside + (isPowerplayNow ? " (PP<=2)" : "") + "</span>"
+        + "<button class=\"lc-mini-btn on\" id=\"btnDoneFieldSetup\" type=\"button\">Done</button></div>"
+        + "<div class=\"lc-field-hint\">" + selHint + "</div></div>";
+    }
+
     const centerColHtml = "<div class=\"lc-center-col\">"
       + finishBanner
+      + fieldBarHtml
       + "<div class=\"lc-canvas-wrap\"><canvas id=\"liveGroundCanvas\"></canvas></div>"
       + "<div class=\"lc-ticker\">" + latestComm + "</div></div>";
 
@@ -1162,7 +1197,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const canvas = document.getElementById("liveGroundCanvas");
     drawLiveGround(canvas, inn, (currentAnimState && currentAnimState.inn === inn) ? currentAnimState : null);
 
-    if (!isFinished && timingModeEnabled && !activePanel && !plannerOpen) startTimingLoop();
+    if (!isFinished && timingModeEnabled && !activePanel && !plannerOpen && !fieldSetupMode) startTimingLoop();
     else stopTimingLoop();
 
     if (canvas && isUserBatting) {
@@ -1182,6 +1217,53 @@ window.AbristanHQ = window.AbristanHQ || {};
         if (ss) ss.value = selectedShot;
         drawLiveGround(canvas, inn, null);
         showToast("Shot Aim: #" + best.num + " " + best.name);
+      };
+    } else if (canvas && isUserBowling && fieldSetupMode) {
+      canvas.onclick = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        let cx = ((e.clientX - rect.left) / rect.width) * 360;
+        let cy = ((e.clientY - rect.top) / rect.height) * 280;
+        if (!inn.fieldPositions || inn.fieldPositions.length !== 9) {
+          HQ.MatchEngine.applyFieldPreset(inn, inn.fieldPreset || "balanced");
+        }
+        // Check if user tapped directly on an existing fielder
+        let tappedIdx = -1, bestD = 22;
+        inn.fieldPositions.forEach((f, idx) => {
+          const d = Math.hypot(f.x - cx, f.y - cy);
+          if (d < bestD) { bestD = d; tappedIdx = idx; }
+        });
+
+        if (tappedIdx !== -1) {
+          selectedFielderIdx = (selectedFielderIdx === tappedIdx) ? -1 : tappedIdx;
+          rerender();
+          return;
+        }
+
+        // If a fielder is selected, move them to the tapped ground spot (clamped inside boundary oval)
+        if (selectedFielderIdx >= 0 && inn.fieldPositions[selectedFielderIdx]) {
+          const rx = 148, ry = 110;
+          const nx = (cx - 180) / rx;
+          const ny = (cy - 142) / ry;
+          const mag = Math.hypot(nx, ny);
+          if (mag > 1) {
+            cx = 180 + (nx / mag) * rx;
+            cy = 142 + (ny / mag) * ry;
+          }
+          // Keep off the center pitch strip
+          if (cx > 164 && cx < 196 && cy > 96 && cy < 186) {
+            cx = cx < 180 ? 156 : 204;
+          }
+          inn.fieldPositions[selectedFielderIdx].x = Math.round(cx);
+          inn.fieldPositions[selectedFielderIdx].y = Math.round(cy);
+          inn.fieldPreset = "custom";
+          const movedName = inn.fieldPositions[selectedFielderIdx].name;
+          selectedFielderIdx = -1;
+          onStateChanged();
+          showToast(movedName + " moved!");
+          rerender();
+        } else {
+          showToast("Pehle kisi blue fielder par tap karein!");
+        }
       };
     }
 
@@ -1289,6 +1371,35 @@ window.AbristanHQ = window.AbristanHQ || {};
       };
     }
 
+    // Field Setup events
+    const btnToggleField = document.getElementById("btnToggleFieldSetup");
+    if (btnToggleField) {
+      btnToggleField.onclick = () => {
+        fieldSetupMode = !fieldSetupMode;
+        selectedFielderIdx = -1;
+        rerender();
+      };
+    }
+    const btnDoneField = document.getElementById("btnDoneFieldSetup");
+    if (btnDoneField) {
+      btnDoneField.onclick = () => {
+        fieldSetupMode = false;
+        selectedFielderIdx = -1;
+        onStateChanged();
+        showToast("Custom Field Saved!");
+        rerender();
+      };
+    }
+    overlay.querySelectorAll(".field-preset-btn").forEach((b) => {
+      b.onclick = () => {
+        HQ.MatchEngine.applyFieldPreset(inn, b.dataset.preset);
+        selectedFielderIdx = -1;
+        onStateChanged();
+        showToast("Field Preset: " + HQ.MatchEngine.FIELD_PRESETS[b.dataset.preset].label);
+        rerender();
+      };
+    });
+
     // Planner events
     const btnOpenPlan = document.getElementById("btnOpenPlanner");
     if (btnOpenPlan) btnOpenPlan.onclick = () => { plannerOpen = true; rerender(); };
@@ -1320,11 +1431,26 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   window.AbristanHQ.LiveMatchUI = {
     render: renderMatchCentre,
-    openArena() { arenaOpen = true; requestLandscapeFullscreen(); },
+    isArenaOpen() { return arenaOpen; },
+    handleBackPress() {
+      if (!arenaOpen) return false;
+      if (plannerOpen) { plannerOpen = false; return "rerender"; }
+      if (activePanel) { activePanel = null; return "rerender"; }
+      if (fieldSetupMode) { fieldSetupMode = false; selectedFielderIdx = -1; return "rerender"; }
+      closeArenaOverlay();
+      return "closed";
+    },
+    openArena() {
+      arenaOpen = true;
+      try { window.history.pushState({ abristanView: "arena" }, ""); } catch {}
+      requestLandscapeFullscreen();
+    },
     closeArena: closeArenaOverlay,
     resetUI() {
       activePanel = null;
       plannerOpen = false;
+      fieldSetupMode = false;
+      selectedFielderIdx = -1;
       currentAnimState = null;
       lastTimingBadge = "";
       xiDraftSessionId = null;

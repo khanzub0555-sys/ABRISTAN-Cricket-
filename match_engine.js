@@ -1,4 +1,4 @@
-// File: match_engine.js (v11 — Real 5-Day/450-Over Test Cricket Rules + Post-Toss Playing XI & Bench + Live Arena Engine)
+// File: match_engine.js (v12 — Real 5-Day/450-Over Test Cricket Rules + Post-Toss Playing XI & Bench + Live Arena Engine)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -9,6 +9,126 @@ window.AbristanHQ = window.AbristanHQ || {};
   const TEST_DAY_BALLS = 540;      // 90 overs per day
   const TEST_SESSION_BALLS = 180;  // 30 overs per session (Lunch at 30, Tea at 60, Stumps at 90)
   const TEST_MATCH_BALLS = 2700;   // 450 overs total across 5 days
+
+  // 6 Realistic Cricket Field Setup Presets (9 Fielders on 360x280 Ground)
+  // Center = (180, 142), 30-yard oval = (rx=90, ry=66), Boundary oval = (rx=156, ry=118)
+  const FIELD_PRESETS = {
+    balanced: {
+      label: "Balanced",
+      desc: "Standard spread with 5 inside ring & 4 on boundary",
+      fielders: [
+        { name: "1st Slip",   x: 162, y: 74 },
+        { name: "Point",      x: 102, y: 118 },
+        { name: "Cover",      x: 108, y: 170 },
+        { name: "Mid-Off",    x: 148, y: 194 },
+        { name: "Mid-On",     x: 212, y: 194 },
+        { name: "Mid-Wkt",    x: 256, y: 168 },
+        { name: "Deep SqLg",  x: 312, y: 118 },
+        { name: "Fine Leg",   x: 256, y: 54 },
+        { name: "Third Man",  x: 102, y: 54 }
+      ]
+    },
+    attacking: {
+      label: "Attacking",
+      desc: "3 Slips, Gully & Short Leg — High Wicket Chance!",
+      fielders: [
+        { name: "1st Slip",   x: 166, y: 76 },
+        { name: "2nd Slip",   x: 152, y: 80 },
+        { name: "3rd Slip",   x: 138, y: 86 },
+        { name: "Gully",      x: 122, y: 102 },
+        { name: "Point",      x: 104, y: 126 },
+        { name: "Cover",      x: 118, y: 166 },
+        { name: "Mid-Off",    x: 152, y: 192 },
+        { name: "Mid-On",     x: 210, y: 192 },
+        { name: "Short Leg",  x: 204, y: 122 }
+      ]
+    },
+    defensive: {
+      label: "Defensive",
+      desc: "5 Boundary Riders — Cuts 4s & 6s sharply!",
+      fielders: [
+        { name: "Third Man",  x: 92,  y: 48 },
+        { name: "Deep Point", x: 38,  y: 126 },
+        { name: "Deep Cover", x: 64,  y: 206 },
+        { name: "Long-Off",   x: 134, y: 246 },
+        { name: "Long-On",    x: 226, y: 246 },
+        { name: "Deep MidWk", x: 298, y: 202 },
+        { name: "Deep SqLg",  x: 322, y: 124 },
+        { name: "Mid-Off",    x: 150, y: 184 },
+        { name: "Mid-On",     x: 210, y: 184 }
+      ]
+    },
+    powerplay: {
+      label: "Powerplay",
+      desc: "ICC Powerplay — 7 Inside 30-Yd Ring, Max 2 Outside",
+      fielders: [
+        { name: "1st Slip",   x: 162, y: 78 },
+        { name: "Point",      x: 110, y: 118 },
+        { name: "Cover",      x: 118, y: 164 },
+        { name: "Mid-Off",    x: 150, y: 192 },
+        { name: "Mid-On",     x: 210, y: 192 },
+        { name: "Mid-Wkt",    x: 244, y: 164 },
+        { name: "Sq Leg",     x: 252, y: 118 },
+        { name: "Fine Leg",   x: 266, y: 54 },
+        { name: "Third Man",  x: 94,  y: 54 }
+      ]
+    },
+    offside: {
+      label: "Off-Side Trap",
+      desc: "Packs Point, Cover & Extra Cover against Off-side hitters",
+      fielders: [
+        { name: "1st Slip",   x: 160, y: 76 },
+        { name: "Third Man",  x: 96,  y: 52 },
+        { name: "Deep Point", x: 42,  y: 122 },
+        { name: "Point",      x: 106, y: 118 },
+        { name: "Cover",      x: 108, y: 160 },
+        { name: "Deep Cover", x: 66,  y: 204 },
+        { name: "Mid-Off",    x: 146, y: 196 },
+        { name: "Mid-On",     x: 214, y: 194 },
+        { name: "Sq Leg",     x: 264, y: 122 }
+      ]
+    },
+    legside: {
+      label: "Leg-Side Trap",
+      desc: "Packs Square Leg, Mid-Wicket & Fine Leg for Pull/Flick",
+      fielders: [
+        { name: "Point",      x: 104, y: 122 },
+        { name: "Cover",      x: 116, y: 170 },
+        { name: "Mid-Off",    x: 150, y: 196 },
+        { name: "Long-On",    x: 224, y: 244 },
+        { name: "Mid-Wkt",    x: 246, y: 168 },
+        { name: "Deep MidWk", x: 300, y: 196 },
+        { name: "Sq Leg",     x: 254, y: 120 },
+        { name: "Deep SqLg",  x: 320, y: 116 },
+        { name: "Fine Leg",   x: 264, y: 56 }
+      ]
+    }
+  };
+
+  function cloneFielders(presetKey) {
+    const pr = FIELD_PRESETS[presetKey] || FIELD_PRESETS.balanced;
+    return pr.fielders.map((f) => ({ name: f.name, x: f.x, y: f.y }));
+  }
+
+  function isInside30Yard(x, y) {
+    const dx = (x - 180) / 90;
+    const dy = (y - 142) / 66;
+    return (dx * dx + dy * dy) <= 1.04;
+  }
+
+  function countFieldersInsideCircle(positions) {
+    const list = positions || FIELD_PRESETS.balanced.fielders;
+    let inside = 0;
+    list.forEach((f) => { if (isInside30Yard(f.x, f.y)) inside++; });
+    return { inside, outside: list.length - inside };
+  }
+
+  function applyFieldPreset(inn, presetKey) {
+    if (!inn) return;
+    const key = FIELD_PRESETS[presetKey] ? presetKey : "balanced";
+    inn.fieldPreset = key;
+    inn.fieldPositions = cloneFielders(key);
+  }
 
   function fmtOvers(balls) { return `${Math.floor(balls / 6)}.${balls % 6}`; }
 
@@ -156,6 +276,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       activeBowlerIdx: 0,
       lastOverBowlerIdx: -1,
       overPlan: {},
+      fieldPreset: format === "TEST" ? "attacking" : "balanced",
+      fieldPositions: cloneFielders(format === "TEST" ? "attacking" : "balanced"),
       lastBalls: [],
       shotEvents: [],
       variationWickets: {},
@@ -597,8 +719,17 @@ window.AbristanHQ = window.AbristanHQ || {};
     const pitchBatBoost = (pitch.batting - 6) * 0.012;
     const pitchBowlBoost = ((pitch.pace + pitch.spin + pitch.swing) / 3 - 6) * 0.004;
 
-    let wChance = (isTest ? 0.020 : isT20 ? 0.048 : 0.032) + pitchBowlBoost + aggMod.w + lenMod.w + timingWktDelta - edge * 0.65;
-    wChance = Math.min(0.20, Math.max(0.008, wChance));
+    // Factor in custom field placement (attacking close catchers vs boundary riders)
+    const activeFielders = (inn.fieldPositions && inn.fieldPositions.length === 9)
+      ? inn.fieldPositions
+      : cloneFielders(inn.fieldPreset || "balanced");
+    const closeCatchers = activeFielders.filter((f) => Math.hypot(f.x - 180, f.y - 108) <= 68).length;
+    const circleCounts = countFieldersInsideCircle(activeFielders);
+    const fieldWktBonus = (closeCatchers - 1) * 0.0055; // More slips/short-leg = higher catch/edge chance!
+    const fieldBoundaryMod = (circleCounts.outside >= 5 ? -0.045 : circleCounts.outside <= 2 ? 0.035 : 0);
+
+    let wChance = (isTest ? 0.020 : isT20 ? 0.048 : 0.032) + pitchBowlBoost + aggMod.w + lenMod.w + timingWktDelta + fieldWktBonus - edge * 0.65;
+    wChance = Math.min(0.22, Math.max(0.008, wChance));
 
     let runs = 0;
     let isWicket = false;
@@ -645,7 +776,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
       if (inn.nextBat < 11) inn.striker = inn.nextBat++;
     } else {
-      const roll = Math.random() + pitchBatBoost + edge + aggMod.r + lenMod.r + timingRunBoost;
+      const roll = Math.random() + pitchBatBoost + edge + aggMod.r + lenMod.r + timingRunBoost + fieldBoundaryMod;
       if (isT20) {
         if (roll > 0.90) runs = 6;
         else if (roll > 0.76) runs = 4;
@@ -666,11 +797,29 @@ window.AbristanHQ = window.AbristanHQ || {};
         else if (roll > 0.40) runs = 1;
       }
 
+      shot = pickBattingShot(cur, runs, o.shotNum);
+
+      // Check ACTUAL placed fielder proximity to the shot landing zone!
+      let fieldNote = "";
+      if (shot && runs > 0 && runs < 6) {
+        const sx = 20 + shot.x, sy = 10 + shot.y;
+        let nearestF = activeFielders[0], minDist = 1e9;
+        activeFielders.forEach((f) => {
+          const d = Math.hypot(f.x - sx, f.y - sy);
+          if (d < minDist) { minDist = d; nearestF = f; }
+        });
+        if (runs === 4 && minDist <= 42 && Math.random() < 0.62) {
+          runs = minDist <= 24 ? 1 : 2;
+          fieldNote = " [Field Save at " + nearestF.name + "!]";
+        } else if (runs === 2 && minDist >= 82 && Math.random() < 0.38) {
+          runs = 4;
+          fieldNote = " [Pierces huge gap!]";
+        }
+      }
+
       inn.runs += runs;
       cur.runs += runs;
       bowler.runs += runs;
-
-      shot = pickBattingShot(cur, runs, o.shotNum);
       const kind = runs === 6 ? "six" : runs === 4 ? "four" : runs === 0 ? "dot" : "run";
       inn.lastBalls.push({ label: String(runs), kind });
       if (inn.lastBalls.length > 12) inn.lastBalls.shift();
@@ -690,10 +839,10 @@ window.AbristanHQ = window.AbristanHQ || {};
         inn.commentary.unshift({ type: "boundary", text: commLine });
       } else if (runs === 4) {
         cur.fours++;
-        commLine = `${inn.oversText} ov — FOUR! Crisp #${shot.num} ${shot.name} by ${cur.name} (${cur.battingHand}) off ${bowler.name}'s #${delivery.num} ${delivery.name}.`;
+        commLine = `${inn.oversText} ov — FOUR! Crisp #${shot.num} ${shot.name} by ${cur.name} (${cur.battingHand}) off ${bowler.name}'s #${delivery.num} ${delivery.name}.${fieldNote}`;
         inn.commentary.unshift({ type: "boundary", text: commLine });
       } else if (runs > 0) {
-        commLine = `${inn.oversText} ov — ${runs} run${runs > 1 ? "s" : ""}: ${cur.name} plays #${shot.num} ${shot.name} off ${bowler.name}'s #${delivery.num} ${delivery.name}.`;
+        commLine = `${inn.oversText} ov — ${runs} run${runs > 1 ? "s" : ""}: ${cur.name} plays #${shot.num} ${shot.name} off ${bowler.name}'s #${delivery.num} ${delivery.name}.${fieldNote}`;
         inn.commentary.unshift({ type: "", text: commLine });
       } else {
         commLine = `${inn.oversText} ov — Dot ball. ${bowler.name} bowls #${delivery.num} ${delivery.name}; ${cur.name} defends solidly.`;
@@ -955,6 +1104,10 @@ window.AbristanHQ = window.AbristanHQ || {};
     getTestLeadText,
     playBall,
     simOvers,
+    FIELD_PRESETS,
+    applyFieldPreset,
+    countFieldersInsideCircle,
+    isInside30Yard,
     autoFillBowlingPlan,
     getBowlerOverCap,
     isBowlerEligible,

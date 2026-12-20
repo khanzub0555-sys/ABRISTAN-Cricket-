@@ -1,4 +1,4 @@
-// File: asset_db.js (v6 — Fault-Tolerant Offline Media Engine with Per-Format Front/Back Photos)
+// File: asset_db.js (v12 — Fault-Tolerant Offline Media Engine with Per-Format Front/Back Photos)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -135,6 +135,42 @@ window.AbristanHQ = window.AbristanHQ || {};
           cur.onerror = () => res(out);
         } catch { res({ ...memFallback }); }
       });
+    },
+
+    async saveAppState(stateObj) {
+      try {
+        return await this.save("app_state_master", JSON.stringify(stateObj));
+      } catch {
+        return false;
+      }
+    },
+
+    async getAppState() {
+      try {
+        const raw = await this.get("app_state_master");
+        if (!raw) return null;
+        return typeof raw === "string" ? JSON.parse(raw) : raw;
+      } catch {
+        return null;
+      }
+    },
+
+    async saveCloudConfig(cfg) {
+      try {
+        return await this.save("cloud_sync_cfg", JSON.stringify(cfg));
+      } catch {
+        return false;
+      }
+    },
+
+    async getCloudConfig() {
+      try {
+        const raw = await this.get("cloud_sync_cfg");
+        if (!raw) return null;
+        return typeof raw === "string" ? JSON.parse(raw) : raw;
+      } catch {
+        return null;
+      }
     },
 
     readFile(file) {

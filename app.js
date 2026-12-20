@@ -3,7 +3,7 @@
   const HQ = window.AbristanHQ;
   const DB = HQ.AssetDB;
   const Engine = HQ.MatchEngine;
-  const STATE_KEY = "abristan_hq_v11_state";
+  const STATE_KEY = "abristan_hq_state_master";
   try {
     ["abristan_squad_v2", "abristan_hq_full_state_v2", "abristan_hq_v3_state", "abristan_hq_v4_state"].forEach((k) => {
       localStorage.removeItem(k);
@@ -59,6 +59,7 @@
       activeRankFormat: "ODI",
       activeSquadCountry: "ABR",
       activeSquadFormat: "ALL",
+      activeSquadXIView: "XI",
       activeVenueCountry: "ABR",
       activeRecSubTab: "CAREER",
       activeRecFormat: "ODI",
@@ -170,11 +171,11 @@
     try {
       const raw = localStorage.getItem(STATE_KEY);
       if (raw) return normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(raw) });
-      // Seamlessly carry over user's v9 or v8 edits into v10
-      for (const prevKey of ["abristan_hq_v10_state", "abristan_hq_v9_state", "abristan_hq_v8_state"]) {
+      for (const prevKey of ["abristan_hq_v11_state", "abristan_hq_v10_state", "abristan_hq_v9_state", "abristan_hq_v8_state"]) {
         const prevRaw = localStorage.getItem(prevKey);
         if (prevRaw) {
           const migrated = normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(prevRaw) });
+          try { localStorage.setItem(STATE_KEY, JSON.stringify(migrated)); } catch {}
           try { localStorage.removeItem(prevKey); } catch {}
           return migrated;
         }
@@ -189,12 +190,40 @@
   }
 
   function saveState() {
+    state._savedAt = Date.now();
+    // 1. Synchronous localStorage save (with compact fallback if quota ever fills up)
     try {
       localStorage.setItem(STATE_KEY, JSON.stringify(state));
     } catch (err) {
-      console.warn("Storage save warning:", err);
+      try {
+        const compact = { ...state, lastMatch: null };
+        localStorage.setItem(STATE_KEY, JSON.stringify(compact));
+      } catch (err2) {
+        console.warn("LocalStorage quota warning:", err2);
+      }
+    }
+    // 2. Full IndexedDB mirror save (survives localStorage clears & huge states)
+    if (DB && typeof DB.saveAppState === "function") {
+      DB.saveAppState(state).catch(() => {});
     }
     updateHeader();
+  }
+
+  async function hydrateFromIndexedDB() {
+    if (!DB || typeof DB.getAppState !== "function") return;
+    try {
+      const idbState = await DB.getAppState();
+      if (idbState && typeof idbState === "object") {
+        const localTs = Number(state._savedAt) || 0;
+        const idbTs = Number(idbState._savedAt) || 0;
+        const hadLocal = !!localStorage.getItem(STATE_KEY);
+        if (!hadLocal || idbTs > localTs) {
+          state = normalizeStatePlayers({ ...getDefaultState(), ...idbState });
+          try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {}
+          renderAll();
+        }
+      }
+    } catch {}
   }
 
   function showToast(msg) {
@@ -519,6 +548,14 @@
           document.getElementById("kpiT20Rank").textContent = "#" + getRank("ABR", "T20I");
           document.getElementById("kpiTotalMatches").textContent = state.history.length;
           showToast(res.summary);
+          if (HQ.CloudSync) {
+            const cfg = HQ.CloudSync.loadLocalConfig();
+            if (cfg.autoSync && cfg.token) {
+              HQ.CloudSync.pushToGitHub({ state, DB, cfg }).then((r) => {
+                if (r.ok) showToast("Auto-Synced to GitHub Cloud!");
+              });
+            }
+          }
         },
         showToast
       });
@@ -1173,8 +1210,13 @@
     }
     sel.value = state.activeSquadCountry;
 
+    if (!state.activeSquadXIView) state.activeSquadXIView = "XI";
+
     document.querySelectorAll("#squadFormatPills .pill").forEach((b) => {
       b.classList.toggle("active", b.dataset.format === state.activeSquadFormat);
+    });
+    document.querySelectorAll("#squadXITabs .squad-xi-tab").forEach((b) => {
+      b.classList.toggle("active", b.dataset.xiview === state.activeSquadXIView);
     });
 
     const cc = state.activeSquadCountry;
@@ -1184,6 +1226,14 @@
     const testList = allList.filter((p) => p.formats.TEST);
     const odiList  = allList.filter((p) => p.formats.ODI);
     const t20List  = allList.filter((p) => p.formats.T20I);
+
+    // Update live counts on the 2 Squad Tabs (Playing XI vs Out of XI / Bench)
+    const countFmt = state.activeSquadFormat === "ALL" ? "ODI" : state.activeSquadFormat;
+    const countPool = allList.filter((p) => p.formats[countFmt]);
+    const tabXICnt = countPool.filter((p) => p.xiByFormat[countFmt]).length;
+    const tabBenchCnt = countPool.length - tabXICnt;
+    document.getElementById("tabBtnPlayingXI").textContent = `Playing XI (${tabXICnt}/11${state.activeSquadFormat === "ALL" ? " ODI" : ""})`;
+    document.getElementById("tabBtnBench").textContent = `Out of XI / Bench (${tabBenchCnt}${state.activeSquadFormat === "ALL" ? " ODI" : ""})`;
 
     document.getElementById("squadCountText").innerHTML =
       `<b>${countryName}</b> · TEST: <b class="gold">${testList.length}</b> · ODI: <b class="blue">${odiList.length}</b> · T20I: <b class="green">${t20List.length}</b>`;
@@ -1201,14 +1251,18 @@
       : [state.activeSquadFormat];
 
     const sectionMeta = {
-      TEST: { title: "TEST Format Squad", sub: "White Kit · Front & Back Photos" },
-      ODI:  { title: "ODI Format Squad",  sub: "Blue & Gold Kit · Front & Back Photos" },
-      T20I: { title: "T20I Format Squad", sub: "Blue & Green Kit · Front & Back Photos" }
+      TEST: { title: "TEST Format", sub: "White Kit" },
+      ODI:  { title: "ODI Format",  sub: "Blue & Gold Kit" },
+      T20I: { title: "T20I Format", sub: "Blue & Green Kit" }
     };
+
+    const showXIOnly = state.activeSquadXIView === "XI";
 
     for (const fmt of formatsToRender) {
       const fList = allList.filter((p) => p.formats[fmt]);
-      const xiCount = fList.filter((p) => p.xiByFormat[fmt]).length;
+      const xiList = fList.filter((p) => p.xiByFormat[fmt]);
+      const benchList = fList.filter((p) => !p.xiByFormat[fmt]);
+      const viewList = showXIOnly ? xiList : benchList;
 
       const sec = document.createElement("div");
       sec.className = `squad-section-block fmt-${fmt}`;
@@ -1219,10 +1273,10 @@
         <div>
           <span class="fmt-badge">
             <span class="fmt-pill-tag ${fmt}">${fmt}</span>
-            <span>${sectionMeta[fmt].title}</span>
+            <span>${sectionMeta[fmt].title} — ${showXIOnly ? "Playing XI" : "Out of XI / Bench"}</span>
           </span>
           <div class="muted" style="margin-top:3px;">
-            Players: <b class="gold">${fList.length}</b> · ${fmt} Playing XI: <b class="green">${xiCount}/11</b> · ${sectionMeta[fmt].sub}
+            Playing XI: <b class="green">${xiList.length}/11</b> · Bench: <b class="gold">${benchList.length}</b> · ${sectionMeta[fmt].sub}
           </div>
         </div>
         <button class="btn btn-gold btn-sm" type="button">+ Add ${fmt} Player</button>
@@ -1233,18 +1287,28 @@
       const grid = document.createElement("div");
       grid.className = "grid-players";
 
-      if (!fList.length) {
+      if (!viewList.length) {
         const emptyBox = document.createElement("div");
         emptyBox.className = "empty-squad-box";
-        emptyBox.innerHTML = `
-          <h3>${countryName} — ${fmt} Squad Khali Hai (0 Players)</h3>
-          <p>${fmt} format ke liye naya player create karein aur uski <b>${fmt} Front</b> + <b>${fmt} Back</b> jersey photo upload karein.</p>
-          <button class="btn btn-gold btn-sm" type="button">+ Create ${fmt} Player</button>
-        `;
-        emptyBox.querySelector("button").onclick = () => openCreatePlayerModal(cc, fmt);
+        emptyBox.innerHTML = showXIOnly
+          ? `<h3>${countryName} — ${fmt} Playing XI Khali Hai (0/11)</h3>
+             <p><b>Out of XI / Bench</b> tab se players ko 1 tap me Playing XI me daalein ya naya player create karein.</p>
+             <button class="btn btn-gold btn-sm" type="button">Go to Bench Tab</button>`
+          : `<h3>${countryName} — ${fmt} Bench / Out of XI Khali Hai</h3>
+             <p>Is format ke saare players abhi Playing XI me hain. Naya reserve player add kar sakte hain.</p>
+             <button class="btn btn-gold btn-sm" type="button">+ Create ${fmt} Player</button>`;
+        emptyBox.querySelector("button").onclick = () => {
+          if (showXIOnly) {
+            state.activeSquadXIView = "BENCH";
+            saveState();
+            renderPlayersTab();
+          } else {
+            openCreatePlayerModal(cc, fmt);
+          }
+        };
         grid.appendChild(emptyBox);
       } else {
-        for (const p of fList) {
+        for (const p of viewList) {
           const frontPhoto = await DB.getPlayerPhoto(p.id, fmt, "front");
           const backPhoto  = await DB.getPlayerPhoto(p.id, fmt, "back");
           const viewKey = `${fmt}_${p.id}`;
@@ -1255,14 +1319,14 @@
           const isCap = p.captainByFormat[fmt];
           const isVC  = p.vcByFormat[fmt];
           const inXI  = p.xiByFormat[fmt];
-          const badge = isCap ? "C · XI" : isVC ? "VC · XI" : (inXI ? "XI" : "");
+          const badge = isCap ? "C · XI" : isVC ? "VC · XI" : (inXI ? "XI" : "BENCH");
           const cStats = (p.career && p.career[fmt]) ? p.career[fmt] : { runs: 0, wickets: 0 };
 
           const card = document.createElement("div");
           card.className = "player-card" + (inXI ? " in-xi" : "");
           card.innerHTML = `
             <div class="player-photo-box">
-              ${badge ? `<span class="xi-tag">${badge}</span>` : ""}
+              <span class="xi-tag">${badge}</span>
               <span class="jersey-tag">${p.jerseyNumber ? "#" + p.jerseyNumber : "#-"}</span>
               ${activePhoto
                 ? `<img src="${activePhoto}" alt="${p.fullName} ${fmt} ${activeSide}" />`
@@ -1282,6 +1346,9 @@
                 <span class="pdot ${frontPhoto ? "done" : ""}">Front ${frontPhoto ? "OK" : "-"}</span>
                 <span class="pdot ${backPhoto ? "done" : ""}">Back ${backPhoto ? "OK" : "-"}</span>
               </div>
+              <button class="card-xi-swap-btn ${inXI ? "to-bench" : "to-xi"}" type="button">
+                ${inXI ? "Move to Bench / Out of XI" : "+ Add to " + fmt + " Playing XI"}
+              </button>
             </div>
           `;
 
@@ -1293,6 +1360,27 @@
             };
           });
 
+          card.querySelector(".card-xi-swap-btn").onclick = (e) => {
+            e.stopPropagation();
+            if (inXI) {
+              p.xiByFormat[fmt] = false;
+              p.inXI = p.xiByFormat.ODI || p.xiByFormat.TEST || p.xiByFormat.T20I;
+              saveState();
+              renderPlayersTab();
+              showToast(`${p.fullName} -> ${fmt} Bench par bhej diya!`);
+            } else {
+              if (xiList.length >= 11) {
+                showToast(`${fmt} Playing XI full hai (11/11)! Pehle 1 player ko Bench par bhejein.`);
+                return;
+              }
+              p.xiByFormat[fmt] = true;
+              p.inXI = true;
+              saveState();
+              renderPlayersTab();
+              showToast(`${p.fullName} -> ${fmt} Playing XI me add ho gaya!`);
+            }
+          };
+
           card.onclick = () => openPlayerModal(cc, p.id, fmt);
           grid.appendChild(card);
         }
@@ -1303,7 +1391,7 @@
     }
   }
 
-  function getModalDraftPlayerObj() {
+    function getModalDraftPlayerObj() {
     const cc = editingPlayerRef ? editingPlayerRef.countryCode : state.activeSquadCountry;
     const fn = document.getElementById("pFullName").value.trim() || "Player Name";
     const jn = (document.getElementById("pJerseyName").value.trim() || fn.split(" ").pop() || "PLAYER").toUpperCase();
@@ -1758,6 +1846,9 @@
   document.querySelectorAll("#squadFormatPills .pill").forEach((b) => {
     b.onclick = () => { state.activeSquadFormat = b.dataset.format; saveState(); renderPlayersTab(); };
   });
+  document.querySelectorAll("#squadXITabs .squad-xi-tab").forEach((b) => {
+    b.onclick = () => { state.activeSquadXIView = b.dataset.xiview; saveState(); renderPlayersTab(); };
+  });
   document.getElementById("venueCountrySelect").onchange = (e) => {
     state.activeVenueCountry = e.target.value; renderStadiumsTab();
   };
@@ -2107,9 +2198,9 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 11, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 12, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v11_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v12_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
@@ -2136,6 +2227,116 @@
     safeRun(renderStadiumsTab);
   }
 
+  // ==================== GITHUB CLOUD SYNC MODAL (v12) ====================
+  async function openCloudSyncModal() {
+    const cfg = HQ.CloudSync ? await HQ.CloudSync.hydrateConfig(DB) : { token: "", gistId: "", includeAssets: true, autoSync: false, lastSyncedAt: "" };
+    document.getElementById("cloudTokenInput").value = cfg.token || "";
+    document.getElementById("cloudGistIdInput").value = cfg.gistId || "";
+    document.getElementById("cloudIncludeAssets").checked = cfg.includeAssets !== false;
+    document.getElementById("cloudAutoSync").checked = !!cfg.autoSync;
+    document.getElementById("cloudStatusText").textContent = cfg.lastSyncedAt
+      ? ("Last GitHub Sync: " + cfg.lastSyncedAt + " (Offline Dual-Save Active)")
+      : "Offline Auto-Save (LocalStorage + IndexedDB): Active · GitHub Sync Ready";
+    try { window.history.pushState({ abristanView: "modal" }, ""); } catch {}
+    document.getElementById("cloudSyncModal").classList.add("open");
+  }
+
+  document.getElementById("btnOpenCloudSync").onclick = openCloudSyncModal;
+  document.getElementById("btnCloseCloudModal").onclick = () => {
+    document.getElementById("cloudSyncModal").classList.remove("open");
+  };
+  document.getElementById("btnCopyGistId").onclick = async () => {
+    const gid = document.getElementById("cloudGistIdInput").value.trim();
+    if (!gid) return showToast("Pehle Save to GitHub Cloud karein!");
+    try { await navigator.clipboard.writeText(gid); showToast("Gist ID copied!"); }
+    catch { showToast("Select & copy Gist ID"); }
+  };
+
+  document.getElementById("btnCloudPush").onclick = async () => {
+    if (!HQ.CloudSync) return;
+    const statusEl = document.getElementById("cloudStatusText");
+    const cfg = {
+      token: document.getElementById("cloudTokenInput").value.trim(),
+      gistId: document.getElementById("cloudGistIdInput").value.trim(),
+      includeAssets: document.getElementById("cloudIncludeAssets").checked,
+      autoSync: document.getElementById("cloudAutoSync").checked
+    };
+    statusEl.textContent = "Uploading to GitHub Private Cloud...";
+    const res = await HQ.CloudSync.pushToGitHub({ state, DB, cfg });
+    if (res.ok) {
+      document.getElementById("cloudGistIdInput").value = res.gistId;
+      statusEl.textContent = "Synced to GitHub Private Gist (" + res.savedAt + ")";
+      showToast("Saved to GitHub Cloud! Gist ID saved.");
+    } else {
+      statusEl.textContent = res.error;
+      showToast(res.error);
+    }
+  };
+
+  document.getElementById("btnCloudPull").onclick = async () => {
+    if (!HQ.CloudSync) return;
+    const statusEl = document.getElementById("cloudStatusText");
+    const cfg = {
+      token: document.getElementById("cloudTokenInput").value.trim(),
+      gistId: document.getElementById("cloudGistIdInput").value.trim(),
+      includeAssets: document.getElementById("cloudIncludeAssets").checked,
+      autoSync: document.getElementById("cloudAutoSync").checked
+    };
+    statusEl.textContent = "Downloading from GitHub Private Cloud...";
+    const res = await HQ.CloudSync.pullFromGitHub({ DB, cfg });
+    if (res.ok && res.state) {
+      state = normalizeStatePlayers({ ...getDefaultState(), ...res.state });
+      saveState();
+      renderAll();
+      statusEl.textContent = "Restored from GitHub Cloud (" + res.savedAt + ", " + res.assetsCount + " media files)";
+      showToast("Cloud Data & Photos Restored!");
+    } else {
+      statusEl.textContent = res.error || "Restore failed";
+      showToast(res.error || "Restore failed");
+    }
+  };
+
+  // ==================== LIFECYCLE AUTO-SAVE & SMART BACK BUTTON LOCK ====================
+  window.addEventListener("pagehide", () => { saveState(); });
+  window.addEventListener("beforeunload", () => { saveState(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") saveState();
+  });
+
+  // Seed history state so phone Back button closes open modals/arena instead of losing place
+  try { window.history.replaceState({ abristanRoot: true }, ""); } catch {}
+  try { window.history.pushState({ abristanGuard: true }, ""); } catch {}
+
+  let lastBackHintTs = 0;
+  window.addEventListener("popstate", () => {
+    saveState();
+    // 1. Check Full-Screen Landscape Match Arena first
+    if (HQ.LiveMatchUI && HQ.LiveMatchUI.isArenaOpen && HQ.LiveMatchUI.isArenaOpen()) {
+      const action = HQ.LiveMatchUI.handleBackPress();
+      try { window.history.pushState({ abristanGuard: true }, ""); } catch {}
+      if (action === "rerender" || action === "closed") renderLiveMatch();
+      return;
+    }
+    // 2. Check any open in-app modal
+    const openModalIds = ["cloudSyncModal", "playerModal", "confirmModal", "renameVenueModal"];
+    for (const mid of openModalIds) {
+      const el = document.getElementById(mid);
+      if (el && el.classList.contains("open")) {
+        el.classList.remove("open");
+        try { window.history.pushState({ abristanGuard: true }, ""); } catch {}
+        return;
+      }
+    }
+    // 3. Double-back protection on root screen so accidental Back never exits abruptly
+    const now = Date.now();
+    if (now - lastBackHintTs > 2400) {
+      lastBackHintTs = now;
+      try { window.history.pushState({ abristanGuard: true }, ""); } catch {}
+      showToast("Data Auto-Saved! Bahar jane ke liye dobara Back dabayein.");
+    }
+  });
+
   window.__ABRISTAN_BOOTED__ = true;
   renderAll();
+  hydrateFromIndexedDB();
 })();

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v11 — Real 5-Day Test (450 Overs) & Post-Toss Playing XI</title>
-  <link rel="stylesheet" href="./style.css?v=11" />
+  <title>ABRISTAN Cricket HQ v12 — GitHub Cloud Sync, Custom Field Setup & Squad XI/Bench Tabs</title>
+  <link rel="stylesheet" href="./style.css?v=12" />
 </head>
 <body>
 
@@ -19,12 +19,49 @@
     </div>
     <div class="header-actions">
       <span class="fund-pill" id="headerFund">555M Dinar</span>
+      <button class="btn btn-gold btn-sm" id="btnOpenCloudSync">Cloud Sync</button>
       <button class="btn btn-sm" id="btnExportBackup">Backup</button>
       <label class="btn btn-sm" for="importBackupInput">Restore</label>
       <input type="file" id="importBackupInput" accept="application/json" />
     </div>
   </div>
 </header>
+
+<!-- GITHUB FREE CLOUD SYNC MODAL (v12) -->
+<div class="modal-backdrop" id="cloudSyncModal">
+  <div class="modal" style="max-width:520px;">
+    <div class="section-title">
+      <span>GitHub Free Cloud Sync (Private Backup)</span>
+      <button class="btn btn-sm" id="btnCloseCloudModal" type="button">Close</button>
+    </div>
+    <div class="cloud-guide-box">
+      <b>30-Second Free Setup (GitHub Private Gist):</b><br/>
+      1. GitHub.com -> Settings -> Developer settings -> Personal access tokens -> <b>Tokens (classic)</b> -> Generate new token.<br/>
+      2. Sirf <b>gist</b> checkbox tick karein aur Generate karke token copy kar lein.<br/>
+      3. Yahan paste karke <b>Save to GitHub Cloud</b> dabayein — aapka data private cloud me save ho jayega!
+    </div>
+    <div class="field">
+      <label>GitHub Personal Access Token (gist scope)</label>
+      <input type="password" id="cloudTokenInput" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label>Private Gist ID (Pehli baar blank chhod dein — auto ban jayega; dusre phone par restore ke liye paste karein)</label>
+      <div style="display:flex;gap:6px;">
+        <input type="text" id="cloudGistIdInput" placeholder="Auto-generated on first Save" style="flex:1;" />
+        <button class="btn btn-sm" id="btnCopyGistId" type="button">Copy ID</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 10px;font-size:0.77rem;">
+      <label><input type="checkbox" id="cloudIncludeAssets" checked /> Include Photos &amp; Kits</label>
+      <label><input type="checkbox" id="cloudAutoSync" /> Auto-Sync after every Match</label>
+    </div>
+    <div class="cloud-status-line" id="cloudStatusText">Offline Auto-Save (LocalStorage + IndexedDB): Active</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;margin-top:10px;">
+      <button class="btn btn-primary" id="btnCloudPull" type="button" style="flex:1;">Load from GitHub</button>
+      <button class="btn btn-gold" id="btnCloudPush" type="button" style="flex:1;">Save to GitHub Cloud</button>
+    </div>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -185,6 +222,11 @@
       <button class="pill" data-format="TEST">TEST Squad</button>
       <button class="pill" data-format="ODI">ODI Squad</button>
       <button class="pill" data-format="T20I">T20I Squad</button>
+    </div>
+
+    <div class="squad-xi-tabs" id="squadXITabs">
+      <button class="squad-xi-tab active" data-xiview="XI" id="tabBtnPlayingXI" type="button">Playing XI (Active)</button>
+      <button class="squad-xi-tab" data-xiview="BENCH" id="tabBtnBench" type="button">Out of XI / Bench</button>
     </div>
 
     <div class="squad-status-bar">
@@ -507,22 +549,23 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 8 v11 files are uploaded together).";
+      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 9 v12 files are uploaded together).";
     }
   });
 </script>
-<script src="./abristan_data.js?v=11"></script>
-<script src="./asset_db.js?v=11"></script>
-<script src="./match_engine.js?v=11"></script>
-<script src="./pdf_export.js?v=11"></script>
-<script src="./live_match_ui.js?v=11"></script>
-<script src="./app.js?v=11"></script>
+<script src="./abristan_data.js?v=12"></script>
+<script src="./asset_db.js?v=12"></script>
+<script src="./cloud_sync.js?v=12"></script>
+<script src="./match_engine.js?v=12"></script>
+<script src="./pdf_export.js?v=12"></script>
+<script src="./live_match_ui.js?v=12"></script>
+<script src="./app.js?v=12"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 8 v11 files (index.html, style.css, abristan_data.js, asset_db.js, match_engine.js, pdf_export.js, live_match_ui.js, app.js) are uploaded in the same root folder, then hard-refresh.";
+      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 9 v12 files (index.html, style.css, abristan_data.js, asset_db.js, cloud_sync.js, match_engine.js, pdf_export.js, live_match_ui.js, app.js) are uploaded in the same root folder, then hard-refresh.";
     }
   });
 </script>
