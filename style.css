@@ -1135,3 +1135,100 @@ body.match-arena-open {
   display: flex;
   flex-direction: column;
 }
+
+/* v11: Post-Toss Playing XI vs Bench/Reserves Selector & 5-Day Test HUD */
+.lc-test-pill {
+  background: rgba(226, 232, 240, 0.14);
+  color: #f1f5f9;
+  border: 1px solid rgba(226, 232, 240, 0.35);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 0.66rem;
+}
+.lc-break-banner {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.2), rgba(234, 179, 8, 0.22));
+  border: 1px solid #eab308;
+  border-radius: 8px;
+  padding: 4px 8px;
+  text-align: center;
+  font-size: 0.71rem;
+  color: #fef08a;
+  flex-shrink: 0;
+}
+
+.xi-select-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 8px;
+  overflow: hidden;
+}
+.xi-pane {
+  background: #081529;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.xi-pane-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.75rem;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.xi-scroll {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 2px;
+}
+.xi-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #050e1c;
+  border: 1px solid rgba(234, 179, 8, 0.25);
+  border-radius: 8px;
+  padding: 5px 7px;
+  font-size: 0.74rem;
+}
+.xi-row.bench {
+  border-color: rgba(148, 163, 184, 0.22);
+}
+.xi-ord {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: #09111d;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.xi-info { flex: 1; min-width: 0; }
+.xi-btns { display: flex; gap: 3px; flex-shrink: 0; }
+.xi-footer {
+  flex-shrink: 0;
+  background: #09162b;
+  border-top: 1px solid rgba(234, 179, 8, 0.35);
+  padding: 7px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

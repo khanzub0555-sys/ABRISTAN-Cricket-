@@ -1,9 +1,14 @@
-// File: match_engine.js (v10 — Instant Sim + Interactive Ball-by-Ball Live Match & Over-by-Over Bowling Planner)
+// File: match_engine.js (v11 — Real 5-Day/450-Over Test Cricket Rules + Post-Toss Playing XI & Bench + Live Arena Engine)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const RUN_MILESTONES = [500, 1000, 2000, 3000, 4000, 5000, 7500, 10000, 12000, 15000];
   const WKT_MILESTONES = [25, 50, 100, 150, 200, 250, 300, 400, 500];
+
+  const TEST_MAX_DAYS = 5;
+  const TEST_DAY_BALLS = 540;      // 90 overs per day
+  const TEST_SESSION_BALLS = 180;  // 30 overs per session (Lunch at 30, Tea at 60, Stumps at 90)
+  const TEST_MATCH_BALLS = 2700;   // 450 overs total across 5 days
 
   function fmtOvers(balls) { return `${Math.floor(balls / 6)}.${balls % 6}`; }
 
@@ -73,10 +78,10 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (format === "T20I") return 4;
     if (format === "T10") return 2;
     if (format === "ODI") return 10;
-    return maxInningsOvers;
+    return maxInningsOvers || 450; // TEST has no individual bowler cap
   }
 
-  function buildInningsState({ teamObj, bowlTeamObj, batSquad, bowlSquad, format, maxOvers, target }) {
+  function buildInningsState({ teamObj, bowlTeamObj, batSquad, bowlSquad, format, maxOvers, target, isFollowOn }) {
     const batters = batSquad.slice(0, 11).map((p) => {
       const priorRuns = (p.career && p.career[format]) ? p.career[format].runs : 0;
       return {
@@ -112,6 +117,12 @@ window.AbristanHQ = window.AbristanHQ || {};
       });
 
     const commentary = [];
+    if (isFollowOn) {
+      commentary.push({
+        type: "milestone-hit",
+        text: `[FOLLOW-ON ENFORCED] ${teamObj.name} asked to bat again immediately!`
+      });
+    }
     batters.slice(0, 4).forEach((b) => {
       if (b.targetCareerM && (b.targetCareerM - b.priorRuns) <= 45) {
         commentary.push({
@@ -138,6 +149,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       maxOvers, maxBalls: maxOvers * 6,
       oversText: "0.0",
       target: target !== undefined ? target : null,
+      declared: false,
+      isFollowOn: !!isFollowOn,
       batters, bowlers,
       striker: 0, nonStriker: 1, nextBat: 2,
       activeBowlerIdx: 0,
@@ -151,9 +164,30 @@ window.AbristanHQ = window.AbristanHQ || {};
     };
   }
 
+  function getTeamTotalRuns(session, code) {
+    return (session.innings || []).reduce((sum, inn) => sum + (inn.teamCode === code ? inn.runs : 0), 0);
+  }
+
+  function getTestLeadText(session) {
+    if (!session || session.format !== "TEST" || !session.innings.length) return "";
+    const inn = session.innings[session.currentInningsIdx];
+    if (!inn) return "";
+    if (session.currentInningsIdx === 0) return "1st Innings";
+    const batTotal = getTeamTotalRuns(session, inn.teamCode);
+    const bowlTotal = getTeamTotalRuns(session, inn.bowlTeamCode);
+    const diff = batTotal - bowlTotal;
+    if (inn.target !== null) {
+      const need = Math.max(0, inn.target - inn.runs);
+      return `${inn.teamCode} need ${need} runs to win`;
+    }
+    if (diff > 0) return `${inn.teamCode} lead by ${diff} runs`;
+    if (diff < 0) return `${inn.teamCode} trail by ${Math.abs(diff)} runs`;
+    return "Scores Level";
+  }
+
   function getBowlerOverCap(session) {
     const inn = session.innings[session.currentInningsIdx];
-    return maxOversForBowler(session.format, inn.maxOvers);
+    return maxOversForBowler(session.format, inn ? inn.maxOvers : 50);
   }
 
   function isBowlerEligible(session, inn, bIdx) {
@@ -192,7 +226,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (!inn) return {};
     const cap = maxOversForBowler(session.format, inn.maxOvers);
     const startOver = Math.floor(inn.balls / 6) + 1;
-    const endOver = session.format === "TEST" ? Math.min(inn.maxOvers, startOver + 19) : inn.maxOvers;
+    const endOver = session.format === "TEST" ? Math.min(450, startOver + 29) : inn.maxOvers;
 
     const usedOvers = {};
     inn.bowlers.forEach((b) => { usedOvers[b.id] = Math.floor(b.balls / 6); });
@@ -200,7 +234,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     let pool = inn.bowlers.filter((b) => b.bowlingStyle && b.bowlingStyle !== "None (Non-Bowler)");
     if (pool.length < 5) pool = inn.bowlers.slice(0, Math.min(6, inn.bowlers.length));
 
-    let prevId = inn.lastOverBowlerIdx >= 0 && inn.bowlers[inn.lastOverBowlerIdx]
+    let prevId = (inn.lastOverBowlerIdx >= 0 && inn.bowlers[inn.lastOverBowlerIdx])
       ? inn.bowlers[inn.lastOverBowlerIdx].id
       : null;
     if (inn.balls % 6 !== 0 && inn.bowlers[inn.activeBowlerIdx]) {
@@ -227,91 +261,266 @@ window.AbristanHQ = window.AbristanHQ || {};
     return plan;
   }
 
+  function finalizeMatch(session, winnerObj, summaryText) {
+    session.status = "FINISHED";
+    session.winner = winnerObj || null;
+    session.summary = summaryText;
+    const allBats = session.innings.flatMap((i) => i.batters).sort((a, b) => b.runs - a.runs);
+    const allBowls = session.innings.flatMap((i) => i.bowlers).sort((a, b) => b.wickets - a.wickets || a.runs - b.runs);
+    if (allBowls[0] && allBowls[0].wickets >= 5 && (!allBats[0] || allBats[0].runs < 95)) {
+      session.motm = `${allBowls[0].name} (${allBowls[0].wickets}/${allBowls[0].runs})`;
+    } else {
+      session.motm = allBats[0] ? `${allBats[0].name} (${allBats[0].runs} off ${allBats[0].balls})` : "-";
+    }
+  }
+
+  function getTeamAndSquad(session, code) {
+    if (code === session.teamA.code) return { team: session.teamA, squad: session.squadA };
+    return { team: session.teamB, squad: session.squadB };
+  }
+
+  function startTestInnings3(session, enforceFollowOn) {
+    const team1Code = session.innings[0].teamCode;
+    const team2Code = session.innings[0].bowlTeamCode;
+    const t1 = getTeamAndSquad(session, team1Code);
+    const t2 = getTeamAndSquad(session, team2Code);
+
+    if (session.testMeta) {
+      session.testMeta.followOnEnforced = !!enforceFollowOn;
+      session.testMeta.awaitingFollowOn = false;
+    }
+
+    const batSide = enforceFollowOn ? t2 : t1;
+    const bowlSide = enforceFollowOn ? t1 : t2;
+    const remOvers = Math.max(1, Math.ceil((TEST_MATCH_BALLS - (session.testMeta ? session.testMeta.totalMatchBalls : 0)) / 6));
+
+    session.innings.push(buildInningsState({
+      teamObj: batSide.team,
+      bowlTeamObj: bowlSide.team,
+      batSquad: batSide.squad,
+      bowlSquad: bowlSide.squad,
+      format: "TEST",
+      maxOvers: remOvers,
+      target: null,
+      isFollowOn: !!enforceFollowOn
+    }));
+    session.currentInningsIdx = 2;
+    session.status = "LIVE";
+    return session;
+  }
+
+  function chooseFollowOn(session, enforce) {
+    if (!session || session.status !== "FOLLOW_ON_DECISION") return session;
+    return startTestInnings3(session, !!enforce);
+  }
+
   function advanceToNextInningsOrFinish(session) {
     const curInn = session.innings[session.currentInningsIdx];
     curInn.completed = true;
 
     const isTest = session.format === "TEST";
-    const totalInningsNeeded = isTest ? 4 : 2;
-    const nextIdx = session.currentInningsIdx + 1;
 
-    if (nextIdx < totalInningsNeeded) {
+    // ==================== REAL 5-DAY TEST CRICKET FLOW ====================
+    if (isTest) {
+      const tm = session.testMeta;
+      const team1Code = session.innings[0].teamCode;
+      const team2Code = session.innings[0].bowlTeamCode;
+      const t1 = getTeamAndSquad(session, team1Code);
+      const t2 = getTeamAndSquad(session, team2Code);
+
+      // Check if Innings 4 just finished (win / tie / loss)
+      if (session.currentInningsIdx === 3) {
+        const inn4 = session.innings[3];
+        const batSide = getTeamAndSquad(session, inn4.teamCode);
+        const bowlSide = getTeamAndSquad(session, inn4.bowlTeamCode);
+
+        if (inn4.target !== null && inn4.runs >= inn4.target) {
+          finalizeMatch(session, batSide.team, `${batSide.team.name} won by ${10 - inn4.wickets} wickets`);
+          return { inningsEnded: true, matchEnded: true };
+        }
+        if (inn4.wickets >= 10) {
+          if (inn4.target !== null && inn4.runs === inn4.target - 1) {
+            finalizeMatch(session, null, "Test Match Tied!");
+          } else {
+            const margin = Math.max(1, (inn4.target || 1) - 1 - inn4.runs);
+            finalizeMatch(session, bowlSide.team, `${bowlSide.team.name} won by ${margin} runs`);
+          }
+          return { inningsEnded: true, matchEnded: true };
+        }
+        // Ran out of 450 overs / 5 days
+        finalizeMatch(session, null, "Test Match Drawn (5 Days / 450 Overs Completed)");
+        return { inningsEnded: true, matchEnded: true };
+      }
+
+      // Check if 450 overs exhausted before Innings 4 finished
+      if (tm && tm.totalMatchBalls >= TEST_MATCH_BALLS) {
+        // Check if Innings 3 ended in an Innings Victory on the exact last ball!
+        if (session.currentInningsIdx === 2) {
+          const t1Tot = getTeamTotalRuns(session, team1Code);
+          const t2Tot = getTeamTotalRuns(session, team2Code);
+          if (tm.followOnEnforced && t2Tot < t1Tot && curInn.wickets >= 10) {
+            finalizeMatch(session, t1.team, `${t1.team.name} won by an innings and ${t1Tot - t2Tot} runs`);
+            return { inningsEnded: true, matchEnded: true };
+          }
+          if (!tm.followOnEnforced && t1Tot < t2Tot && curInn.wickets >= 10) {
+            finalizeMatch(session, t2.team, `${t2.team.name} won by an innings and ${t2Tot - t1Tot} runs`);
+            return { inningsEnded: true, matchEnded: true };
+          }
+        }
+        finalizeMatch(session, null, "Test Match Drawn (5 Days / 450 Overs Completed)");
+        return { inningsEnded: true, matchEnded: true };
+      }
+
+      // Innings 1 -> Start Innings 2
+      if (session.currentInningsIdx === 0) {
+        const remOvers = Math.max(1, Math.ceil((TEST_MATCH_BALLS - tm.totalMatchBalls) / 6));
+        session.innings.push(buildInningsState({
+          teamObj: t2.team, bowlTeamObj: t1.team,
+          batSquad: t2.squad, bowlSquad: t1.squad,
+          format: "TEST", maxOvers: remOvers, target: null
+        }));
+        session.currentInningsIdx = 1;
+        return { inningsEnded: true, matchEnded: false };
+      }
+
+      // Innings 2 -> Check ICC 200+ Run Follow-On Rule!
+      if (session.currentInningsIdx === 1) {
+        const lead = session.innings[0].runs - session.innings[1].runs;
+        if (lead >= 200) {
+          if (team1Code === "ABR" && !session.skipInteractiveDecisions) {
+            tm.awaitingFollowOn = true;
+            session.status = "FOLLOW_ON_DECISION";
+            return { inningsEnded: true, matchEnded: false, awaitingFollowOn: true };
+          }
+          // AI Follow-On Decision
+          const remBalls = TEST_MATCH_BALLS - tm.totalMatchBalls;
+          const aiEnforce = (lead >= 225 || remBalls <= 1350);
+          startTestInnings3(session, aiEnforce);
+          return { inningsEnded: true, matchEnded: false };
+        }
+        startTestInnings3(session, false);
+        return { inningsEnded: true, matchEnded: false };
+      }
+
+      // Innings 3 -> Check Innings Victory OR Setup Innings 4 Chase Target!
+      if (session.currentInningsIdx === 2) {
+        const t1Tot = getTeamTotalRuns(session, team1Code);
+        const t2Tot = getTeamTotalRuns(session, team2Code);
+
+        if (tm.followOnEnforced) {
+          // Team 2 batted Innings 2 & Innings 3
+          if (t2Tot < t1Tot) {
+            finalizeMatch(session, t1.team, `${t1.team.name} won by an innings and ${t1Tot - t2Tot} runs`);
+            return { inningsEnded: true, matchEnded: true };
+          }
+          // Team 1 chases target in Innings 4
+          const target = Math.max(1, t2Tot - t1Tot + 1);
+          const remOvers = Math.max(1, Math.ceil((TEST_MATCH_BALLS - tm.totalMatchBalls) / 6));
+          session.innings.push(buildInningsState({
+            teamObj: t1.team, bowlTeamObj: t2.team,
+            batSquad: t1.squad, bowlSquad: t2.squad,
+            format: "TEST", maxOvers: remOvers, target
+          }));
+          session.currentInningsIdx = 3;
+          return { inningsEnded: true, matchEnded: false };
+        } else {
+          // Normal order: Team 1 batted Innings 1 & Innings 3
+          if (t1Tot < t2Tot) {
+            finalizeMatch(session, t2.team, `${t2.team.name} won by an innings and ${t2Tot - t1Tot} runs`);
+            return { inningsEnded: true, matchEnded: true };
+          }
+          // Team 2 chases target in Innings 4
+          const target = Math.max(1, t1Tot - t2Tot + 1);
+          const remOvers = Math.max(1, Math.ceil((TEST_MATCH_BALLS - tm.totalMatchBalls) / 6));
+          session.innings.push(buildInningsState({
+            teamObj: t2.team, bowlTeamObj: t1.team,
+            batSquad: t2.squad, bowlSquad: t1.squad,
+            format: "TEST", maxOvers: remOvers, target
+          }));
+          session.currentInningsIdx = 3;
+          return { inningsEnded: true, matchEnded: false };
+        }
+      }
+    }
+
+    // ==================== LIMITED OVERS (ODI / T20I / T10) FLOW ====================
+    if (session.currentInningsIdx === 0) {
       const prevBatIsA = curInn.teamCode === session.teamA.code;
       const nextBatTeam = prevBatIsA ? session.teamB : session.teamA;
       const nextBowlTeam = prevBatIsA ? session.teamA : session.teamB;
       const nextBatSq = prevBatIsA ? session.squadB : session.squadA;
       const nextBowlSq = prevBatIsA ? session.squadA : session.squadB;
-
-      const nextOvers = session.format === "T10" ? 10 : session.format === "T20I" ? 20 : session.format === "ODI" ? 50 : (nextIdx >= 2 ? 70 : 90);
-      let nextTarget = null;
-      if (!isTest && nextIdx === 1) {
-        nextTarget = session.innings[0].runs + 1;
-      } else if (isTest && nextIdx === 3) {
-        const t1 = session.innings[0].runs + session.innings[2].runs;
-        const t2 = session.innings[1].runs;
-        nextTarget = Math.max(1, t1 - t2 + 1);
-      }
+      const nextOvers = session.format === "T10" ? 10 : session.format === "T20I" ? 20 : 50;
 
       session.innings.push(buildInningsState({
-        teamObj: nextBatTeam,
-        bowlTeamObj: nextBowlTeam,
-        batSquad: nextBatSq,
-        bowlSquad: nextBowlSq,
-        format: session.format,
-        maxOvers: nextOvers,
-        target: nextTarget
+        teamObj: nextBatTeam, bowlTeamObj: nextBowlTeam,
+        batSquad: nextBatSq, bowlSquad: nextBowlSq,
+        format: session.format, maxOvers: nextOvers, target: session.innings[0].runs + 1
       }));
-      session.currentInningsIdx = nextIdx;
+      session.currentInningsIdx = 1;
       return { inningsEnded: true, matchEnded: false };
     }
 
-    session.status = "FINISHED";
     const firstTeam = session.innings[0].teamCode === session.teamA.code ? session.teamA : session.teamB;
     const secondTeam = firstTeam.code === session.teamA.code ? session.teamB : session.teamA;
-
-    if (isTest) {
-      const inn1 = session.innings[0], inn2 = session.innings[1], inn3 = session.innings[2], inn4 = session.innings[3];
-      const t1 = inn1.runs + inn3.runs;
-      const t2 = inn2.runs + inn4.runs;
-      if (t2 >= t1 + 1) {
-        session.winner = secondTeam;
-        session.summary = `${secondTeam.name} won by ${10 - inn4.wickets} wickets`;
-      } else if (inn4.wickets >= 10 && t1 > t2) {
-        session.winner = firstTeam;
-        session.summary = `${firstTeam.name} won by ${t1 - t2} runs`;
-      } else if (t1 === t2 && inn4.wickets >= 10) {
-        session.winner = null;
-        session.summary = "Test Match Tied";
-      } else {
-        session.winner = null;
-        session.summary = "Test Match Drawn";
-      }
+    const inn1 = session.innings[0], inn2 = session.innings[1];
+    if (inn2.runs > inn1.runs) {
+      finalizeMatch(session, secondTeam, `${secondTeam.name} won by ${10 - inn2.wickets} wickets`);
+    } else if (inn1.runs > inn2.runs) {
+      finalizeMatch(session, firstTeam, `${firstTeam.name} won by ${inn1.runs - inn2.runs} runs`);
     } else {
-      const inn1 = session.innings[0], inn2 = session.innings[1];
-      if (inn2.runs > inn1.runs) {
-        session.winner = secondTeam;
-        session.summary = `${secondTeam.name} won by ${10 - inn2.wickets} wickets`;
-      } else if (inn1.runs > inn2.runs) {
-        session.winner = firstTeam;
-        session.summary = `${firstTeam.name} won by ${inn1.runs - inn2.runs} runs`;
-      } else {
-        session.winner = Math.random() < 0.5 ? firstTeam : secondTeam;
-        session.summary = `Match Tied! ${session.winner.name} won Super Over`;
-      }
+      const soWin = Math.random() < 0.5 ? firstTeam : secondTeam;
+      finalizeMatch(session, soWin, `Match Tied! ${soWin.name} won Super Over`);
     }
-
-    const allBats = session.innings.flatMap((i) => i.batters).sort((a, b) => b.runs - a.runs);
-    session.motm = allBats[0] ? `${allBats[0].name} (${allBats[0].runs} off ${allBats[0].balls})` : "-";
     return { inningsEnded: true, matchEnded: true };
+  }
+
+  function declareInnings(session) {
+    if (!session || session.format !== "TEST" || session.status !== "LIVE") return null;
+    if (session.currentInningsIdx >= 3) return null; // Cannot declare 4th innings chase
+    const inn = session.innings[session.currentInningsIdx];
+    if (!inn || inn.completed) return null;
+    inn.declared = true;
+    inn.commentary.unshift({
+      type: "milestone-hit",
+      text: `[INNINGS DECLARED] ${inn.team} declare at ${inn.runs}/${inn.wickets}d (${inn.oversText} ov)!`
+    });
+    return advanceToNextInningsOrFinish(session);
+  }
+
+  function shouldAIDeclare(session, inn) {
+    if (session.format !== "TEST" || inn.teamCode === "ABR" || session.currentInningsIdx >= 3) return false;
+    if (inn.balls % 6 !== 0) return false; // Check cleanly at end of over
+    const tm = session.testMeta;
+    const remBalls = TEST_MATCH_BALLS - tm.totalMatchBalls;
+
+    if (session.currentInningsIdx === 0) {
+      if (inn.runs >= 530) return true;
+      if (inn.runs >= 450 && inn.balls >= 660) return true;
+      if (inn.runs >= 380 && remBalls <= 1620) return true; // Leave at least 3 days
+    } else if (session.currentInningsIdx === 1) {
+      const lead = inn.runs - session.innings[0].runs;
+      if (inn.runs >= 540 || (lead >= 260 && inn.balls >= 540)) return true;
+      if (lead >= 180 && remBalls <= 900) return true;
+    } else if (session.currentInningsIdx === 2 && !tm.followOnEnforced) {
+      const lead = getTeamTotalRuns(session, inn.teamCode) - getTeamTotalRuns(session, inn.bowlTeamCode);
+      if (lead >= 420) return true;
+      if (lead >= 320 && remBalls <= 600) return true; // ~100 overs left to bowl opposition out
+      if (lead >= 250 && remBalls <= 420) return true; // ~70 overs left on Day 5
+    }
+    return false;
   }
 
   function playBall(session, opts) {
     if (!session || session.status !== "LIVE") return null;
     const o = opts || {};
     const inn = session.innings[session.currentInningsIdx];
-    const pitch = session.stadium.pitch;
+    const isTest = session.format === "TEST";
+    const tm = isTest ? session.testMeta : null;
 
-    if (inn.completed || inn.balls >= inn.maxBalls || inn.wickets >= 10 || (inn.target !== null && inn.runs >= inn.target)) {
+    if (tm) tm.breakBanner = null;
+
+    if (inn.completed || inn.wickets >= 10 || (!isTest && inn.balls >= inn.maxBalls) || (isTest && tm.totalMatchBalls >= TEST_MATCH_BALLS) || (inn.target !== null && inn.runs >= inn.target)) {
       const adv = advanceToNextInningsOrFinish(session);
       return { inningsComplete: adv.inningsEnded, matchComplete: adv.matchEnded, skipped: true };
     }
@@ -327,9 +536,25 @@ window.AbristanHQ = window.AbristanHQ || {};
     bowler.balls++;
     cur.balls++;
 
-    const isTest = session.format === "TEST";
+    if (isTest && tm) {
+      tm.dayBalls++;
+      tm.totalMatchBalls++;
+    }
+
+    // Apply Day 4/5 Test pitch deterioration naturally
+    const basePitch = session.stadium.pitch;
+    const pitch = isTest && tm && tm.day >= 4
+      ? {
+          batting: Math.max(3, basePitch.batting - (tm.day === 5 ? 1.5 : 0.8)),
+          pace: basePitch.pace,
+          spin: Math.min(10, basePitch.spin + (tm.day === 5 ? 2.5 : 1.5)),
+          swing: basePitch.swing,
+          dew: basePitch.dew
+        }
+      : basePitch;
+
     const isT20 = session.format === "T20I" || session.format === "T10";
-    const isOldBall = inn.balls > inn.maxBalls * 0.55;
+    const isOldBall = isTest ? ((inn.balls % 480) > 240) : (inn.balls > inn.maxBalls * 0.55);
 
     const delivery = pickDelivery(bowler, pitch, isOldBall, o.variationNum);
     const varSkill = (bowler.bowlVariations && bowler.bowlVariations[String(delivery.num)]) || bowler.bowlSkill;
@@ -356,7 +581,6 @@ window.AbristanHQ = window.AbristanHQ || {};
     const aggMod = aggMap[o.aggression] || aggMap.balanced;
     const lenMod = lenMap[o.length] || { w: 0, r: 0 };
 
-    // Live Timing Meter skill bonus (when player uses manual timing)
     let timingRunBoost = 0;
     let timingWktDelta = 0;
     if (o.timingQuality === "perfect") {
@@ -373,7 +597,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const pitchBatBoost = (pitch.batting - 6) * 0.012;
     const pitchBowlBoost = ((pitch.pace + pitch.spin + pitch.swing) / 3 - 6) * 0.004;
 
-    let wChance = (isTest ? 0.023 : isT20 ? 0.048 : 0.032) + pitchBowlBoost + aggMod.w + lenMod.w + timingWktDelta - edge * 0.65;
+    let wChance = (isTest ? 0.020 : isT20 ? 0.048 : 0.032) + pitchBowlBoost + aggMod.w + lenMod.w + timingWktDelta - edge * 0.65;
     wChance = Math.min(0.20, Math.max(0.008, wChance));
 
     let runs = 0;
@@ -429,11 +653,11 @@ window.AbristanHQ = window.AbristanHQ || {};
         else if (roll > 0.60) runs = 2;
         else if (roll > 0.34) runs = 1;
       } else if (isTest) {
-        if (roll > 0.97) runs = 6;
-        else if (roll > 0.85) runs = 4;
-        else if (roll > 0.81) runs = 3;
-        else if (roll > 0.72) runs = 2;
-        else if (roll > 0.48) runs = 1;
+        if (roll > 0.975) runs = 6;
+        else if (roll > 0.87) runs = 4;
+        else if (roll > 0.83) runs = 3;
+        else if (roll > 0.75) runs = 2;
+        else if (roll > 0.54) runs = 1;
       } else {
         if (roll > 0.94) runs = 6;
         else if (roll > 0.81) runs = 4;
@@ -469,7 +693,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         commLine = `${inn.oversText} ov — FOUR! Crisp #${shot.num} ${shot.name} by ${cur.name} (${cur.battingHand}) off ${bowler.name}'s #${delivery.num} ${delivery.name}.`;
         inn.commentary.unshift({ type: "boundary", text: commLine });
       } else if (runs > 0) {
-        commLine = `${inn.oversText} ov — ${runs} run${runs > 1 ? "s" : ""}: ${cur.name} plays #${shot.num} ${shot.name} off ${bowler.name}'s #${delivery.num} ${delivery.name}; batters sprint across.`;
+        commLine = `${inn.oversText} ov — ${runs} run${runs > 1 ? "s" : ""}: ${cur.name} plays #${shot.num} ${shot.name} off ${bowler.name}'s #${delivery.num} ${delivery.name}.`;
         inn.commentary.unshift({ type: "", text: commLine });
       } else {
         commLine = `${inn.oversText} ov — Dot ball. ${bowler.name} bowls #${delivery.num} ${delivery.name}; ${cur.name} defends solidly.`;
@@ -502,21 +726,57 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (runs % 2 === 1) [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
     }
 
-    if (inn.commentary.length > 90) inn.commentary.length = 90;
-
     const overComplete = inn.balls % 6 === 0;
     if (overComplete) {
       inn.lastOverBowlerIdx = inn.activeBowlerIdx;
       [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
     }
 
+    // Track 5-Day Test Session Breaks (30 ov Lunch, 60 ov Tea, 90 ov Stumps)
+    let testBreak = null;
+    if (isTest && tm) {
+      if (tm.dayBalls === TEST_SESSION_BALLS) {
+        tm.session = 2;
+        testBreak = { kind: "LUNCH", title: `LUNCH BREAK — Day ${tm.day}`, sub: `30 overs completed in Session 1 · ${inn.team} ${inn.runs}/${inn.wickets}` };
+        tm.breakBanner = testBreak;
+        inn.commentary.unshift({ type: "milestone-near", text: `[LUNCH — DAY ${tm.day}] 30 overs bowled. ${inn.team} ${inn.runs}/${inn.wickets} (${getTestLeadText(session)}).` });
+      } else if (tm.dayBalls === TEST_SESSION_BALLS * 2) {
+        tm.session = 3;
+        testBreak = { kind: "TEA", title: `TEA BREAK — Day ${tm.day}`, sub: `60 overs completed today · ${inn.team} ${inn.runs}/${inn.wickets}` };
+        tm.breakBanner = testBreak;
+        inn.commentary.unshift({ type: "milestone-near", text: `[TEA — DAY ${tm.day}] 60 overs bowled. ${inn.team} ${inn.runs}/${inn.wickets} (${getTestLeadText(session)}).` });
+      } else if (tm.dayBalls >= TEST_DAY_BALLS) {
+        const finishedDay = tm.day;
+        if (tm.day < TEST_MAX_DAYS) {
+          testBreak = { kind: "STUMPS", title: `STUMPS — DAY ${finishedDay} CLOSE`, sub: `90 overs completed! Day ${finishedDay + 1} begins next · ${inn.team} ${inn.runs}/${inn.wickets}` };
+          tm.breakBanner = testBreak;
+          inn.commentary.unshift({ type: "milestone-hit", text: `[STUMPS — DAY ${finishedDay}] 90 overs completed! ${inn.team} ${inn.runs}/${inn.wickets}. Play resumes Day ${finishedDay + 1}.` });
+          tm.day++;
+          tm.dayBalls = 0;
+          tm.session = 1;
+        } else {
+          testBreak = { kind: "STUMPS_FINAL", title: "STUMPS — DAY 5 CLOSE (450 OVERS)", sub: "Full 5-day Test match quota completed." };
+          tm.breakBanner = testBreak;
+        }
+      }
+    }
+
+    if (inn.commentary.length > 120) inn.commentary.length = 120;
+
     let inningsComplete = false;
     let matchComplete = false;
     const targetHit = inn.target !== null && inn.runs >= inn.target;
-    if (targetHit || inn.wickets >= 10 || inn.balls >= inn.maxBalls) {
+    const matchClockExpired = isTest && tm && tm.totalMatchBalls >= TEST_MATCH_BALLS;
+    const limitedOversDone = !isTest && inn.balls >= inn.maxBalls;
+
+    if (targetHit || inn.wickets >= 10 || limitedOversDone || matchClockExpired) {
       const adv = advanceToNextInningsOrFinish(session);
       inningsComplete = adv.inningsEnded;
       matchComplete = adv.matchEnded;
+    } else if (isTest && shouldAIDeclare(session, inn)) {
+      const adv = declareInnings(session);
+      inningsComplete = !!(adv && adv.inningsEnded);
+      matchComplete = !!(adv && adv.matchEnded);
     }
 
     return {
@@ -528,20 +788,34 @@ window.AbristanHQ = window.AbristanHQ || {};
       targetY: shot ? shot.y : 120,
       isBoundary: runs === 4 || runs === 6,
       isSix: runs === 6,
-      overComplete, inningsComplete, matchComplete,
+      overComplete, inningsComplete, matchComplete, testBreak,
       commentaryLine: commLine
     };
   }
 
-  function createLiveSession({ format, teamA, teamB, squadA, squadB, stadium }) {
+  function createLiveSession({ format, teamA, teamB, squadA, squadB, fullSquadA, stadium, skipXISelection }) {
     const tossWinner = Math.random() < 0.5 ? teamA : teamB;
     const session = {
       id: "LIVE_" + Date.now(),
-      format, teamA, teamB, squadA, squadB, stadium,
+      format, teamA, teamB,
+      squadA: squadA || [],
+      squadB: squadB || [],
+      fullSquadA: fullSquadA || squadA || [],
+      benchA: [],
+      stadium,
+      skipInteractiveDecisions: !!skipXISelection,
       tossWinnerCode: tossWinner.code,
       tossWinnerName: tossWinner.name,
+      tossDecision: null,
       toss: "",
-      status: tossWinner.code === "ABR" ? "TOSS_DECISION" : "LIVE",
+      status: tossWinner.code === "ABR" ? "TOSS_DECISION" : "SELECT_XI",
+      testMeta: format === "TEST" ? {
+        day: 1, maxDays: TEST_MAX_DAYS,
+        dayBalls: 0, dayMaxBalls: TEST_DAY_BALLS,
+        totalMatchBalls: 0, maxMatchBalls: TEST_MATCH_BALLS,
+        session: 1, breakBanner: null,
+        followOnEnforced: false, awaitingFollowOn: false
+      } : null,
       innings: [],
       currentInningsIdx: 0,
       winner: null,
@@ -552,21 +826,48 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     if (tossWinner.code !== "ABR") {
       const decision = (stadium.pitch.dew >= 7 && format !== "TEST") ? "Bowl" : (Math.random() < 0.52 ? "Bat" : "Bowl");
-      startAfterToss(session, decision);
+      setTossDecision(session, decision, !!skipXISelection);
     }
     return session;
   }
 
-  function startAfterToss(session, decision) {
+  function setTossDecision(session, decision, startImmediately) {
     const dec = decision === "Bowl" ? "Bowl" : "Bat";
+    session.tossDecision = dec;
     session.toss = `${session.tossWinnerName} won toss & elected to ${dec.toLowerCase()}`;
+    if (startImmediately) {
+      return confirmPlayingXIAndStart(session, session.squadA, []);
+    }
+    session.status = "SELECT_XI";
+    return session;
+  }
+
+  function confirmPlayingXIAndStart(session, selectedXI, benchList) {
+    // Ensure exactly 11 players in squadA (pad with temporary reserves only if user's total squad < 11)
+    const xi = [...(selectedXI || session.squadA || [])].slice(0, 11);
+    let rIdx = xi.length + 1;
+    while (xi.length < 11) {
+      xi.push({
+        id: `RES_ABR_${rIdx}`, countryCode: "ABR",
+        fullName: `ABRISTAN Reserve ${rIdx}`, jerseyName: `RES${rIdx}`, jerseyNumber: 80 + rIdx,
+        role: rIdx > 7 ? "Fast Bowler" : "Batsman", region: "Samayun",
+        battingHand: "RHB", bowlingStyle: rIdx > 7 ? "Right Arm Fast Medium" : "None (Non-Bowler)",
+        batSkill: rIdx > 7 ? 45 : 70, bowlSkill: rIdx > 7 ? 74 : 30,
+        career: { TEST: { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 }, ODI: { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 }, T20I: { matches: 0, runs: 0, hs: 0, fifties: 0, hundreds: 0, wickets: 0, bestW: 0, bestR: 0 } }
+      });
+      rIdx++;
+    }
+    session.squadA = xi;
+    session.benchA = benchList || [];
+
+    const dec = session.tossDecision || "Bat";
     const tossTeam = session.tossWinnerCode === session.teamA.code ? session.teamA : session.teamB;
     const otherTeam = tossTeam.code === session.teamA.code ? session.teamB : session.teamA;
     const first = dec === "Bat" ? tossTeam : otherTeam;
     const second = first.code === session.teamA.code ? session.teamB : session.teamA;
     const firstSq = first.code === session.teamA.code ? session.squadA : session.squadB;
     const secondSq = second.code === session.teamA.code ? session.squadA : session.squadB;
-    const overs = session.format === "T10" ? 10 : session.format === "T20I" ? 20 : session.format === "ODI" ? 50 : 90;
+    const overs = session.format === "T10" ? 10 : session.format === "T20I" ? 20 : session.format === "ODI" ? 50 : 450;
 
     session.innings = [buildInningsState({
       teamObj: first, bowlTeamObj: second,
@@ -578,27 +879,36 @@ window.AbristanHQ = window.AbristanHQ || {};
     return session;
   }
 
-  function simOvers(session, oversCount, opts) {
+  function simOvers(session, mode, opts) {
     if (!session || session.status !== "LIVE") return { ballsSimulated: 0, lastEvent: null };
     const o = opts || {};
     const startInnIdx = session.currentInningsIdx;
+    const isTest = session.format === "TEST";
+    const tm = isTest ? session.testMeta : null;
     const stopAtInnings = o.stopAtInningsEnd !== false;
-    let maxBallsToSim = oversCount === "INNINGS" || oversCount === "MATCH" ? 6000 : Number(oversCount) * 6;
-    if (oversCount === 1) {
-      const rem = 6 - (session.innings[startInnIdx].balls % 6);
-      maxBallsToSim = rem;
+
+    let maxBallsToSim = 6000;
+    if (mode === 1 || mode === "1") {
+      maxBallsToSim = 6 - (session.innings[startInnIdx].balls % 6);
+    } else if (mode === "SESSION" && isTest && tm) {
+      const nextSessionMark = (Math.floor(tm.dayBalls / TEST_SESSION_BALLS) + 1) * TEST_SESSION_BALLS;
+      maxBallsToSim = Math.max(1, nextSessionMark - tm.dayBalls);
+    } else if (mode === "DAY" && isTest && tm) {
+      maxBallsToSim = Math.max(1, TEST_DAY_BALLS - tm.dayBalls);
+    } else if (mode !== "INNINGS" && mode !== "MATCH") {
+      maxBallsToSim = Number(mode) * 6;
     }
 
     let ballsSimulated = 0;
     let lastEvent = null;
     while (session.status === "LIVE" && ballsSimulated < maxBallsToSim) {
-      if (stopAtInnings && oversCount !== "MATCH" && session.currentInningsIdx !== startInnIdx) break;
+      if (stopAtInnings && mode !== "MATCH" && session.currentInningsIdx !== startInnIdx) break;
       const ev = playBall(session, o.ballOpts || {});
       if (!ev) break;
       lastEvent = ev;
       ballsSimulated++;
-      if (ev.matchComplete) break;
-      if (stopAtInnings && oversCount !== "MATCH" && ev.inningsComplete) break;
+      if (ev.matchComplete || session.status !== "LIVE") break;
+      if (stopAtInnings && mode !== "MATCH" && ev.inningsComplete) break;
     }
     return {
       ballsSimulated,
@@ -623,10 +933,12 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   function simulateMatch({ format, teamA, teamB, squadA, squadB, stadium }) {
-    const sess = createLiveSession({ format, teamA, teamB, squadA, squadB, stadium });
+    const sess = createLiveSession({
+      format, teamA, teamB, squadA, squadB, fullSquadA: squadA, stadium, skipXISelection: true
+    });
     if (sess.status === "TOSS_DECISION") {
       const dec = (stadium.pitch.dew >= 7 && format !== "TEST") ? "Bowl" : (Math.random() < 0.52 ? "Bat" : "Bowl");
-      startAfterToss(sess, dec);
+      setTossDecision(sess, dec, true);
     }
     simOvers(sess, "MATCH", { stopAtInningsEnd: false });
     return toRecordableResult(sess);
@@ -635,7 +947,12 @@ window.AbristanHQ = window.AbristanHQ || {};
   window.AbristanHQ.MatchEngine = {
     fmtOvers,
     createLiveSession,
-    startAfterToss,
+    setTossDecision,
+    confirmPlayingXIAndStart,
+    startAfterToss: (s, d) => setTossDecision(s, d, false),
+    chooseFollowOn,
+    declareInnings,
+    getTestLeadText,
     playBall,
     simOvers,
     autoFillBowlingPlan,
