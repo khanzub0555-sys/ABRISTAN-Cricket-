@@ -1,4 +1,4 @@
-// File: match_engine.js (v14 — Real 5-Day/450-Over Test Cricket Rules + Post-Toss Playing XI & Bench + Live Arena Engine)
+// File: match_engine.js (v15 — Real 5-Day/450-Over Test Cricket Rules + Post-Toss Playing XI & Bench + Live Arena Engine)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -132,6 +132,20 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   function fmtOvers(balls) { return `${Math.floor(balls / 6)}.${balls % 6}`; }
 
+  function isGenuineBowler(player) {
+    return !!(player && player.bowlingStyle && player.bowlingStyle !== "None (Non-Bowler)");
+  }
+
+  function calcMentalBonus(player) {
+    const conf = typeof player.confidence === "number" ? player.confidence : 70;
+    const fScore = typeof player.formScore === "number" ? player.formScore : (player.form === "HOT" ? 76 : player.form === "COLD" ? 28 : 60);
+    const fat = typeof player.fatigue === "number" ? player.fatigue : 0;
+    const confB = conf >= 90 ? 6 : conf >= 75 ? 4 : conf >= 60 ? 2 : conf >= 40 ? 0 : -4;
+    const formB = fScore >= 85 ? 5 : fScore >= 70 ? 3 : fScore >= 35 ? 0 : -4;
+    const fatP = fat >= 70 ? -4 : fat >= 45 ? -2 : 0;
+    return { conf, fScore, fat, bonus: confB + formB + fatP };
+  }
+
   function nextMilestone(val, list) {
     for (const m of list) { if (val < m) return m; }
     return null;
@@ -204,10 +218,15 @@ window.AbristanHQ = window.AbristanHQ || {};
   function buildInningsState({ teamObj, bowlTeamObj, batSquad, bowlSquad, format, maxOvers, target, isFollowOn }) {
     const batters = batSquad.slice(0, 11).map((p) => {
       const priorRuns = (p.career && p.career[format]) ? p.career[format].runs : 0;
-      const formBoost = p.form === "HOT" ? 4 : p.form === "COLD" ? -4 : 0;
-      const fatPenalty = (p.fatigue || 0) >= 70 ? -4 : (p.fatigue || 0) >= 45 ? -2 : 0;
+      const mb = calcMentalBonus(p);
       return {
-        id: p.id, name: p.fullName, batSkill: Math.max(20, Math.min(99, (p.batSkill || 72) + formBoost + fatPenalty)),
+        id: p.id, name: p.fullName,
+        baseBatSkill: p.batSkill || 72,
+        confidence: mb.conf,
+        formScore: mb.fScore,
+        form: p.form || (mb.fScore >= 85 ? "ON FIRE" : mb.fScore >= 70 ? "HOT" : mb.fScore < 35 ? "COLD" : "NORMAL"),
+        skillBonus: mb.bonus,
+        batSkill: Math.max(20, Math.min(99, (p.batSkill || 72) + mb.bonus)),
         battingHand: p.battingHand === "LHB" ? "LHB" : "RHB",
         shotSkills: p.shotSkills || {},
         runs: 0, balls: 0, fours: 0, sixes: 0, out: false, howOut: "not out",
@@ -217,20 +236,24 @@ window.AbristanHQ = window.AbristanHQ || {};
       };
     });
 
-    const bowlers = [...bowlSquad]
-      .sort((a, b) => {
-        const aIsB = a.bowlingStyle && a.bowlingStyle !== "None (Non-Bowler)" ? 1 : 0;
-        const bIsB = b.bowlingStyle && b.bowlingStyle !== "None (Non-Bowler)" ? 1 : 0;
-        if (bIsB !== aIsB) return bIsB - aIsB;
-        return (b.bowlSkill || 40) - (a.bowlSkill || 40);
-      })
+    // Strictly keep ONLY genuine bowlers (Non-Bowlers cannot bowl!)
+    const genuineBowlPool = bowlSquad.filter((p) => isGenuineBowler(p));
+    const nonBowlersExcluded = Math.max(0, bowlSquad.length - genuineBowlPool.length);
+    const usableBowlPool = genuineBowlPool.length > 0 ? genuineBowlPool : bowlSquad.slice(0, 5);
+    const bowlers = [...usableBowlPool]
+      .sort((a, b) => (b.bowlSkill || 40) - (a.bowlSkill || 40))
       .slice(0, 11)
       .map((p) => {
         const priorW = (p.career && p.career[format]) ? p.career[format].wickets : 0;
-        const formBoost = p.form === "HOT" ? 4 : p.form === "COLD" ? -4 : 0;
-        const fatPenalty = (p.fatigue || 0) >= 70 ? -4 : (p.fatigue || 0) >= 45 ? -2 : 0;
+        const mb = calcMentalBonus(p);
         return {
-          id: p.id, name: p.fullName, bowlSkill: Math.max(18, Math.min(99, (p.bowlSkill || 45) + formBoost + fatPenalty)),
+          id: p.id, name: p.fullName,
+          baseBowlSkill: p.bowlSkill || 45,
+          confidence: mb.conf,
+          formScore: mb.fScore,
+          form: p.form || (mb.fScore >= 85 ? "ON FIRE" : mb.fScore >= 70 ? "HOT" : mb.fScore < 35 ? "COLD" : "NORMAL"),
+          skillBonus: mb.bonus,
+          bowlSkill: Math.max(18, Math.min(99, (p.bowlSkill || 45) + mb.bonus)),
           bowlingStyle: p.bowlingStyle || "None (Non-Bowler)",
           bowlVariations: p.bowlVariations || {},
           varList: getBowlerVariations(p),
@@ -275,7 +298,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       target: target !== undefined ? target : null,
       declared: false,
       isFollowOn: !!isFollowOn,
-      batters, bowlers,
+      batters, bowlers, nonBowlersExcluded,
       striker: 0, nonStriker: 1, nextBat: 2,
       activeBowlerIdx: 0,
       lastOverBowlerIdx: -1,
@@ -320,6 +343,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (bIdx < 0 || bIdx >= inn.bowlers.length) return false;
     const cap = maxOversForBowler(session.format, inn.maxOvers);
     const bw = inn.bowlers[bIdx];
+    if (!isGenuineBowler(bw)) return false;
     if (Math.floor(bw.balls / 6) >= cap) return false;
     if (bIdx === inn.lastOverBowlerIdx && inn.bowlers.length > 1) return false;
     return true;
@@ -357,8 +381,8 @@ window.AbristanHQ = window.AbristanHQ || {};
     const usedOvers = {};
     inn.bowlers.forEach((b) => { usedOvers[b.id] = Math.floor(b.balls / 6); });
 
-    let pool = inn.bowlers.filter((b) => b.bowlingStyle && b.bowlingStyle !== "None (Non-Bowler)");
-    if (pool.length < 5) pool = inn.bowlers.slice(0, Math.min(6, inn.bowlers.length));
+    let pool = inn.bowlers.filter((b) => isGenuineBowler(b));
+    if (!pool.length) pool = inn.bowlers.slice(0, 5);
 
     let prevId = (inn.lastOverBowlerIdx >= 0 && inn.bowlers[inn.lastOverBowlerIdx])
       ? inn.bowlers[inn.lastOverBowlerIdx].id
@@ -732,7 +756,9 @@ window.AbristanHQ = window.AbristanHQ || {};
     const fieldWktBonus = (closeCatchers - 1) * 0.0055; // More slips/short-leg = higher catch/edge chance!
     const fieldBoundaryMod = (circleCounts.outside >= 5 ? -0.045 : circleCounts.outside <= 2 ? 0.035 : 0);
 
-    let wChance = (isTest ? 0.020 : isT20 ? 0.048 : 0.032) + pitchBowlBoost + aggMod.w + lenMod.w + timingWktDelta + fieldWktBonus - edge * 0.65;
+    const confRunBonus = ((typeof cur.confidence === 'number' ? cur.confidence : 70) - 60) * 0.0014;
+    const confWktControl = ((typeof bowler.confidence === 'number' ? bowler.confidence : 70) - 60) * 0.00042 - ((typeof cur.confidence === 'number' ? cur.confidence : 70) - 60) * 0.00028;
+    let wChance = (isTest ? 0.020 : isT20 ? 0.048 : 0.032) + pitchBowlBoost + aggMod.w + lenMod.w + timingWktDelta + fieldWktBonus + confWktControl - edge * 0.65;
     wChance = Math.min(0.22, Math.max(0.008, wChance));
 
     let runs = 0;
@@ -780,7 +806,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
       if (inn.nextBat < 11) inn.striker = inn.nextBat++;
     } else {
-      const roll = Math.random() + pitchBatBoost + edge + aggMod.r + lenMod.r + timingRunBoost + fieldBoundaryMod;
+      const roll = Math.random() + pitchBatBoost + edge + aggMod.r + lenMod.r + timingRunBoost + fieldBoundaryMod + confRunBonus;
       if (isT20) {
         if (roll > 0.90) runs = 6;
         else if (roll > 0.76) runs = 4;
@@ -946,11 +972,12 @@ window.AbristanHQ = window.AbristanHQ || {};
     };
   }
 
-  function createLiveSession({ format, teamA, teamB, squadA, squadB, fullSquadA, stadium, skipXISelection, seriesContext }) {
+  function createLiveSession({ format, teamA, teamB, squadA, squadB, fullSquadA, stadium, skipXISelection, seriesContext, tournamentContext }) {
     const tossWinner = Math.random() < 0.5 ? teamA : teamB;
     const session = {
       id: "LIVE_" + Date.now(),
       seriesContext: seriesContext || null,
+      tournamentContext: tournamentContext || null,
       format, teamA, teamB,
       squadA: squadA || [],
       squadB: squadB || [],
@@ -1100,6 +1127,8 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   window.AbristanHQ.MatchEngine = {
     fmtOvers,
+    isGenuineBowler,
+    calcMentalBonus,
     createLiveSession,
     setTossDecision,
     confirmPlayingXIAndStart,

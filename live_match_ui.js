@@ -1058,7 +1058,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       + (strikerPhoto ? "<img class=\"lc-avatar\" src=\"" + strikerPhoto + "\" alt=\"\" />" : "<div class=\"lc-avatar-ph\">" + hand + "</div>")
       + "<div class=\"lc-pinfo\"><div class=\"lc-pname\">" + striker.name + "*</div>"
       + "<div class=\"lc-pstat\"><b>" + striker.runs + "</b> (" + striker.balls + ") · " + striker.fours + "x4 " + striker.sixes + "x6</div>"
-      + "<div class=\"lc-pstat muted\">NS: " + nonStriker.name.split(" ")[0] + " " + nonStriker.runs + "(" + nonStriker.balls + ")</div></div></div>"
+      + "<div class=\"lc-pstat muted\">NS: " + nonStriker.name.split(" ")[0] + " " + nonStriker.runs + "(" + nonStriker.balls + ")</div>"
+      + "<div class=\"lc-mental-row\"><span>Conf <b>" + (typeof striker.confidence === "number" ? striker.confidence : 70) + "%</b></span><span>Form <b>" + (typeof striker.formScore === "number" ? striker.formScore : 60) + "%</b></span><b class=\"" + ((striker.skillBonus || 0) >= 0 ? "green" : "red") + "\">" + ((striker.skillBonus || 0) >= 0 ? ("+" + (striker.skillBonus || 0)) : striker.skillBonus) + "</b></div></div></div>"
 
       + "<div class=\"lc-dd-group\"><label>Aggression</label><select id=\"lcAggSelect\"" + (isUserBatting ? "" : " disabled") + ">" + aggOpts + "</select></div>"
       + "<div class=\"lc-dd-group\"><label>Shot (" + hand + " · ya Ground Tap)</label><select id=\"lcShotSelect\"" + (isUserBatting ? "" : " disabled") + "><option value=\"\">Auto (Best Shot)</option>" + shotOpts + "</select></div>"
@@ -1083,7 +1084,8 @@ window.AbristanHQ = window.AbristanHQ || {};
     const curBowlObj = inn.bowlers.find((b) => b.id === selectedBowlerId) || activeBowler;
 
     const bowlOpts = inn.bowlers.map((b, bi) => {
-      const ok = !overStart || HQ.MatchEngine.isBowlerEligible(session, inn, bi);
+      const isGen = HQ.MatchEngine.isGenuineBowler(b);
+      const ok = isGen && (!overStart || HQ.MatchEngine.isBowlerEligible(session, inn, bi));
       const sel = b.id === curBowlObj.id ? " selected" : "";
       const dis = ok ? "" : " disabled";
       const ovInfo = isTest ? (HQ.MatchEngine.fmtOvers(b.balls) + " ov") : (HQ.MatchEngine.fmtOvers(b.balls) + "/" + cap);
@@ -1104,9 +1106,10 @@ window.AbristanHQ = window.AbristanHQ || {};
       + (bowlerPhoto ? "<img class=\"lc-avatar\" src=\"" + bowlerPhoto + "\" alt=\"\" />" : "<div class=\"lc-avatar-ph\">BWL</div>")
       + "<div class=\"lc-pinfo\"><div class=\"lc-pname\">" + curBowlObj.name + "</div>"
       + "<div class=\"lc-pstat\"><b class=\"gold\">" + curBowlObj.wickets + "/" + curBowlObj.runs + "</b> (" + HQ.MatchEngine.fmtOvers(curBowlObj.balls) + " ov)</div>"
-      + "<div class=\"lc-pstat muted\">" + curBowlObj.bowlingStyle + "</div></div></div>"
+      + "<div class=\"lc-pstat muted\">" + curBowlObj.bowlingStyle + "</div>"
+      + "<div class=\"lc-mental-row\"><span>Conf <b>" + (typeof curBowlObj.confidence === "number" ? curBowlObj.confidence : 70) + "%</b></span><span>Form <b>" + (typeof curBowlObj.formScore === "number" ? curBowlObj.formScore : 60) + "%</b></span><b class=\"" + ((curBowlObj.skillBonus || 0) >= 0 ? "green" : "red") + "\">" + ((curBowlObj.skillBonus || 0) >= 0 ? ("+" + (curBowlObj.skillBonus || 0)) : curBowlObj.skillBonus) + "</b></div></div></div>"
 
-      + "<div class=\"lc-dd-group\"><label>Bowler " + (isUserBowling && overStart ? "(Pick Over)" : "(Active)") + "</label><select id=\"lcBowlerSelect\"" + (isUserBowling && overStart ? "" : " disabled") + ">" + bowlOpts + "</select></div>"
+      + "<div class=\"lc-dd-group\"><label>Bowler " + (isUserBowling && overStart ? "(Pick Over · Only Bowlers)" : "(Active · No Non-Bowlers)") + "</label><select id=\"lcBowlerSelect\"" + (isUserBowling && overStart ? "" : " disabled") + ">" + bowlOpts + "</select></div>"
       + "<div class=\"lc-dd-group\"><label>Variation</label><select id=\"lcVarSelect\"" + (isUserBowling ? "" : " disabled") + "><option value=\"\">Auto Variation</option>" + varOpts + "</select></div>"
       + "<div class=\"lc-dd-group\"><label>Pitch Length</label><select id=\"lcLenSelect\"" + (isUserBowling ? "" : " disabled") + ">" + lenOpts + "</select></div>"
 
@@ -1177,6 +1180,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     overlay.innerHTML = "<div class=\"lc-topbar\">"
       + "<div class=\"lc-tb-left\">"
       + "<span class=\"fmt-pill-tag " + session.format + "\">" + session.format + "</span>"
+      + (session.tournamentContext ? ("<span class=\"lc-test-pill\">" + session.tournamentContext.badge + "</span>") : (session.seriesContext ? ("<span class=\"lc-test-pill\">" + session.seriesContext.seriesName.slice(0, 18) + "</span>") : ""))
       + "<span class=\"lc-score-pill\"><b>" + inn.teamCode + " " + inn.runs + "/" + inn.wickets + (inn.declared ? "d" : "") + "</b> <span class=\"muted\">(" + inn.oversText + (isTest ? " ov" : ("/" + inn.maxOvers)) + ")</span></span>"
       + "<span class=\"lc-crr-pill\">CRR " + crr + "</span>"
       + statusBadgeHtml

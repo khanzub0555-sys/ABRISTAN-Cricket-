@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v14 — Board HQ, Match Centre, Series Pact & 5 Tournaments</title>
-  <link rel="stylesheet" href="./style.css?v=14" />
+  <title>ABRISTAN Cricket HQ v15 — Live Tournament Matches, Net Practice Lab & Non-Bowler Lock</title>
+  <link rel="stylesheet" href="./style.css?v=15" />
 </head>
 <body>
 
@@ -165,11 +165,15 @@
         </div>
         <div class="field"><label>25th Team (Sits Out)</label><select id="wcExcludeSelect"></select></div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-gold" id="btnAdvanceWC">Simulate Next Stage</button>
-        <button class="btn" id="btnDrawWC">New 24-Team Draw</button>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;">
+        <button class="btn btn-green" id="btnPromoteODIWC" style="display:none;">Advance to Next Stage</button>
+        <button class="btn btn-primary btn-sm" id="btnSimAiOnlyWC">Sim AI Matches Only</button>
+        <button class="btn btn-gold btn-sm" id="btnAdvanceWC">Sim Entire Stage</button>
+        <button class="btn btn-sm" id="btnDrawWC">New 24-Team Draw</button>
       </div>
     </div>
+
+    <div id="odiWcFixturesCard"></div>
 
     <div class="card">
       <div class="section-title"><span>Host Country Stadiums & Records</span></div>
@@ -267,6 +271,7 @@
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <select id="squadCountrySelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
         <button class="btn btn-sm" id="btnRestSquad" title="Reset Fatigue for all Squad Players">Rest Squad</button>
+        <button class="btn btn-primary btn-sm" id="btnResetDefault23" title="Apply Official 23-Player ABRISTAN Squad (Top 11 Playing XI)">Apply 23 Squad</button>
         <button class="btn btn-green btn-sm" id="btnDownloadSquadPDF">Download Squad PDF</button>
         <button class="btn btn-gold btn-sm" id="btnAddPlayer">+ Create New Player</button>
         <button class="btn btn-danger btn-sm" id="btnDeleteAllSquad">Delete Squad</button>
@@ -280,9 +285,10 @@
       <button class="pill" data-format="T20I">T20I Squad</button>
     </div>
 
-    <div class="squad-xi-tabs" id="squadXITabs">
+    <div class="squad-xi-tabs tri" id="squadXITabs">
       <button class="squad-xi-tab active" data-xiview="XI" id="tabBtnPlayingXI" type="button">Playing XI (Active)</button>
       <button class="squad-xi-tab" data-xiview="BENCH" id="tabBtnBench" type="button">Out of XI / Bench</button>
+      <button class="squad-xi-tab" data-xiview="NETS" id="tabBtnNets" type="button">Net Practice</button>
     </div>
 
     <div class="squad-status-bar">
@@ -607,24 +613,25 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 10 v14 files are uploaded together).";
+      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 11 v15 files are uploaded together).";
     }
   });
 </script>
-<script src="./abristan_data.js?v=14"></script>
-<script src="./asset_db.js?v=14"></script>
-<script src="./cloud_sync.js?v=14"></script>
-<script src="./match_engine.js?v=14"></script>
-<script src="./pdf_export.js?v=14"></script>
-<script src="./live_match_ui.js?v=14"></script>
-<script src="./tournaments_series.js?v=14"></script>
-<script src="./app.js?v=14"></script>
+<script src="./abristan_data.js?v=15"></script>
+<script src="./asset_db.js?v=15"></script>
+<script src="./cloud_sync.js?v=15"></script>
+<script src="./match_engine.js?v=15"></script>
+<script src="./pdf_export.js?v=15"></script>
+<script src="./live_match_ui.js?v=15"></script>
+<script src="./tournaments_series.js?v=15"></script>
+<script src="./training_nets.js?v=15"></script>
+<script src="./app.js?v=15"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 10 v14 files (index.html, style.css, abristan_data.js, asset_db.js, cloud_sync.js, match_engine.js, pdf_export.js, live_match_ui.js, tournaments_series.js, app.js) are uploaded in the same root folder, then hard-refresh.";
+      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 11 v15 files (index.html, style.css, abristan_data.js, asset_db.js, cloud_sync.js, match_engine.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, app.js) are uploaded in the same root folder, then hard-refresh.";
     }
   });
 </script>

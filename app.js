@@ -60,7 +60,7 @@
       activeSquadCountry: "ABR",
       activeSquadFormat: "ALL",
       activeSquadXIView: "XI",
-      rosterSyncVersion: 13,
+      rosterSyncVersion: 150,
       activeVenueCountry: "ABR",
       activeRecSubTab: "CAREER",
       activeRecFormat: "ODI",
@@ -137,8 +137,11 @@
     if (p.age === undefined) p.age = null;
     if (p.city === undefined) p.city = "";
     if (p.region === undefined) p.region = "";
-    if (!p.form) p.form = "NORMAL";
+    if (typeof p.confidence !== "number") p.confidence = 70;
+    if (typeof p.formScore !== "number") p.formScore = p.form === "HOT" ? 76 : p.form === "COLD" ? 28 : 60;
+    if (!p.form) p.form = p.formScore >= 85 ? "ON FIRE" : p.formScore >= 70 ? "HOT" : p.formScore < 35 ? "COLD" : "NORMAL";
     if (typeof p.fatigue !== "number") p.fatigue = 0;
+    if (typeof p.trainingSessions !== "number") p.trainingSessions = 0;
     return p;
   }
 
@@ -170,8 +173,11 @@
     };
   }
 
-  function applyRosterSyncV13(st) {
-    if (!st || st.rosterSyncVersion === 13) return st;
+  const ROSTER_SYNC_VER = 150;
+
+  function applyRosterSync(st, forceSync) {
+    if (!st) return st;
+    if (!forceSync && st.rosterSyncVersion === ROSTER_SYNC_VER) return st;
     const prevAbr = Array.isArray(st.playersByCountry && st.playersByCountry["ABR"])
       ? st.playersByCountry["ABR"]
       : [];
@@ -191,7 +197,12 @@
         if (oldP.id) matchedIds.add(oldP.id);
         return normalizePlayer({
           ...defP,
-          career: oldP.career || defP.career
+          career: oldP.career || defP.career,
+          confidence: typeof oldP.confidence === "number" ? oldP.confidence : (defP.confidence || 70),
+          formScore: typeof oldP.formScore === "number" ? oldP.formScore : (defP.formScore || 60),
+          form: oldP.form || defP.form || "NORMAL",
+          fatigue: typeof oldP.fatigue === "number" ? oldP.fatigue : 0,
+          trainingSessions: typeof oldP.trainingSessions === "number" ? oldP.trainingSessions : 0
         });
       }
       return normalizePlayer(defP);
@@ -211,7 +222,7 @@
 
     if (!st.playersByCountry) st.playersByCountry = {};
     st.playersByCountry["ABR"] = merged;
-    st.rosterSyncVersion = 13;
+    st.rosterSyncVersion = ROSTER_SYNC_VER;
     return st;
   }
 
@@ -220,8 +231,10 @@
       const raw = localStorage.getItem(STATE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        const needsSync = parsed.rosterSyncVersion !== 13;
-        const st = applyRosterSyncV13(normalizeStatePlayers({ ...getDefaultState(), ...parsed }));
+        // Check version BEFORE spreading getDefaultState() so old states ALWAYS sync!
+        const needsSync = (parsed.rosterSyncVersion !== ROSTER_SYNC_VER);
+        const combined = normalizeStatePlayers({ ...getDefaultState(), ...parsed });
+        const st = applyRosterSync(combined, needsSync);
         if (needsSync) {
           st._savedAt = Date.now();
           try { localStorage.setItem(STATE_KEY, JSON.stringify(st)); } catch {}
@@ -231,7 +244,9 @@
       for (const prevKey of ["abristan_hq_v11_state", "abristan_hq_v10_state", "abristan_hq_v9_state", "abristan_hq_v8_state"]) {
         const prevRaw = localStorage.getItem(prevKey);
         if (prevRaw) {
-          const migrated = applyRosterSyncV13(normalizeStatePlayers({ ...getDefaultState(), ...JSON.parse(prevRaw) }));
+          const parsedPrev = JSON.parse(prevRaw);
+          const migrated = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...parsedPrev }), true);
+          migrated._savedAt = Date.now();
           try { localStorage.setItem(STATE_KEY, JSON.stringify(migrated)); } catch {}
           try { localStorage.removeItem(prevKey); } catch {}
           return migrated;
@@ -274,16 +289,17 @@
         const localTs = Number(state._savedAt) || 0;
         const idbTs = Number(idbState._savedAt) || 0;
         const hadLocal = !!localStorage.getItem(STATE_KEY);
+        const idbNeedsSync = (idbState.rosterSyncVersion !== ROSTER_SYNC_VER);
         if (!hadLocal || idbTs > localTs) {
-          const needsSync = idbState.rosterSyncVersion !== 13;
-          state = applyRosterSyncV13(normalizeStatePlayers({ ...getDefaultState(), ...idbState }));
-          if (needsSync) saveState();
+          state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...idbState }), idbNeedsSync);
+          if (idbNeedsSync) saveState();
           else { try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {} }
           renderAll();
-        } else if (idbState.rosterSyncVersion !== 13 && state.rosterSyncVersion === 13) {
-          // Ensure IndexedDB mirror also reflects the new v13 default roster
+        } else if (idbNeedsSync && state.rosterSyncVersion === ROSTER_SYNC_VER) {
           DB.saveAppState(state).catch(() => {});
         }
+      } else {
+        DB.saveAppState(state).catch(() => {});
       }
     } catch {}
   }
@@ -450,12 +466,20 @@
           pl.fatigue = Math.min(100, (pl.fatigue || 0) + fatGain);
           const r = abrRunsById[pl.id] || 0;
           const w = abrWktsById[pl.id] || 0;
-          if (r >= 50 || w >= 3) pl.form = "HOT";
-          else if (r <= 8 && w === 0 && Math.random() < 0.4) pl.form = "COLD";
-          else pl.form = "NORMAL";
+          const cNow = typeof pl.confidence === "number" ? pl.confidence : 70;
+          const fNow = typeof pl.formScore === "number" ? pl.formScore : 60;
+          let cd = 0, fd = 0;
+          if (r >= 100 || w >= 5) { cd = 12; fd = 15; }
+          else if (r >= 50 || w >= 3) { cd = 7; fd = 10; }
+          else if (r >= 25 || w >= 1) { cd = 3; fd = 4; }
+          else if (r <= 8 && w === 0) { cd = -4; fd = -5; }
+          pl.confidence = Math.max(0, Math.min(100, cNow + cd));
+          pl.formScore = Math.max(0, Math.min(100, fNow + fd));
+          pl.form = pl.formScore >= 85 ? "ON FIRE" : pl.formScore >= 70 ? "HOT" : pl.formScore < 35 ? "COLD" : "NORMAL";
         } else {
           pl.fatigue = Math.max(0, (pl.fatigue || 0) - 35);
-          if (pl.form === "COLD" && pl.fatigue === 0) pl.form = "NORMAL";
+          if (pl.formScore < 40) pl.formScore = Math.min(50, (pl.formScore || 35) + 5);
+          pl.form = pl.formScore >= 85 ? "ON FIRE" : pl.formScore >= 70 ? "HOT" : pl.formScore < 35 ? "COLD" : "NORMAL";
         }
       });
     }
@@ -684,6 +708,15 @@
               showToast("League stage finished! Multi-Team GRAND FINAL scheduled!");
             }
           }
+          const tc = sess && sess.tournamentContext;
+          if (tc && HQ.TournamentsSeries) {
+            const tOut = HQ.TournamentsSeries.applyMatchResultToTournament(state, tc, res);
+            if (tOut && tOut.champion) {
+              showToast(`TOURNAMENT CHAMPION: ${tOut.champion}!`);
+            } else if (tOut && tOut.stageReady) {
+              showToast("Is stage ke saare matches complete! Cups tab me Advance karein.");
+            }
+          }
           saveState();
           renderAll();
           showToast(res.summary);
@@ -802,7 +835,76 @@
     }
   }
 
-  // ==================== TAB 4: 5-TOURNAMENT HUB (ODI WC, T20 WC, OLYMPICS, ASSOCIATE, CHAMPIONS) ====================
+  function resolveTournamentFixture(ctx) {
+    const isODIWC = ctx.cupKey === "ODIWC";
+    const cup = isODIWC ? state.worldCup : (state.tournaments && state.tournaments[ctx.cupKey]);
+    if (!cup) return null;
+    const hostVenues = state.stadiums.filter((s) => s.countryCode === cup.hostCode);
+    const venues = hostVenues.length ? hostVenues : state.stadiums.slice(0, 5);
+    let m = null;
+    if (ctx.stageType === "GROUP") m = cup.groups[ctx.groupIdx]?.fixtures[ctx.fixIdx];
+    else if (ctx.stageType === "SUPER12") m = cup.super12[ctx.groupIdx]?.fixtures[ctx.fixIdx];
+    else if (ctx.stageType === "KO") {
+      if (ctx.koRound === "qf") m = cup.knockouts.qf[ctx.koIdx];
+      else if (ctx.koRound === "sf") m = cup.knockouts.sf[ctx.koIdx];
+      else if (ctx.koRound === "bronze") m = cup.knockouts.bronze;
+      else if (ctx.koRound === "final") m = cup.knockouts.final;
+    }
+    if (!m) return null;
+    const stadium = state.stadiums.find((s) => s.id === (ctx.stadiumId || m.stadiumId)) || venues[0];
+    return { cup, m, stadium, isODIWC, venues };
+  }
+
+  function launchTournamentLiveMatch(ctx) {
+    const found = resolveTournamentFixture(ctx);
+    if (!found || found.m.played || found.m.winner) return;
+    const { cup, m, stadium, isODIWC } = found;
+    const oppCode = m.a === "ABR" ? m.b : m.a;
+    const fmt = cup.format;
+    const teamA = state.countries.find((c) => c.code === "ABR");
+    const teamB = state.countries.find((c) => c.code === oppCode);
+    const allAbr = (state.playersByCountry["ABR"] || []).map(normalizePlayer);
+    const fmtAbr = allAbr.filter((p) => p.formats && p.formats[fmt]);
+    const fullSquadA = fmtAbr.length ? fmtAbr : allAbr;
+    const badge = isODIWC ? ("ODI WC · " + cup.stage) : ((ctx.cupKey || "CUP") + " · " + cup.stage);
+
+    switchTab("tab-match");
+    if (HQ.LiveMatchUI) { HQ.LiveMatchUI.resetUI(); HQ.LiveMatchUI.openArena(); }
+    const session = Engine.createLiveSession({
+      format: fmt, teamA, teamB,
+      squadA: getPlayingXI("ABR", fmt),
+      squadB: getPlayingXI(oppCode, fmt),
+      fullSquadA,
+      stadium,
+      tournamentContext: { ...ctx, badge }
+    });
+    state.activeLiveMatch = session;
+    saveState();
+    renderLiveMatch();
+    showToast(`${badge}: ABR vs ${oppCode} Live!`);
+  }
+
+  function quickSimTournamentMatch(ctx) {
+    const found = resolveTournamentFixture(ctx);
+    if (!found || found.m.played || found.m.winner) return;
+    const { cup, m, stadium } = found;
+    const res = Engine.simulateMatch({
+      format: cup.format,
+      teamA: state.countries.find((c) => c.code === m.a),
+      teamB: state.countries.find((c) => c.code === m.b),
+      squadA: getPlayingXI(m.a, cup.format),
+      squadB: getPlayingXI(m.b, cup.format),
+      stadium
+    });
+    recordInternationalResult(res);
+    const out = HQ.TournamentsSeries ? HQ.TournamentsSeries.applyMatchResultToTournament(state, ctx, res) : null;
+    saveState();
+    renderAll();
+    if (out && out.champion) showToast(`CHAMPION: ${out.champion}!`);
+    else showToast(res.summary);
+  }
+
+    // ==================== TAB 4: 5-TOURNAMENT HUB (ODI WC, T20 WC, OLYMPICS, ASSOCIATE, CHAMPIONS) ====================
   function renderWorldCupTab() {
     if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
     const activeCup = state.activeTournamentTab || "ODIWC";
@@ -820,7 +922,7 @@
         extPanel.style.display = "block";
         if (HQ.TournamentsSeries) {
           HQ.TournamentsSeries.renderExtraTournamentPanel({
-            state, cupKey: activeCup, getPlayingXI, recordInternationalResult, saveState, renderAll, showToast
+            state, cupKey: activeCup, getPlayingXI, recordInternationalResult, saveState, renderAll, launchTournamentLiveMatch, quickSimTournamentMatch, showToast
           });
         }
         return;
@@ -845,6 +947,45 @@
     const hostName = state.countries.find((c) => c.code === wc.hostCode)?.name || wc.hostCode;
     const hostVenues = state.stadiums.filter((s) => s.countryCode === wc.hostCode);
     document.getElementById("wcStageBadge").textContent = `Host: ${hostName} · Stage: ${wc.stage} (${wc.format})`;
+
+    // Live ABRISTAN Fixtures Box (Play Live / Quick Sim!)
+    const odiFixEl = document.getElementById("odiWcFixturesCard");
+    if (odiFixEl && HQ.TournamentsSeries && wc.stage !== "COMPLETED") {
+      odiFixEl.innerHTML = HQ.TournamentsSeries.buildAbrFixtureRowsHTML({ cupKey: "ODIWC", cup: wc, venues: hostVenues.length ? hostVenues : state.stadiums.slice(0, 5), state });
+      odiFixEl.querySelectorAll(".t-play-live").forEach((btn) => {
+        btn.onclick = () => launchTournamentLiveMatch({
+          cupKey: "ODIWC", stageType: btn.dataset.st,
+          groupIdx: btn.dataset.gi !== undefined ? Number(btn.dataset.gi) : -1,
+          fixIdx: btn.dataset.fi !== undefined ? Number(btn.dataset.fi) : -1,
+          koRound: btn.dataset.kr || "",
+          koIdx: btn.dataset.ki !== undefined ? Number(btn.dataset.ki) : -1,
+          stadiumId: btn.dataset.sid || ""
+        });
+      });
+      odiFixEl.querySelectorAll(".t-quick-sim").forEach((btn) => {
+        btn.onclick = () => quickSimTournamentMatch({
+          cupKey: "ODIWC", stageType: btn.dataset.st,
+          groupIdx: btn.dataset.gi !== undefined ? Number(btn.dataset.gi) : -1,
+          fixIdx: btn.dataset.fi !== undefined ? Number(btn.dataset.fi) : -1,
+          koRound: btn.dataset.kr || "",
+          koIdx: btn.dataset.ki !== undefined ? Number(btn.dataset.ki) : -1,
+          stadiumId: btn.dataset.sid || ""
+        });
+      });
+    } else if (odiFixEl) {
+      odiFixEl.innerHTML = "";
+    }
+
+    const isOdiGrp = (wc.stage === "GROUP_STAGE" || wc.stage === "SUPER_12");
+    const odiGrpList = wc.stage === "SUPER_12" ? wc.super12 : wc.groups;
+    const odiDoneAll = isOdiGrp
+      ? odiGrpList.every((g) => g.fixtures.every((f) => f.played))
+      : (wc.stage === "QUARTER_FINALS" ? wc.knockouts.qf.every((m) => !!m.winner)
+         : wc.stage === "SEMI_FINALS" ? wc.knockouts.sf.every((m) => !!m.winner) : false);
+    const btnPromWC = document.getElementById("btnPromoteODIWC");
+    if (btnPromWC) btnPromWC.style.display = (odiDoneAll && wc.stage !== "FINAL" && wc.stage !== "COMPLETED") ? "inline-flex" : "none";
+    const btnAiWC = document.getElementById("btnSimAiOnlyWC");
+    if (btnAiWC) btnAiWC.style.display = isOdiGrp ? "inline-flex" : "none";
 
     // Host Stadiums Strip + Records
     document.getElementById("wcHostVenuesBody").innerHTML = hostVenues.map((v) => `
@@ -928,7 +1069,7 @@
     groupList.forEach((g) => {
       g.fixtures.forEach((f) => {
         if (f.played) return;
-        const st = hostVenues[vCounter++ % hostVenues.length];
+        const st = (hostVenues.length ? hostVenues : state.stadiums)[vCounter++ % Math.max(1, hostVenues.length || state.stadiums.length)];
         const tA = state.countries.find((c) => c.code === f.a);
         const tB = state.countries.find((c) => c.code === f.b);
         const res = Engine.simulateMatch({ format: fmt, teamA: tA, teamB: tB, squadA: getPlayingXI(f.a, fmt), squadB: getPlayingXI(f.b, fmt), stadium: st });
@@ -997,6 +1138,7 @@
       showToast("Super 12 done! 8 teams reach Quarter-Finals.");
     } else if (wc.stage === "QUARTER_FINALS") {
       const winners = wc.knockouts.qf.map((m) => {
+        if (m.winner) return m.winner;
         const st = state.stadiums.find((s) => s.id === m.stadiumId) || hostVenues[0];
         const res = Engine.simulateMatch({
           format: wc.format,
@@ -1006,6 +1148,7 @@
         });
         recordInternationalResult(res);
         m.winner = res.winner.code;
+        m.summary = res.summary;
         return res.winner.code;
       });
       wc.knockouts.sf = [
@@ -1016,6 +1159,7 @@
       showToast("Quarter-Finals complete! Semi-Finals ready.");
     } else if (wc.stage === "SEMI_FINALS") {
       const winners = wc.knockouts.sf.map((m) => {
+        if (m.winner) return m.winner;
         const st = state.stadiums.find((s) => s.id === m.stadiumId) || hostVenues[0];
         const res = Engine.simulateMatch({
           format: wc.format,
@@ -1025,6 +1169,7 @@
         });
         recordInternationalResult(res);
         m.winner = res.winner.code;
+        m.summary = res.summary;
         return res.winner.code;
       });
       const finalSt = hostVenues[0];
@@ -1033,6 +1178,7 @@
       showToast(`Grand Final set at ${finalSt.name}!`);
     } else if (wc.stage === "FINAL") {
       const f = wc.knockouts.final;
+      if (f.winner) { wc.stage = "COMPLETED"; saveState(); renderAll(); return; }
       const st = state.stadiums.find((s) => s.id === f.stadiumId) || hostVenues[0];
       const res = Engine.simulateMatch({
         format: wc.format,
@@ -1489,6 +1635,22 @@
       T20I: { title: "T20I Format", sub: "Blue & Green Kit" }
     };
 
+    if (state.activeSquadXIView === "NETS") {
+      if (HQ.TrainingNets) {
+        HQ.TrainingNets.render({
+          container,
+          state,
+          saveState,
+          showToast,
+          onAfterUpdate: () => {
+            updateHeader();
+          }
+        });
+      }
+      return;
+    }
+    if (HQ.TrainingNets) HQ.TrainingNets.stopLoop();
+
     const showXIOnly = state.activeSquadXIView === "XI";
 
     for (const fmt of formatsToRender) {
@@ -1576,16 +1738,20 @@
               <div class="jname">${p.jerseyName} ${p.jerseyNumber ? "#" + p.jerseyNumber : "#-"}</div>
               <div class="sub">${fmt}: ${cStats.runs}R / ${cStats.wickets}W · BAT ${p.batSkill} · BOWL ${p.bowlSkill}</div>
               <div class="form-fat-row">
-                <span class="form-badge ${p.form || "NORMAL"}">Form: ${p.form || "NORMAL"}</span>
-                <span class="fat-txt ${(p.fatigue || 0) >= 60 ? "high" : ""}">Fatigue: ${p.fatigue || 0}%</span>
+                <span class="form-badge ${(p.form || "NORMAL").replace(" ", "_")}">${p.form || "NORMAL"} (${(typeof p.formScore === "number" ? p.formScore : 60)}%)</span>
+                <span class="gold" style="font-weight:800;">Conf ${(typeof p.confidence === "number" ? p.confidence : 70)}%</span>
+                <span class="fat-txt ${(p.fatigue || 0) >= 60 ? "high" : ""}">Fat ${p.fatigue || 0}%</span>
               </div>
               <div class="photo-dots">
                 <span class="pdot ${frontPhoto ? "done" : ""}">Front ${frontPhoto ? "OK" : "-"}</span>
                 <span class="pdot ${backPhoto ? "done" : ""}">Back ${backPhoto ? "OK" : "-"}</span>
               </div>
-              <button class="card-xi-swap-btn ${inXI ? "to-bench" : "to-xi"}" type="button">
-                ${inXI ? "Move to Bench / Out of XI" : "+ Add to " + fmt + " Playing XI"}
-              </button>
+              <div class="card-btn-row">
+                <button class="card-xi-swap-btn ${inXI ? "to-bench" : "to-xi"}" type="button">
+                  ${inXI ? "To Bench" : "+ Add XI"}
+                </button>
+                <button class="card-train-btn" type="button">Train Nets</button>
+              </div>
             </div>
           `;
 
@@ -1618,6 +1784,13 @@
             }
           };
 
+          card.querySelector(".card-train-btn").onclick = (e) => {
+            e.stopPropagation();
+            if (HQ.TrainingNets) HQ.TrainingNets.selectPlayer(p.id);
+            state.activeSquadXIView = "NETS";
+            saveState();
+            renderPlayersTab();
+          };
           card.onclick = () => openPlayerModal(cc, p.id, fmt);
           grid.appendChild(card);
         }
@@ -2052,6 +2225,21 @@
     saveState(); renderPlayersTab();
     showToast("Poora squad rest hokar 100% fresh ho gaya!");
   };
+  document.getElementById("btnResetDefault23").onclick = () => {
+    openConfirmDialog(
+      "Official 23-Player ABRISTAN Squad Set Karein?",
+      "Isse aapke official 23 players (Sr. 1–11 Playing XI aur Sr. 12–23 Bench) exact skills, jersey numbers aur roles ke saath apply ho jayenge. Aapki uploaded photos aur career stats safe rahenge.",
+      "Apply 23 Squad",
+      "btn-gold",
+      () => {
+        state = applyRosterSync(state, true);
+        state.activeSquadCountry = "ABR";
+        saveState();
+        renderAll();
+        showToast("Official 23-Player ABRISTAN Squad (11 Playing XI + 12 Bench) applied!");
+      }
+    );
+  };
   document.getElementById("btnPlayMatch").onclick = playQuickMatch;
 
   document.getElementById("wcHostSelect").onchange = (e) => {
@@ -2059,6 +2247,11 @@
     state.worldCup = Engine.createWorldCupState(state.countries, state.wcHostCode, state.wcExcludedCode, document.getElementById("wcFormatSelect").value);
     saveState(); renderWorldCupTab();
     showToast(`World Cup Host set to ${state.wcHostCode}!`);
+  };
+  document.getElementById("wcFormatSelect").onchange = (e) => {
+    state.worldCup = Engine.createWorldCupState(state.countries, state.wcHostCode, state.wcExcludedCode, e.target.value);
+    saveState(); renderWorldCupTab();
+    showToast(`World Cup format set to ${e.target.value}!`);
   };
   document.getElementById("wcExcludeSelect").onchange = (e) => {
     state.wcExcludedCode = e.target.value;
@@ -2071,6 +2264,43 @@
     showToast("New 24-Team World Cup (4×6 Groups -> Super 12) drawn!");
   };
   document.getElementById("btnAdvanceWC").onclick = advanceWorldCup;
+  document.getElementById("btnSimAiOnlyWC").onclick = () => {
+    const wc = state.worldCup;
+    const hostVenues = state.stadiums.filter((s) => s.countryCode === wc.hostCode);
+    const venues = hostVenues.length ? hostVenues : state.stadiums.slice(0, 5);
+    const list = wc.stage === "SUPER_12" ? wc.super12 : wc.groups;
+    if (HQ.TournamentsSeries) {
+      const cnt = HQ.TournamentsSeries.simOtherMatchesOnly(list, wc.format, venues, state, getPlayingXI, recordInternationalResult);
+      if (list.every((g) => g.fixtures.every((f) => f.played))) advanceWorldCup();
+      else { saveState(); renderAll(); showToast(`${cnt} AI matches simulated! Ab apne ABRISTAN matches Play Live karein.`); }
+    }
+  };
+  document.getElementById("btnPromoteODIWC").onclick = () => {
+    const wc = state.worldCup;
+    const hostVenues = state.stadiums.filter((s) => s.countryCode === wc.hostCode);
+    const venues = hostVenues.length ? hostVenues : state.stadiums.slice(0, 5);
+    if (wc.stage === "GROUP_STAGE") {
+      advanceWorldCup();
+    } else if (wc.stage === "SUPER_12") {
+      advanceWorldCup();
+    } else if (wc.stage === "QUARTER_FINALS" && wc.knockouts.qf.every((m) => !!m.winner)) {
+      const w = wc.knockouts.qf.map((m) => m.winner);
+      wc.knockouts.sf = [
+        { a: w[0], b: w[1], stadiumId: venues[1 % venues.length].id, venue: `${venues[1 % venues.length].name}, ${venues[1 % venues.length].city}`, winner: null },
+        { a: w[2], b: w[3], stadiumId: venues[2 % venues.length].id, venue: `${venues[2 % venues.length].name}, ${venues[2 % venues.length].city}`, winner: null }
+      ];
+      wc.stage = "SEMI_FINALS";
+      saveState(); renderAll();
+      showToast("Semi-Finals unlocked! Play Live ya Quick Sim karein.");
+    } else if (wc.stage === "SEMI_FINALS" && wc.knockouts.sf.every((m) => !!m.winner)) {
+      const w = wc.knockouts.sf.map((m) => m.winner);
+      const finalSt = venues[0];
+      wc.knockouts.final = { a: w[0], b: w[1], stadiumId: finalSt.id, venue: `${finalSt.name}, ${finalSt.city}`, winner: null };
+      wc.stage = "FINAL";
+      saveState(); renderAll();
+      showToast(`Grand Final set at ${finalSt.name}!`);
+    }
+  };
 
   document.querySelectorAll("#aclSubPills .pill").forEach((b) => {
     b.onclick = () => { state.activeACLSubTab = b.dataset.sub; renderACLTab(); };
@@ -2444,15 +2674,15 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 14, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 15, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v14_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v15_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const data = JSON.parse(await f.text());
-    if (data.state) { state = { ...getDefaultState(), ...data.state }; saveState(); }
+    if (data.state) { const jNeeds = (data.state.rosterSyncVersion !== ROSTER_SYNC_VER); state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...data.state }), jNeeds); saveState(); }
     if (data.assets) { for (const [k, v] of Object.entries(data.assets)) await DB.save(k, v); }
     renderAll(); showToast("Backup restored!");
   };
@@ -2533,7 +2763,8 @@
     statusEl.textContent = "Downloading from GitHub Private Cloud...";
     const res = await HQ.CloudSync.pullFromGitHub({ DB, cfg });
     if (res.ok && res.state) {
-      state = normalizeStatePlayers({ ...getDefaultState(), ...res.state });
+      const cloudNeedsSync = (res.state.rosterSyncVersion !== ROSTER_SYNC_VER);
+      state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...res.state }), cloudNeedsSync);
       saveState();
       renderAll();
       statusEl.textContent = "Restored from GitHub Cloud (" + res.savedAt + ", " + res.assetsCount + " media files)";

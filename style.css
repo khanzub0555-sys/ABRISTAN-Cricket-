@@ -1570,3 +1570,125 @@ body.match-arena-open {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* v15: Net Practice Lab, Confidence & Form Meters, Live Arena Mental Strip & 3-Col Squad Tabs */
+.squad-xi-tabs.tri {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.form-badge.ON_FIRE { background: rgba(234, 179, 8, 0.28); color: #fef08a; border: 1px solid rgba(234, 179, 8, 0.45); }
+
+.net-meters-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+@media (min-width: 640px) { .net-meters-grid { grid-template-columns: 1fr 1fr 1fr; } }
+
+.net-meter-card {
+  background: #061224;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 10px;
+}
+.net-meter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.74rem;
+  font-weight: 800;
+  margin-bottom: 5px;
+}
+.net-bar-track {
+  height: 10px;
+  background: #0e1f38;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.12);
+}
+.net-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.mini-meter {
+  width: 58px;
+  height: 6px;
+  background: #0e1f38;
+  border-radius: 999px;
+  overflow: hidden;
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.mini-meter-fill { height: 100%; border-radius: 999px; }
+
+.net-live-box {
+  background: #050f1e;
+  border: 1px solid var(--gold);
+  border-radius: 11px;
+  padding: 10px;
+  margin-top: 10px;
+}
+.net-timing-track {
+  position: relative;
+  height: 16px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  border: 1px solid rgba(255,255,255,0.28);
+}
+.net-timing-cursor {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 5px;
+  margin-left: -2.5px;
+  background: #ffffff;
+  box-shadow: 0 0 8px #ffffff;
+}
+.net-last-res {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #fef08a;
+  text-align: center;
+}
+
+.lc-mental-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 1px solid rgba(255,255,255,0.08);
+  font-size: 0.59rem;
+  color: #cbd5e1;
+}
+
+.card-btn-row {
+  display: flex;
+  gap: 5px;
+  margin-top: 6px;
+}
+.card-btn-row .card-xi-swap-btn {
+  margin-top: 0;
+  flex: 1;
+}
+.card-train-btn {
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(234, 179, 8, 0.55);
+  background: rgba(234, 179, 8, 0.16);
+  color: #fef08a;
+  font-size: 0.68rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
