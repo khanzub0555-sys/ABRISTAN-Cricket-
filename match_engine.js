@@ -1,4 +1,4 @@
-// File: match_engine.js (v12 — Real 5-Day/450-Over Test Cricket Rules + Post-Toss Playing XI & Bench + Live Arena Engine)
+// File: match_engine.js (v14 — Real 5-Day/450-Over Test Cricket Rules + Post-Toss Playing XI & Bench + Live Arena Engine)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -204,8 +204,10 @@ window.AbristanHQ = window.AbristanHQ || {};
   function buildInningsState({ teamObj, bowlTeamObj, batSquad, bowlSquad, format, maxOvers, target, isFollowOn }) {
     const batters = batSquad.slice(0, 11).map((p) => {
       const priorRuns = (p.career && p.career[format]) ? p.career[format].runs : 0;
+      const formBoost = p.form === "HOT" ? 4 : p.form === "COLD" ? -4 : 0;
+      const fatPenalty = (p.fatigue || 0) >= 70 ? -4 : (p.fatigue || 0) >= 45 ? -2 : 0;
       return {
-        id: p.id, name: p.fullName, batSkill: p.batSkill || 72,
+        id: p.id, name: p.fullName, batSkill: Math.max(20, Math.min(99, (p.batSkill || 72) + formBoost + fatPenalty)),
         battingHand: p.battingHand === "LHB" ? "LHB" : "RHB",
         shotSkills: p.shotSkills || {},
         runs: 0, balls: 0, fours: 0, sixes: 0, out: false, howOut: "not out",
@@ -225,8 +227,10 @@ window.AbristanHQ = window.AbristanHQ || {};
       .slice(0, 11)
       .map((p) => {
         const priorW = (p.career && p.career[format]) ? p.career[format].wickets : 0;
+        const formBoost = p.form === "HOT" ? 4 : p.form === "COLD" ? -4 : 0;
+        const fatPenalty = (p.fatigue || 0) >= 70 ? -4 : (p.fatigue || 0) >= 45 ? -2 : 0;
         return {
-          id: p.id, name: p.fullName, bowlSkill: p.bowlSkill || 45,
+          id: p.id, name: p.fullName, bowlSkill: Math.max(18, Math.min(99, (p.bowlSkill || 45) + formBoost + fatPenalty)),
           bowlingStyle: p.bowlingStyle || "None (Non-Bowler)",
           bowlVariations: p.bowlVariations || {},
           varList: getBowlerVariations(p),
@@ -942,10 +946,11 @@ window.AbristanHQ = window.AbristanHQ || {};
     };
   }
 
-  function createLiveSession({ format, teamA, teamB, squadA, squadB, fullSquadA, stadium, skipXISelection }) {
+  function createLiveSession({ format, teamA, teamB, squadA, squadB, fullSquadA, stadium, skipXISelection, seriesContext }) {
     const tossWinner = Math.random() < 0.5 ? teamA : teamB;
     const session = {
       id: "LIVE_" + Date.now(),
+      seriesContext: seriesContext || null,
       format, teamA, teamB,
       squadA: squadA || [],
       squadB: squadB || [],

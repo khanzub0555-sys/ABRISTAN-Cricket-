@@ -137,6 +137,8 @@
     if (p.age === undefined) p.age = null;
     if (p.city === undefined) p.city = "";
     if (p.region === undefined) p.region = "";
+    if (!p.form) p.form = "NORMAL";
+    if (typeof p.fatigue !== "number") p.fatigue = 0;
     return p;
   }
 
@@ -295,6 +297,13 @@
     window._tt = setTimeout(() => { t.style.display = "none"; }, 2600);
   }
 
+  function switchTab(tabId) {
+    const target = document.getElementById(tabId);
+    if (!target) return;
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === tabId));
+  }
+
   let confirmCallback = null;
   function openConfirmDialog(title, message, okLabel, okClass, onConfirm) {
     document.getElementById("confirmTitle").textContent = title;
@@ -416,6 +425,41 @@
     else if (res.winner.code === k1) state.h2h[hKey].w1 += 1;
     else state.h2h[hKey].w2 += 1;
 
+    // 3b. Update ABRISTAN Player Form & Fatigue (Bench players recover automatically!)
+    if (cA === "ABR" || cB === "ABR") {
+      const abrPlayedIds = new Set();
+      const abrRunsById = {};
+      const abrWktsById = {};
+      res.innings.forEach((inn) => {
+        if (inn.teamCode === "ABR") {
+          inn.batters.forEach((b) => {
+            abrPlayedIds.add(b.id);
+            abrRunsById[b.id] = (abrRunsById[b.id] || 0) + (b.runs || 0);
+          });
+        }
+        if (inn.bowlTeamCode === "ABR") {
+          inn.bowlers.forEach((bw) => {
+            abrPlayedIds.add(bw.id);
+            abrWktsById[bw.id] = (abrWktsById[bw.id] || 0) + (bw.wickets || 0);
+          });
+        }
+      });
+      const fatGain = fmt === "TEST" ? 28 : fmt === "ODI" ? 18 : 12;
+      (state.playersByCountry["ABR"] || []).forEach((pl) => {
+        if (abrPlayedIds.has(pl.id)) {
+          pl.fatigue = Math.min(100, (pl.fatigue || 0) + fatGain);
+          const r = abrRunsById[pl.id] || 0;
+          const w = abrWktsById[pl.id] || 0;
+          if (r >= 50 || w >= 3) pl.form = "HOT";
+          else if (r <= 8 && w === 0 && Math.random() < 0.4) pl.form = "COLD";
+          else pl.form = "NORMAL";
+        } else {
+          pl.fatigue = Math.max(0, (pl.fatigue || 0) - 35);
+          if (pl.form === "COLD" && pl.fatigue === 0) pl.form = "NORMAL";
+        }
+      });
+    }
+
     // 4. Update Ratings
     const teamAObj = state.countries.find((c) => c.code === cA);
     const teamBObj = state.countries.find((c) => c.code === cB);
@@ -436,20 +480,40 @@
     state.history = state.history.slice(0, 60);
   }
 
-  // ==================== TAB 1: HQ & LIVE MATCH CENTER ====================
+  // ==================== TAB 1: HQ (BOARD OFFICE) & TAB 2: MATCH CENTRE ====================
+  function getRank(code, fmt) {
+    return [...state.countries].sort((a, b) => b.ratings[fmt] - a.ratings[fmt]).findIndex((c) => c.code === code) + 1;
+  }
+
   function renderHQTab() {
+    if (HQ.TournamentsSeries) {
+      HQ.TournamentsSeries.renderHQOffice({
+        state,
+        getRank,
+        saveState,
+        renderAll,
+        switchTab,
+        showToast
+      });
+    }
+    const goMatch = document.getElementById("btnHqGoMatch");
+    if (goMatch) goMatch.onclick = () => switchTab("tab-match");
+    renderMatchCentreTab();
+  }
+
+  function renderMatchCentreTab() {
     const oppSel = document.getElementById("matchOpponent");
     const hostSel = document.getElementById("matchHostCountry");
     const venSel = document.getElementById("matchVenue");
 
-    if (!oppSel.options.length) {
+    if (oppSel && !oppSel.options.length) {
       state.countries.filter((c) => c.code !== "ABR").forEach((c) => {
         const o = document.createElement("option");
         o.value = c.code; o.textContent = `${c.name} (${c.code})`;
         oppSel.appendChild(o);
       });
     }
-    if (!hostSel.options.length) {
+    if (hostSel && !hostSel.options.length) {
       state.countries.forEach((c) => {
         const o = document.createElement("option");
         o.value = c.code; o.textContent = `${c.name} Venues`;
@@ -458,23 +522,37 @@
       hostSel.value = "ABR";
     }
 
-    const chosenHost = hostSel.value || "ABR";
-    const hostVenues = state.stadiums.filter((s) => s.countryCode === chosenHost);
-    const prevV = venSel.value;
-    venSel.innerHTML = hostVenues.map((s) => `<option value="${s.id}">${s.name} — ${s.city}</option>`).join("");
-    if (hostVenues.some((s) => s.id === prevV)) venSel.value = prevV;
+    if (hostSel && venSel) {
+      const chosenHost = hostSel.value || "ABR";
+      const hostVenues = state.stadiums.filter((s) => s.countryCode === chosenHost);
+      const prevV = venSel.value;
+      venSel.innerHTML = hostVenues.map((s) => `<option value="${s.id}">${s.name} — ${s.city}</option>`).join("");
+      if (hostVenues.some((s) => s.id === prevV)) venSel.value = prevV;
+    }
 
-    // ABRISTAN Ranks in 3 formats
-    const getRank = (fmt) => [...state.countries].sort((a, b) => b.ratings[fmt] - a.ratings[fmt]).findIndex((c) => c.code === "ABR") + 1;
-    document.getElementById("kpiTestRank").textContent = `#${getRank("TEST")}`;
-    document.getElementById("kpiOdiRank").textContent = `#${getRank("ODI")}`;
-    document.getElementById("kpiT20Rank").textContent = `#${getRank("T20I")}`;
-    document.getElementById("kpiTotalMatches").textContent = `${state.history.length}`;
+    const bannerEl = document.getElementById("matchSeriesQuickBanner");
+    if (bannerEl) {
+      const nextSer = (state.seriesList || []).find((s) => !s.completed && s.matches.some((m) => !m.played && (m.teamA === "ABR" || m.teamB === "ABR")));
+      if (nextSer) {
+        const mi = nextSer.matches.findIndex((m) => !m.played && (m.teamA === "ABR" || m.teamB === "ABR"));
+        const fm = nextSer.matches[mi];
+        bannerEl.innerHTML = `<div class="series-banner-match">
+          <div>
+            <span class="fmt-pill-tag ${nextSer.format}">${nextSer.format}</span>
+            <b>${nextSer.seriesName}</b> — ${fm.isFinal ? "GRAND FINAL" : ("Match " + fm.matchNo)}: <b class="gold">${fm.teamA} vs ${fm.teamB}</b>
+            <div class="muted" style="font-size:0.71rem;">${fm.venueName} · Sponsor: ${nextSer.sponsor}</div>
+          </div>
+          <button class="btn btn-gold btn-sm" id="btnLaunchNextSeriesMatch" type="button">Play Series Match Live</button>
+        </div>`;
+        document.getElementById("btnLaunchNextSeriesMatch").onclick = () => launchSeriesLiveMatch(nextSer.id, mi);
+      } else {
+        bannerEl.innerHTML = "";
+      }
+    }
 
     renderLiveMatch();
   }
 
-  // ==================== SVG RENDERERS: BATTING SHOT MAP & BOWLING SKILL MAP ====================
   function buildBattingShotMapSVG(hand, shotSkills) {
     const map = HQ.BATTING_SHOT_MAPS[hand === "LHB" ? "LHB" : "RHB"];
     const bx = 160, by = 108;
@@ -597,16 +675,17 @@
         onMatchFinished: (res) => {
           state.lastMatch = res;
           recordInternationalResult(res);
+          const sc = sess && sess.seriesContext;
+          if (sc && HQ.TournamentsSeries) {
+            const serOut = HQ.TournamentsSeries.applyMatchResultToSeries(state, sc.seriesId, sc.matchIndex, res);
+            if (serOut && serOut.seriesCompleted) {
+              showToast(`SERIES COMPLETE! Winner: ${serOut.winnerName} · POTS: ${serOut.pots}`);
+            } else if (serOut && serOut.finalCreated) {
+              showToast("League stage finished! Multi-Team GRAND FINAL scheduled!");
+            }
+          }
           saveState();
-          updateHeader();
-          safeRun(renderRankingsTab);
-          safeRun(renderRecordsTab);
-          safeRun(renderStadiumsTab);
-          safeRun(renderPlayersTab);
-          document.getElementById("kpiTestRank").textContent = "#" + getRank("ABR", "TEST");
-          document.getElementById("kpiOdiRank").textContent = "#" + getRank("ABR", "ODI");
-          document.getElementById("kpiT20Rank").textContent = "#" + getRank("ABR", "T20I");
-          document.getElementById("kpiTotalMatches").textContent = state.history.length;
+          renderAll();
           showToast(res.summary);
           if (HQ.CloudSync) {
             const cfg = HQ.CloudSync.loadLocalConfig();
@@ -663,8 +742,90 @@
     executeQuickMatch();
   }
 
-  // ==================== TAB 2: 24-TEAM WORLD CUP (POINT 5) ====================
+  function launchSeriesLiveMatch(seriesId, matchIndex) {
+    const ser = (state.seriesList || []).find((s) => s.id === seriesId);
+    if (!ser || !ser.matches[matchIndex]) return;
+    const fm = ser.matches[matchIndex];
+    const oppCode = fm.teamA === "ABR" ? fm.teamB : fm.teamA;
+    const fmt = ser.format;
+    const teamA = state.countries.find((c) => c.code === "ABR");
+    const teamB = state.countries.find((c) => c.code === oppCode);
+    const stadium = state.stadiums.find((s) => s.id === fm.venueId) || state.stadiums[0];
+    const allAbr = (state.playersByCountry["ABR"] || []).map(normalizePlayer);
+    const fmtAbr = allAbr.filter((p) => p.formats && p.formats[fmt]);
+    const fullSquadA = fmtAbr.length ? fmtAbr : allAbr;
+
+    switchTab("tab-match");
+    if (HQ.LiveMatchUI) { HQ.LiveMatchUI.resetUI(); HQ.LiveMatchUI.openArena(); }
+    const session = Engine.createLiveSession({
+      format: fmt, teamA, teamB,
+      squadA: getPlayingXI("ABR", fmt),
+      squadB: getPlayingXI(oppCode, fmt),
+      fullSquadA,
+      stadium,
+      seriesContext: { seriesId, matchIndex, seriesName: ser.seriesName }
+    });
+    state.activeLiveMatch = session;
+    saveState();
+    renderLiveMatch();
+    showToast(`${ser.seriesName} — ${fm.isFinal ? "FINAL" : ("Match " + fm.matchNo)} Live!`);
+  }
+
+  function quickSimSeriesMatch(seriesId, matchIndex) {
+    const ser = (state.seriesList || []).find((s) => s.id === seriesId);
+    if (!ser || !ser.matches[matchIndex] || ser.matches[matchIndex].played) return;
+    const fm = ser.matches[matchIndex];
+    const teamA = state.countries.find((c) => c.code === fm.teamA);
+    const teamB = state.countries.find((c) => c.code === fm.teamB);
+    const stadium = state.stadiums.find((s) => s.id === fm.venueId) || state.stadiums[0];
+
+    const res = Engine.simulateMatch({
+      format: ser.format, teamA, teamB,
+      squadA: getPlayingXI(fm.teamA, ser.format),
+      squadB: getPlayingXI(fm.teamB, ser.format),
+      stadium
+    });
+    recordInternationalResult(res);
+    const out = HQ.TournamentsSeries ? HQ.TournamentsSeries.applyMatchResultToSeries(state, seriesId, matchIndex, res) : null;
+    saveState();
+    renderAll();
+    if (out && out.seriesCompleted) showToast(`SERIES COMPLETE! Winner: ${out.winnerName} · POTS: ${out.pots}`);
+    else if (out && out.finalCreated) showToast("League stage done! Multi-Team GRAND FINAL is ready!");
+    else showToast(res.summary);
+  }
+
+  function renderSeriesTabWrapper() {
+    if (HQ.TournamentsSeries) {
+      HQ.TournamentsSeries.renderSeriesTab({
+        state, saveState, renderAll, launchSeriesLiveMatch, quickSimSeriesMatch, showToast
+      });
+    }
+  }
+
+  // ==================== TAB 4: 5-TOURNAMENT HUB (ODI WC, T20 WC, OLYMPICS, ASSOCIATE, CHAMPIONS) ====================
   function renderWorldCupTab() {
+    if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
+    const activeCup = state.activeTournamentTab || "ODIWC";
+    document.querySelectorAll("#tournamentHubPills .pill").forEach((p) => {
+      p.classList.toggle("active", p.dataset.cup === activeCup);
+    });
+    const odiPanel = document.getElementById("odiWorldCupPanel");
+    const extPanel = document.getElementById("extraTournamentBox");
+    if (odiPanel && extPanel) {
+      if (activeCup === "ODIWC") {
+        odiPanel.style.display = "block";
+        extPanel.style.display = "none";
+      } else {
+        odiPanel.style.display = "none";
+        extPanel.style.display = "block";
+        if (HQ.TournamentsSeries) {
+          HQ.TournamentsSeries.renderExtraTournamentPanel({
+            state, cupKey: activeCup, getPlayingXI, recordInternationalResult, saveState, renderAll, showToast
+          });
+        }
+        return;
+      }
+    }
     const hostSel = document.getElementById("wcHostSelect");
     const exSel = document.getElementById("wcExcludeSelect");
     if (!hostSel.options.length) {
@@ -883,6 +1044,18 @@
       f.winner = res.winner.code;
       wc.champion = res.winner.name;
       wc.stage = "COMPLETED";
+      if (HQ.TournamentsSeries) {
+        HQ.TournamentsSeries.awardTrophy(state, {
+          title: `ICC ${wc.format} World Cup`,
+          category: "World Cup",
+          format: wc.format,
+          medal: "TROPHY",
+          winnerCode: res.winner.code,
+          winnerName: res.winner.name,
+          prizeMillions: 80,
+          details: `Host: ${wc.hostCode} · 24-Team Edition`
+        });
+      }
       showToast(`WORLD CUP CHAMPION: ${res.winner.name}!`);
     }
 
@@ -1402,6 +1575,10 @@
               <div class="style-chip">${p.battingHand || "RHB"} · ${p.bowlingStyle || "None (Non-Bowler)"}</div>
               <div class="jname">${p.jerseyName} ${p.jerseyNumber ? "#" + p.jerseyNumber : "#-"}</div>
               <div class="sub">${fmt}: ${cStats.runs}R / ${cStats.wickets}W · BAT ${p.batSkill} · BOWL ${p.bowlSkill}</div>
+              <div class="form-fat-row">
+                <span class="form-badge ${p.form || "NORMAL"}">Form: ${p.form || "NORMAL"}</span>
+                <span class="fat-txt ${(p.fatigue || 0) >= 60 ? "high" : ""}">Fatigue: ${p.fatigue || 0}%</span>
+              </div>
               <div class="photo-dots">
                 <span class="pdot ${frontPhoto ? "done" : ""}">Front ${frontPhoto ? "OK" : "-"}</span>
                 <span class="pdot ${backPhoto ? "done" : ""}">Back ${backPhoto ? "OK" : "-"}</span>
@@ -1865,7 +2042,16 @@
     };
   });
 
-  document.getElementById("matchHostCountry").onchange = renderHQTab;
+  document.getElementById("matchHostCountry").onchange = renderMatchCentreTab;
+  document.querySelectorAll("#tournamentHubPills .pill").forEach((b) => {
+    b.onclick = () => { state.activeTournamentTab = b.dataset.cup; saveState(); renderWorldCupTab(); };
+  });
+  document.getElementById("btnRestSquad").onclick = () => {
+    const cc = state.activeSquadCountry;
+    (state.playersByCountry[cc] || []).forEach((p) => { p.fatigue = 0; if (p.form === "COLD") p.form = "NORMAL"; });
+    saveState(); renderPlayersTab();
+    showToast("Poora squad rest hokar 100% fresh ho gaya!");
+  };
   document.getElementById("btnPlayMatch").onclick = playQuickMatch;
 
   document.getElementById("wcHostSelect").onchange = (e) => {
@@ -2258,9 +2444,9 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: 13, state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: 14, state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v13_backup.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v14_backup.json"; a.click();
     showToast("Full backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
@@ -2276,8 +2462,10 @@
   }
 
   function renderAll() {
+    if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
     safeRun(updateHeader);
     safeRun(renderHQTab);
+    safeRun(renderSeriesTabWrapper);
     safeRun(renderWorldCupTab);
     safeRun(renderACLTab);
     safeRun(renderRankingsTab);

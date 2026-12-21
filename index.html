@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v13 — 23-Player Official Squad (Top 11 Playing XI), Field Setup & Cloud Sync</title>
-  <link rel="stylesheet" href="./style.css?v=13" />
+  <title>ABRISTAN Cricket HQ v14 — Board HQ, Match Centre, Series Pact & 5 Tournaments</title>
+  <link rel="stylesheet" href="./style.css?v=14" />
 </head>
 <body>
 
@@ -68,17 +68,55 @@
 <main>
   <div class="diagnostic-alert" id="bootWarning"></div>
 
-  <!-- TAB 1: HQ & MATCH CENTER -->
+  <!-- TAB 1: DEDICATED HQ (BOARD OFFICE, TROPHY CABINET, AI OFFERS & FINANCE) -->
   <section id="tab-hq" class="tab-panel active">
-    <div class="kpi-grid">
+    <div class="kpi-grid hq-kpi-6">
       <div class="kpi-box"><div class="k-label">TEST Rank</div><div class="k-val gold" id="kpiTestRank">#25</div><div class="k-sub">ABRISTAN</div></div>
       <div class="kpi-box"><div class="k-label">ODI Rank</div><div class="k-val gold" id="kpiOdiRank">#25</div><div class="k-sub">ABRISTAN</div></div>
       <div class="kpi-box"><div class="k-label">T20I Rank</div><div class="k-val gold" id="kpiT20Rank">#25</div><div class="k-sub">ABRISTAN</div></div>
-      <div class="kpi-box"><div class="k-label">Matches Logged</div><div class="k-val green" id="kpiTotalMatches">0</div><div class="k-sub">Record Book</div></div>
+      <div class="kpi-box"><div class="k-label">Board Fund</div><div class="k-val green" id="kpiFundVal">555M</div><div class="k-sub">Dinar</div></div>
+      <div class="kpi-box"><div class="k-label">Trophies</div><div class="k-val gold" id="kpiTrophies">0</div><div class="k-sub">Cabinet</div></div>
+      <div class="kpi-box"><div class="k-label">Matches</div><div class="k-val blue" id="kpiTotalMatches">0</div><div class="k-sub">Logged</div></div>
     </div>
 
     <div class="card">
-      <div class="section-title"><span>International Match Center (Live Milestone Commentary)</span></div>
+      <div class="section-title">
+        <span>Active Signed Series &amp; Tours</span>
+        <button class="btn btn-primary btn-sm" id="btnHqGoMatch" type="button">Open Match Centre</button>
+      </div>
+      <div id="hqActiveSeriesBox"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>Incoming Foreign Board Tour Offers (Inbox)</span>
+        <button class="btn btn-gold btn-sm" id="btnRefreshOffers" type="button">Refresh Offers</button>
+      </div>
+      <div id="hqOffersInbox"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span>ABRISTAN Trophy Cabinet &amp; Olympic Medals</span></div>
+      <div id="hqTrophyCabinet"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span>Board Finance Ledger (Sponsor Fees &amp; Prize Payouts)</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Description</th><th>Amount</th></tr></thead>
+          <tbody id="hqFinanceBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: DEDICATED MATCH CENTRE -->
+  <section id="tab-match" class="tab-panel">
+    <div id="matchSeriesQuickBanner"></div>
+
+    <div class="card">
+      <div class="section-title"><span>International Match Centre (Quick Match Launcher)</span></div>
       <div class="form-grid">
         <div class="field">
           <label>Format</label>
@@ -98,11 +136,25 @@
     <div class="card" id="liveMatchContainer"></div>
   </section>
 
+  <!-- TAB 3: SERIES CREATION & FOREIGN COUNTRY TOUR OFFER STUDIO -->
+  <section id="tab-series" class="tab-panel">
+    <div id="seriesStudioContainer"></div>
+  </section>
+
   <!-- TAB 2: 24-TEAM WORLD CUP (HOST SELECT + 4x6 GROUPS -> SUPER 12 (4x3) -> QF -> SF -> FINAL) -->
   <section id="tab-worldcup" class="tab-panel">
+    <div class="pill-row" id="tournamentHubPills">
+      <button class="pill active" data-cup="ODIWC" type="button">ODI World Cup</button>
+      <button class="pill" data-cup="T20WC" type="button">T20 World Cup</button>
+      <button class="pill" data-cup="OLYMPICS" type="button">Olympics Games</button>
+      <button class="pill" data-cup="ASSOCIATE" type="button">Associate Cup</button>
+      <button class="pill" data-cup="CHAMPIONS" type="button">Champions Trophy</button>
+    </div>
+
+    <div id="odiWorldCupPanel">
     <div class="card">
       <div class="section-title">
-        <span>24-Team World Cup</span>
+        <span>24-Team ODI World Cup</span>
         <span class="gold" id="wcStageBadge" style="font-size:0.75rem;"></span>
       </div>
       <div class="form-grid">
@@ -143,6 +195,9 @@
       <div class="section-title"><span>Stage 3: Knockouts (Quarter-Finals -> Semi-Finals -> Final)</span></div>
       <div id="wcKnockoutsBox"></div>
     </div>
+    </div>
+
+    <div id="extraTournamentBox" style="display:none;"></div>
   </section>
 
   <!-- TAB 3: DEDICATED ACL T10 (AUCTION, SCHEDULE, POINTS TABLE/RANKINGS, RECORDS) -->
@@ -211,6 +266,7 @@
       <span>Squads (TEST · ODI · T20I) & Full Front/Back Photos</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <select id="squadCountrySelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
+        <button class="btn btn-sm" id="btnRestSquad" title="Reset Fatigue for all Squad Players">Rest Squad</button>
         <button class="btn btn-green btn-sm" id="btnDownloadSquadPDF">Download Squad PDF</button>
         <button class="btn btn-gold btn-sm" id="btnAddPlayer">+ Create New Player</button>
         <button class="btn btn-danger btn-sm" id="btnDeleteAllSquad">Delete Squad</button>
@@ -533,10 +589,12 @@
 </div>
 
 <nav class="bottom-nav">
-  <button class="nav-btn active" data-tab="tab-hq">HQ/Match</button>
-  <button class="nav-btn" data-tab="tab-worldcup">World Cup</button>
+  <button class="nav-btn active" data-tab="tab-hq">HQ</button>
+  <button class="nav-btn" data-tab="tab-match">Match</button>
+  <button class="nav-btn" data-tab="tab-series">Series</button>
+  <button class="nav-btn" data-tab="tab-worldcup">Cups</button>
   <button class="nav-btn" data-tab="tab-acl">ACL T10</button>
-  <button class="nav-btn" data-tab="tab-rankings">Rankings</button>
+  <button class="nav-btn" data-tab="tab-rankings">Ranks</button>
   <button class="nav-btn" data-tab="tab-records">Records</button>
   <button class="nav-btn" data-tab="tab-players">Squads</button>
   <button class="nav-btn" data-tab="tab-kits">Kits</button>
@@ -549,23 +607,24 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 9 v13 files are uploaded together).";
+      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 10 v14 files are uploaded together).";
     }
   });
 </script>
-<script src="./abristan_data.js?v=13"></script>
-<script src="./asset_db.js?v=13"></script>
-<script src="./cloud_sync.js?v=13"></script>
-<script src="./match_engine.js?v=13"></script>
-<script src="./pdf_export.js?v=13"></script>
-<script src="./live_match_ui.js?v=13"></script>
-<script src="./app.js?v=13"></script>
+<script src="./abristan_data.js?v=14"></script>
+<script src="./asset_db.js?v=14"></script>
+<script src="./cloud_sync.js?v=14"></script>
+<script src="./match_engine.js?v=14"></script>
+<script src="./pdf_export.js?v=14"></script>
+<script src="./live_match_ui.js?v=14"></script>
+<script src="./tournaments_series.js?v=14"></script>
+<script src="./app.js?v=14"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 9 v13 files (index.html, style.css, abristan_data.js, asset_db.js, cloud_sync.js, match_engine.js, pdf_export.js, live_match_ui.js, app.js) are uploaded in the same root folder, then hard-refresh.";
+      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 10 v14 files (index.html, style.css, abristan_data.js, asset_db.js, cloud_sync.js, match_engine.js, pdf_export.js, live_match_ui.js, tournaments_series.js, app.js) are uploaded in the same root folder, then hard-refresh.";
     }
   });
 </script>
