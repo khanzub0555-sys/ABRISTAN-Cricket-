@@ -166,9 +166,9 @@ tr.elim-row { border-left: 3px solid var(--red); opacity: 0.72; }
 .bottom-nav {
   position: fixed; bottom: 0; left: 0; right: 0;
   background: rgba(8, 18, 34, 0.98); border-top: 1px solid var(--border);
-  display: grid; grid-template-columns: repeat(5, 1fr); z-index: 60; backdrop-filter: blur(10px);
+  display: flex; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; z-index: 60; backdrop-filter: blur(10px);
 }
-@media (min-width: 720px) { .bottom-nav { grid-template-columns: repeat(10, 1fr); } body { padding-bottom: 64px; } }
+@media (min-width: 720px) { .bottom-nav { display: grid; grid-template-columns: repeat(11, 1fr); overflow-x: visible; } body { padding-bottom: 64px; } }
 .nav-btn {
   background: transparent; border: none; color: var(--muted); padding: 8px 2px;
   font-size: 0.67rem; font-weight: 700; cursor: pointer; border-top: 2px solid transparent;
@@ -1929,3 +1929,126 @@ body.match-arena-open {
 .trec-lbl { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
 .trec-val { font-size: 0.92rem; font-weight: 900; color: #facc15; margin-top: 2px; }
 .trec-sub { font-size: 0.67rem; color: #94a3b8; margin-top: 2px; }
+
+/* Series Multi-Team Knockout Stage Builder (TBA vs TBA) & Points Table Header */
+.ser-ko-builder-box {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 11px;
+  background: linear-gradient(160deg, rgba(234, 179, 8, 0.10), rgba(14, 29, 51, 0.92));
+  border: 1px solid rgba(234, 179, 8, 0.42);
+}
+.ser-ko-row {
+  border-color: rgba(234, 179, 8, 0.35);
+  background: #061224;
+}
+.ser-mnum.ko {
+  background: linear-gradient(135deg, #eab308, #f97316);
+  color: #09111d;
+  font-size: 0.62rem;
+  padding: 4px 2px;
+}
+.ser-ko-tba {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+.ser-ko-tba b { color: #fef08a; letter-spacing: 0.3px; }
+.ser-ko-tba span { font-size: 0.64rem; }
+.ser-ko-venue-sel {
+  width: 100%;
+  background: #050e1c;
+  color: #fff;
+  border: 1px solid rgba(234, 179, 8, 0.35);
+  border-radius: 7px;
+  padding: 5px 7px;
+  font-size: 0.72rem;
+}
+@media (max-width: 560px) {
+  .ser-ko-venue-sel { grid-column: 1 / 4; }
+}
+.ser-tba-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  background: rgba(234, 179, 8, 0.18);
+  color: #fde047;
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  white-space: nowrap;
+}
+.ser-pt-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.75rem;
+  margin: 8px 0 5px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ser-fix-row.ko-fix {
+  border-left: 3px solid var(--gold);
+  background: rgba(234, 179, 8, 0.06);
+}
+
+/* v1.01.17: Clean 11-Tab Bottom Nav, HQ Gender/Country Switcher, Milestones Achievements & Custom Knockout Editor */
+.bottom-nav .nav-btn { flex: 0 0 auto; min-width: 66px; padding: 9px 6px; white-space: nowrap; }
+@media (min-width: 720px) { .bottom-nav .nav-btn { min-width: 0; padding: 9px 2px; } }
+
+.hq-switch-card {
+  background: linear-gradient(135deg, rgba(15, 61, 122, 0.45), rgba(14, 29, 51, 0.96));
+  border: 1px solid rgba(234, 179, 8, 0.48);
+  padding: 11px 12px;
+}
+.hq-switch-row {
+  display: flex; justify-content: space-between; align-items: center;
+  flex-wrap: wrap; gap: 8px; margin-bottom: 9px;
+}
+.hq-gender-btns { display: flex; gap: 6px; }
+.hq-gender-btns .pill { margin: 0; }
+.hq-country-row {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08);
+}
+
+/* Achievements Cards */
+.ach-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 9px;
+}
+.ach-card {
+  background: #071325; border: 1px solid var(--border); border-radius: 11px; padding: 10px;
+}
+.ach-card.unlocked {
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.16), #07162b);
+  border-color: #10b981;
+}
+.ach-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ach-cat { font-size: 0.63rem; font-weight: 800; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.4px; }
+.ach-tier {
+  font-size: 0.6rem; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16); color: #cbd5e1;
+}
+.ach-card.unlocked .ach-tier { background: #10b981; color: #052e16; }
+.ach-tier.gold { background: rgba(234, 179, 8, 0.22); color: #facc15; }
+.ach-tier.platinum { background: rgba(168, 85, 247, 0.25); color: #e9d5ff; }
+
+/* Custom Knockout Match Editor Card */
+.ser-ko-edit-card {
+  background: #061224; border: 1px solid rgba(234, 179, 8, 0.35);
+  border-radius: 9px; padding: 7px 8px; display: flex; flex-direction: column; gap: 6px;
+}
+.ser-ko-edit-top {
+  display: flex; align-items: center; gap: 6px;
+}
+.ser-ko-lbl-in {
+  flex: 1; min-width: 110px; background: #050e1c; color: #fef08a; font-weight: 800;
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px; font-size: 0.74rem;
+}
+.ser-ko-edit-bot {
+  display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center;
+}
+@media (max-width: 560px) { .ser-ko-edit-bot { grid-template-columns: 1fr; } }

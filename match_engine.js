@@ -1,4 +1,4 @@
-// File: match_engine.js (v1.01.16 — Real 5-Day Test, Lag-Free 100+ Overs, Extras/Maidens/FOW/Partnerships/Phases & Fielding/WK Stats)
+// File: match_engine.js (v1.01.17 — Real 5-Day Test, Lag-Free 100+ Overs, Extras/Maidens/FOW/Partnerships/Phases & Fielding/WK Stats)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -245,7 +245,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         runs: 0, balls: 0, fours: 0, sixes: 0, out: false, howOut: "NOT OUT",
         priorRuns, targetCareerM: nextMilestone(priorRuns, RUN_MILESTONES),
         nearCareerWarned: false, hitCareerDone: false,
-        near50Warned: false, hit50: false, near100Warned: false, hit100: false
+        near50Warned: false, hit50: false, ballsTo50: 0, near100Warned: false, hit100: false, ballsTo100: 0
       };
     });
 
@@ -459,10 +459,16 @@ window.AbristanHQ = window.AbristanHQ || {};
     const allBowls = session.innings.flatMap((i) => i.bowlers).sort((a, b) => (b.wickets - a.wickets) || (a.runs - b.runs));
     if (allBowls[0] && allBowls[0].wickets >= 4 && (!allBats[0] || allBats[0].runs < 85)) {
       session.motm = allBowls[0].name + " (" + allBowls[0].wickets + "/" + allBowls[0].runs + ")";
+      session.motmPlayerId = allBowls[0].id || null;
+      session.motmPlayerName = allBowls[0].name || "";
     } else if (allBats[0]) {
       session.motm = allBats[0].name + " (" + allBats[0].runs + " off " + allBats[0].balls + "b)";
+      session.motmPlayerId = allBats[0].id || null;
+      session.motmPlayerName = allBats[0].name || "";
     } else {
       session.motm = "-";
+      session.motmPlayerId = null;
+      session.motmPlayerName = "";
     }
   }
 
@@ -561,7 +567,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (session.currentInningsIdx === 1) {
         const lead = session.innings[0].runs - session.innings[1].runs;
         if (lead >= 200) {
-          if (team1Code === "ABR" && !session.skipInteractiveDecisions) {
+          if (team1Code === (session.userCode || "ABR") && !session.skipInteractiveDecisions) {
             tm.awaitingFollowOn = true;
             session.status = "FOLLOW_ON_DECISION";
             return { inningsEnded: true, matchEnded: false, awaitingFollowOn: true };
@@ -649,7 +655,7 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   function shouldAIDeclare(session, inn) {
-    if (session.format !== "TEST" || inn.teamCode === "ABR" || session.currentInningsIdx >= 3) return false;
+    if (session.format !== "TEST" || inn.teamCode === (session.userCode || "ABR") || session.currentInningsIdx >= 3) return false;
     if (inn.balls % 6 !== 0) return false;
     const remBalls = TEST_MATCH_BALLS - session.testMeta.totalMatchBalls;
     if (session.currentInningsIdx === 0) {
@@ -885,14 +891,16 @@ window.AbristanHQ = window.AbristanHQ || {};
           commLine = inn.oversText + " ov — Dot ball. " + bowler.name + " beats " + cur.name + ".";
           inn.commentary.unshift({ type: "", text: commLine });
         }
-        if (!cur.hit50 && cur.runs >= 50) {
-          cur.hit50 = true;
-          inn.commentary.unshift({ type: "milestone-hit", text: "[FIFTY] " + cur.name + " reaches 50 (" + cur.runs + " off " + cur.balls + ")!" });
-        }
-        if (!cur.hit100 && cur.runs >= 100) {
-          cur.hit100 = true;
-          inn.commentary.unshift({ type: "milestone-hit", text: "[CENTURY] " + cur.name + " scores 100 (" + cur.runs + " off " + cur.balls + ")!" });
-        }
+      }
+      if (!cur.hit50 && cur.runs >= 50) {
+        cur.hit50 = true;
+        cur.ballsTo50 = cur.balls;
+        if (!fast) inn.commentary.unshift({ type: "milestone-hit", text: "[FIFTY] " + cur.name + " reaches 50 (" + cur.runs + " off " + cur.balls + "b)!" });
+      }
+      if (!cur.hit100 && cur.runs >= 100) {
+        cur.hit100 = true;
+        cur.ballsTo100 = cur.balls;
+        if (!fast) inn.commentary.unshift({ type: "milestone-hit", text: "[CENTURY] " + cur.name + " scores 100 (" + cur.runs + " off " + cur.balls + "b)!" });
       }
 
       if (runs % 2 === 1) [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
@@ -960,11 +968,13 @@ window.AbristanHQ = window.AbristanHQ || {};
     };
   }
 
-  function createLiveSession({ format, teamA, teamB, squadA, squadB, stadium, skipXISelection, seriesContext, tournamentContext, aclContext, matchLabel, showIntro }) {
+  function createLiveSession({ format, teamA, teamB, squadA, squadB, stadium, skipXISelection, seriesContext, tournamentContext, aclContext, matchLabel, showIntro, userCode }) {
     const tossWinner = Math.random() < 0.5 ? teamA : teamB;
     const wantIntro = showIntro !== false && !skipXISelection;
+    const activeUserCode = aclContext ? aclContext.userTeamId : (userCode || (teamA && teamA.code) || "ABR");
     const session = {
       id: "LIVE_" + Date.now(),
+      userCode: activeUserCode,
       matchLabel: matchLabel || (seriesContext ? seriesContext.seriesName : (tournamentContext ? tournamentContext.badge : (aclContext ? "ACL T10" : "INTERNATIONAL MATCH"))),
       seriesContext: seriesContext || null,
       tournamentContext: tournamentContext || null,
@@ -979,7 +989,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       tossWinnerName: tossWinner.name,
       tossDecision: null,
       toss: "",
-      status: wantIntro ? "INTRO" : (tossWinner.code === (aclContext ? aclContext.userTeamId : "ABR") ? "TOSS_DECISION" : "SELECT_XI"),
+      status: wantIntro ? "INTRO" : (tossWinner.code === activeUserCode ? "TOSS_DECISION" : "SELECT_XI"),
       testMeta: format === "TEST" ? {
         day: 1, maxDays: TEST_MAX_DAYS, dayBalls: 0, dayMaxBalls: TEST_DAY_BALLS,
         totalMatchBalls: 0, maxMatchBalls: TEST_MATCH_BALLS, session: 1,
@@ -993,7 +1003,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       recorded: false
     };
 
-    if (!wantIntro && tossWinner.code !== (aclContext ? aclContext.userTeamId : "ABR")) {
+    if (!wantIntro && tossWinner.code !== activeUserCode) {
       const dec = (stadium.pitch.dew >= 7 && format !== "TEST") ? "Bowl" : (Math.random() < 0.52 ? "Bat" : "Bowl");
       setTossDecision(session, dec, !!skipXISelection);
     }
@@ -1007,7 +1017,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   function proceedFromIntro(session) {
     if (!session || session.status !== "INTRO") return session;
-    const userCode = session.aclContext ? session.aclContext.userTeamId : "ABR";
+    const userCode = session.userCode || (session.aclContext ? session.aclContext.userTeamId : "ABR");
     if (session.tossWinnerCode === userCode) {
       session.status = "TOSS_DECISION";
     } else {
@@ -1109,6 +1119,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       winner: session.winner,
       summary: session.summary,
       motm: session.motm,
+      motmPlayerId: session.motmPlayerId || null,
+      motmPlayerName: session.motmPlayerName || "",
       matchLabel: session.matchLabel || ""
     };
   }
@@ -1135,8 +1147,9 @@ window.AbristanHQ = window.AbristanHQ || {};
     playBall, simOvers, autoFillBowlingPlan, getBowlerOverCap, isBowlerEligible,
     toRecordableResult, simulateMatch,
 
-    createWorldCupState(countries, hostCode, excludedCode, format) {
-      const safeEx = excludedCode === hostCode ? (countries.find((c) => c.code !== hostCode && c.code !== "ABR")?.code || "HKG") : excludedCode;
+    createWorldCupState(countries, hostCode, excludedCode, format, userCode) {
+      const uCode = userCode || "ABR";
+      const safeEx = excludedCode === hostCode ? (countries.find((c) => c.code !== hostCode && c.code !== uCode)?.code || "HKG") : excludedCode;
       const sorted = [...countries].sort((a, b) => (b.ratings[format] || 0) - (a.ratings[format] || 0));
       const teams24 = sorted.filter((c) => c.code !== safeEx).slice(0, 24);
       const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -1147,7 +1160,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         const tList = [];
         for (let k = 0; k < 6; k++) tList.push(ordered[gIdx + k * 4]);
         const table = tList.map((t) => ({
-          code: t.code, name: t.name, isHost: t.code === hostCode, isUser: t.code === "ABR",
+          code: t.code, name: t.name, isHost: t.code === hostCode, isUser: t.code === uCode,
           p: 0, w: 0, l: 0, pts: 0, rf: 0, of: 0, ra: 0, oa: 0, nrr: 0
         }));
         const fixtures = [];

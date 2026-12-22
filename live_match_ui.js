@@ -1,4 +1,4 @@
-// File: live_match_ui.js (v1.01.16 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
+// File: live_match_ui.js (v1.01.17 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -261,7 +261,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     ctx.drawImage(bgCanvas, 0, 0, W, H);
 
     const batX = 180, batY = 112;
-    if (selectedShot && (inn.teamCode === "ABR" || inn.teamCode.startsWith("ACL"))) {
+    if (selectedShot) {
       const hand = isLHB ? "LHB" : "RHB";
       const targetShot = HQ.BATTING_SHOT_MAPS[hand].shots.find((s) => String(s.num) === String(selectedShot));
       if (targetShot) {
@@ -580,7 +580,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       const st = appState.stadiums.find((s) => s.id === session.stadium.id) || session.stadium;
       const sortedCodes = [session.teamA.code, session.teamB.code].sort();
       const h2h = appState.h2h[sortedCodes[0] + "_" + sortedCodes[1] + "_" + fmt];
-      const abrPlayers = appState.playersByCountry["ABR"] || [];
+      const uCodeRec = session.userCode || (appState && appState.controlledCountry) || "ABR";
+      const abrPlayers = appState.playersByCountry[uCodeRec] || [];
       const getR = (p) => (p.career && p.career[fmt]) ? p.career[fmt].runs : 0;
       const getHS = (p) => (p.career && p.career[fmt]) ? p.career[fmt].hs : 0;
       const getW = (p) => (p.career && p.career[fmt]) ? p.career[fmt].wickets : 0;
@@ -704,9 +705,10 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   function renderSelectXIScreen({ overlay, container, session, appState, DB, onStateChanged, onMatchFinished, showToast }) {
     const fmt = (session.format === "TEST" || session.format === "ODI" || session.format === "T20I") ? session.format : "ODI";
+    const activeUC = session.userCode || (appState && appState.controlledCountry) || "ABR";
     const rawPool = session.aclContext
       ? (session.squadA || [])
-      : ((appState.playersByCountry && appState.playersByCountry["ABR"]) || session.squadA || []);
+      : ((appState.playersByCountry && appState.playersByCountry[activeUC] && appState.playersByCountry[activeUC].length) ? appState.playersByCountry[activeUC] : (session.squadA || []));
     const pool = [...rawPool].sort((a, b) => {
       const oa = (a.orderByFormat && typeof a.orderByFormat[fmt] === "number") ? a.orderByFormat[fmt] : 999;
       const ob = (b.orderByFormat && typeof b.orderByFormat[fmt] === "number") ? b.orderByFormat[fmt] : 999;
@@ -846,7 +848,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       const bench = pool.filter((p) => !xiDraftIds.includes(p.id));
       // Also persist user's chosen XI flags for this format so next match remembers it!
       if (!session.aclContext && (fmt === "TEST" || fmt === "ODI" || fmt === "T20I")) {
-        const abrList = appState.playersByCountry["ABR"] || [];
+        const abrList = appState.playersByCountry[activeUC] || [];
         let benchOrd = 12;
         abrList.forEach((pl) => {
           if (!pl.xiByFormat) pl.xiByFormat = { TEST: !!pl.inXI, ODI: !!pl.inXI, T20I: !!pl.inXI };
@@ -963,7 +965,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "<button class=\"lc-mini-btn danger\" id=\"btnArenaExit\" type=\"button\">Exit</button></div></div>"
         + "<div class=\"lc-toss-center\"><div class=\"lc-toss-card\">"
         + "<div class=\"gold\" style=\"font-size:0.82rem;font-weight:800;letter-spacing:0.6px;\">OFFICIAL COIN TOSS</div>"
-        + "<h2 style=\"margin:6px 0;\">ABRISTAN Won The Toss!</h2>"
+        + "<h2 style=\"margin:6px 0;\">" + session.tossWinnerName + " Won The Toss!</h2>"
         + "<div class=\"muted\" style=\"font-size:0.78rem;margin-bottom:14px;\">"
         + session.stadium.name + ", " + session.stadium.city + "<br/>"
         + "Pitch: Bat " + session.stadium.pitch.batting + "/10 · Pace " + session.stadium.pitch.pace + "/10 · Spin " + session.stadium.pitch.spin + "/10 · Dew " + session.stadium.pitch.dew + "/10<br/>"
@@ -998,7 +1000,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "<div class=\"lc-tb-right\"><button class=\"lc-mini-btn danger\" id=\"btnArenaExit\" type=\"button\">Exit</button></div></div>"
         + "<div class=\"lc-toss-center\"><div class=\"lc-toss-card\">"
         + "<div class=\"gold\" style=\"font-size:0.84rem;font-weight:800;\">ICC TEST FOLLOW-ON RULE (200+ RUN LEAD)</div>"
-        + "<h2 style=\"margin:8px 0;\">ABRISTAN Lead by " + lead + " Runs!</h2>"
+        + "<h2 style=\"margin:8px 0;\">" + session.innings[0].team + " Lead by " + lead + " Runs!</h2>"
         + "<div class=\"muted\" style=\"font-size:0.78rem;margin-bottom:14px;line-height:1.5;\">"
         + session.innings[0].team + ": <b>" + session.innings[0].runs + "/" + session.innings[0].wickets + (session.innings[0].declared ? "d" : "") + "</b> · "
         + session.innings[1].team + ": <b>" + session.innings[1].runs + "/" + session.innings[1].wickets + "</b><br/>"
@@ -1027,7 +1029,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     // 4. LIVE OR FINISHED 3-COLUMN LANDSCAPE BROADCAST ARENA
     const inn = curInn;
-    const userSideCode = session.aclContext ? session.aclContext.userTeamId : "ABR";
+    const userSideCode = session.userCode || (session.aclContext ? session.aclContext.userTeamId : "ABR");
     const isUserBatting = !isFinished && inn.teamCode === userSideCode;
     const isUserBowling = !isFinished && inn.bowlTeamCode === userSideCode;
 
@@ -1366,7 +1368,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (btnDeclare) {
       btnDeclare.onclick = () => {
         HQ.MatchEngine.declareInnings(session);
-        showToast("ABRISTAN Innings Declared at " + inn.runs + "/" + inn.wickets + "d!");
+        showToast(inn.team + " Innings Declared at " + inn.runs + "/" + inn.wickets + "d!");
         afterAction(null, false);
       };
     }

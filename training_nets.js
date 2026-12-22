@@ -1,4 +1,4 @@
-// File: training_nets.js (v1.01.16 — Full Team & Playing XI Batch Net Practice + Single Player Nets + Confidence & Form Meters)
+// File: training_nets.js (v1.01.17 — Full Team & Playing XI Batch Net Practice + Single Player Nets + Confidence & Form Meters)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -193,7 +193,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   function render({ container, state, saveState, showToast, onAfterUpdate }) {
     if (!container) return;
-    const cc = state.activeSquadCountry || "ABR";
+    const cc = state.activeSquadCountry || state.controlledCountry || "ABR";
     const roster = (state.playersByCountry[cc] || []);
     if (!roster.length) {
       container.innerHTML = '<div class="card muted" style="text-align:center;padding:18px;">Is country ka squad khali hai.</div>';
