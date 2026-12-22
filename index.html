@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v15 — Live Tournament Matches, Net Practice Lab & Non-Bowler Lock</title>
-  <link rel="stylesheet" href="./style.css?v=15" />
+  <title>ABRISTAN Cricket HQ v1.01.16 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
+  <link rel="stylesheet" href="./style.css?v=10116" />
 </head>
 <body>
 
@@ -13,8 +13,8 @@
     <div class="brand-wrap">
       <div class="brand-logo-box" id="headerBoardLogo">ACB</div>
       <div class="brand">
-        <h1>ABRISTAN CRICKET HQ</h1>
-        <p>Rank #25 Climb · 24-Team Super 12 WC · ACL Auction · Record Book</p>
+        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.16</span></h1>
+        <p>Zero-to-#1 Climb · TV Broadcast · 6-Team ACL · Team Nets · Record Book</p>
       </div>
     </div>
     <div class="header-actions">
@@ -52,7 +52,7 @@
       </div>
     </div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 10px;font-size:0.77rem;">
-      <label><input type="checkbox" id="cloudIncludeAssets" checked /> Include Photos &amp; Kits</label>
+      <label><input type="checkbox" id="cloudIncludeAssets" checked /> Include Flag, Gear &amp; 3 Jerseys (7 Slots)</label>
       <label><input type="checkbox" id="cloudAutoSync" /> Auto-Sync after every Match</label>
     </div>
     <div class="cloud-status-line" id="cloudStatusText">Offline Auto-Save (LocalStorage + IndexedDB): Active</div>
@@ -238,14 +238,18 @@
       </div>
     </div>
 
-    <div class="row-2">
+    <div class="rank-3-grid">
       <div class="card">
-        <div class="section-title"><span>Top 10 Batters</span></div>
-        <div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>Runs</th><th>Skill</th></tr></thead><tbody id="topBatRankBody"></tbody></table></div>
+        <div class="section-title"><span>Top 15 Batters Ranking</span></div>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>Runs</th><th>Pts</th></tr></thead><tbody id="topBatRankBody"></tbody></table></div>
       </div>
       <div class="card">
-        <div class="section-title"><span>Top 10 Bowlers</span></div>
-        <div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>Wkts</th><th>Skill</th></tr></thead><tbody id="topBowlRankBody"></tbody></table></div>
+        <div class="section-title"><span>Top 15 Bowlers Ranking</span></div>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>Wkts</th><th>Pts</th></tr></thead><tbody id="topBowlRankBody"></tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="section-title"><span>Top 15 All-Rounders Ranking</span></div>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>R / W</th><th>Pts</th></tr></thead><tbody id="topArRankBody"></tbody></table></div>
       </div>
     </div>
   </section>
@@ -255,7 +259,8 @@
     <div class="card">
       <div class="section-title"><span>Universal Record Book (All Formats · All Players · H2H · Venues)</span></div>
       <div class="pill-row" id="recSubPills">
-        <button class="pill active" data-sub="CAREER">Player Career</button>
+        <button class="pill active" data-sub="CAREER">Career Mode (Bat/Bowl/Fld/WK)</button>
+        <button class="pill" data-sub="TEAMREC">Team Records (14+ &amp; Pships)</button>
         <button class="pill" data-sub="H2H">Head-to-Head</button>
         <button class="pill" data-sub="STADIUMS">Stadium Records</button>
         <button class="pill" data-sub="HISTORY">Match History</button>
@@ -264,60 +269,55 @@
     </div>
   </section>
 
-  <!-- TAB 6: SQUADS — 3 FORMAT SECTIONS (TEST / ODI / T20I) + FRONT/BACK PLAYER PHOTOS -->
+  <!-- TAB 6: CLEAN SQUADS LIST (PERMANENT LOCKED BATTING ORDER + TEAM NET PRACTICE — NO HEAVY PHOTOS) -->
   <section id="tab-players" class="tab-panel">
     <div class="section-title">
-      <span>Squads (TEST · ODI · T20I) & Full Front/Back Photos</span>
+      <span>Squad Lineup (Locked Batting Order · Team Nets)</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <select id="squadCountrySelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
+        <button class="btn btn-gold btn-sm" id="btnAutoSortOrder" title="Sort Playing XI by Role & Batting Rating">Auto Order XI</button>
         <button class="btn btn-sm" id="btnRestSquad" title="Reset Fatigue for all Squad Players">Rest Squad</button>
-        <button class="btn btn-primary btn-sm" id="btnResetDefault23" title="Apply Official 23-Player ABRISTAN Squad (Top 11 Playing XI)">Apply 23 Squad</button>
-        <button class="btn btn-green btn-sm" id="btnDownloadSquadPDF">Download Squad PDF</button>
-        <button class="btn btn-gold btn-sm" id="btnAddPlayer">+ Create New Player</button>
+        <button class="btn btn-primary btn-sm" id="btnResetDefault23" title="Apply Official 23-Player ABRISTAN Squad">Apply 23 Squad</button>
+        <button class="btn btn-green btn-sm" id="btnDownloadSquadPDF">Squad PDF</button>
+        <button class="btn btn-gold btn-sm" id="btnAddPlayer">+ New Player</button>
         <button class="btn btn-danger btn-sm" id="btnDeleteAllSquad">Delete Squad</button>
       </div>
     </div>
 
     <div class="pill-row" id="squadFormatPills">
-      <button class="pill active" data-format="ALL">All 3 Sections</button>
+      <button class="pill active" data-format="ODI">ODI Squad</button>
       <button class="pill" data-format="TEST">TEST Squad</button>
-      <button class="pill" data-format="ODI">ODI Squad</button>
       <button class="pill" data-format="T20I">T20I Squad</button>
     </div>
 
     <div class="squad-xi-tabs tri" id="squadXITabs">
-      <button class="squad-xi-tab active" data-xiview="XI" id="tabBtnPlayingXI" type="button">Playing XI (Active)</button>
+      <button class="squad-xi-tab active" data-xiview="XI" id="tabBtnPlayingXI" type="button">Playing XI (Locked Order)</button>
       <button class="squad-xi-tab" data-xiview="BENCH" id="tabBtnBench" type="button">Out of XI / Bench</button>
-      <button class="squad-xi-tab" data-xiview="NETS" id="tabBtnNets" type="button">Net Practice</button>
+      <button class="squad-xi-tab" data-xiview="NETS" id="tabBtnNets" type="button">Team Net Practice</button>
     </div>
 
     <div class="squad-status-bar">
       <span id="squadCountText">TEST: <b>0</b> · ODI: <b>0</b> · T20I: <b>0</b></span>
-      <span class="muted">Har format me alag squad aur har player ki Front & Back photo save hogi</span>
+      <span class="muted">Ek baar #1–#11 order set kar dein — har match me wahi batting lineup automatic khulegi!</span>
     </div>
 
     <div id="squadSectionsContainer"></div>
   </section>
 
-  <!-- TAB 7: GLOBAL IDENTITY (1 UPLOAD = ALL FORMATS) + FORMAT-WISE KITS -->
+  <!-- TAB 7: LIGHTWEIGHT 7-SLOT UPLOADS ONLY (1 FLAG, 1 BAT, 1 BALL, 1 HELMET + 3 JERSEYS) -->
   <section id="tab-kits" class="tab-panel">
     <div class="card">
       <div class="section-title">
-        <span>National Identity (Same Across ALL Formats)</span>
-        <span class="muted">Flag, Symbol & Board Logo ek hi baar upload hoga</span>
+        <span>Core Identity &amp; Gear (4 Slots — Used Across All Formats)</span>
+        <span class="gold" style="font-size:0.72rem;">Lightweight · Auto-Compressed · No Heavy Uploads</span>
       </div>
       <div class="grid-assets" id="globalAssetsGrid"></div>
     </div>
 
     <div class="card">
       <div class="section-title">
-        <span>Format-Wise Playing Kit & Gear</span>
-        <span class="muted">Jersey, Helmet, Bat aur Ball har format ke alag</span>
-      </div>
-      <div class="pill-row" id="formatPills">
-        <button class="pill" data-format="TEST">TEST Kit</button>
-        <button class="pill active" data-format="ODI">ODI Kit</button>
-        <button class="pill" data-format="T20I">T20I Kit</button>
+        <span>3 Format Jerseys (TEST · ODI · T20I)</span>
+        <span class="muted" style="font-size:0.72rem;">Total sirf 7 uploads pure game me — zero lag!</span>
       </div>
       <div class="grid-assets" id="formatAssetsGrid"></div>
     </div>
@@ -344,172 +344,99 @@
       <button class="btn btn-sm" id="btnCloseModal" type="button">Close</button>
     </div>
 
-    <!-- 3 Clean Modal Sub-Tabs -->
     <div class="modal-subtabs" id="modalSubtabs">
-      <button class="modal-subtab-btn active" data-pane="pane-profile" type="button">1. Profile &amp; Photos</button>
+      <button class="modal-subtab-btn active" data-pane="pane-profile" type="button">1. Profile &amp; Skills</button>
       <button class="modal-subtab-btn" data-pane="pane-shotmap" type="button">2. Batting Shot Map (360°)</button>
       <button class="modal-subtab-btn" data-pane="pane-bowlmap" type="button">3. Bowling Skill Map</button>
     </div>
 
-    <!-- PANE 1: PROFILE & FORMAT FRONT/BACK PHOTOS -->
     <div class="modal-pane active" id="pane-profile">
-      <div class="modal-grid">
-        <div>
-          <div class="pill-row" id="modalFormatPills" style="margin-bottom:8px;justify-content:center;">
-            <button class="pill" data-format="TEST" type="button">TEST</button>
-            <button class="pill active" data-format="ODI" type="button">ODI</button>
-            <button class="pill" data-format="T20I" type="button">T20I</button>
-          </div>
+      <div class="pill-row" id="modalFormatPills" style="margin-bottom:8px;">
+        <button class="pill" data-format="TEST" type="button">TEST</button>
+        <button class="pill active" data-format="ODI" type="button">ODI</button>
+        <button class="pill" data-format="T20I" type="button">T20I</button>
+      </div>
+      <div class="muted" id="pCareerSummary" style="margin-bottom:10px;padding:8px 10px;background:#071325;border:1px solid var(--border);border-radius:9px;line-height:1.5;"></div>
 
-          <div class="dual-photo-grid">
-            <div class="photo-slot-col">
-              <div class="photo-slot-title"><span id="frontSlotFmtLabel">ODI</span> Front</div>
-              <div class="full-photo-frame" id="modalFrontFrame"><div class="placeholder">Upload Front Jersey Photo</div></div>
-              <div style="display:flex;gap:4px;">
-                <label class="file-label" for="modalFrontUpload">Upload Front</label>
-                <input type="file" id="modalFrontUpload" accept="image/*" />
-                <button class="btn btn-danger btn-sm" id="btnClearFrontPhoto" type="button">X</button>
-              </div>
-            </div>
-
-            <div class="photo-slot-col">
-              <div class="photo-slot-title"><span id="backSlotFmtLabel">ODI</span> Back</div>
-              <div class="full-photo-frame" id="modalBackFrame"><div class="placeholder">Upload Back (Name &amp; #)</div></div>
-              <div style="display:flex;gap:4px;">
-                <label class="file-label" for="modalBackUpload">Upload Back</label>
-                <input type="file" id="modalBackUpload" accept="image/*" />
-                <button class="btn btn-danger btn-sm" id="btnClearBackPhoto" type="button">X</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="photo-matrix" id="modalPhotoMatrix"></div>
-          <div class="muted" id="pCareerSummary" style="margin-top:9px;line-height:1.5;"></div>
+      <div class="row-2">
+        <div class="field"><label>Player Full Name</label><input type="text" id="pFullName" placeholder="e.g. Zubaid Khan" /></div>
+        <div class="field"><label>Age</label><input type="number" id="pAge" min="14" max="55" placeholder="e.g. 25" /></div>
+      </div>
+      <div class="row-2">
+        <div class="field"><label>Jersey Name</label><input type="text" id="pJerseyName" maxlength="16" placeholder="e.g. ZUBAID KHAN" /></div>
+        <div class="field"><label>Jersey Number (1-99)</label><input type="number" id="pJerseyNumber" min="1" max="99" placeholder="-" /></div>
+      </div>
+      <div class="row-2">
+        <div class="field">
+          <label>Primary Role</label>
+          <input type="text" id="pRole" list="roleOptions" placeholder="Batsman / Bowling Allrounder / Fast Bowler..." />
+          <datalist id="roleOptions">
+            <option value="Batsman"></option>
+            <option value="Opening Batter"></option>
+            <option value="Wicketkeeper"></option>
+            <option value="Batting Allrounder"></option>
+            <option value="Bowling Allrounder"></option>
+            <option value="Fast Bowler"></option>
+            <option value="Spin Bowler"></option>
+          </datalist>
         </div>
+        <div class="field"><label>City</label><input type="text" id="pCity" placeholder="Samayun City..." /></div>
+      </div>
+      <div class="row-2">
+        <div class="field"><label>Region</label><input type="text" id="pRegion" placeholder="Samayun / Paristan..." /></div>
+        <div class="field">
+          <label>Batting Hand</label>
+          <select id="pBattingHand">
+            <option value="RHB">Right-Handed Batter (RHB)</option>
+            <option value="LHB">Left-Handed Batter (LHB)</option>
+          </select>
+        </div>
+      </div>
+      <div class="row-2">
+        <div class="field">
+          <label>Bowling Role (8 Sub-Categories)</label>
+          <select id="pBowlingStyle">
+            <option value="None (Non-Bowler)">None (Non-Bowler)</option>
+            <option value="Right Arm Fast Medium">Right Arm Fast Medium</option>
+            <option value="Right Arm Fast">Right Arm Fast</option>
+            <option value="Left Arm Fast Medium">Left Arm Fast Medium</option>
+            <option value="Left Arm Fast">Left Arm Fast</option>
+            <option value="Right Arm Off Break">Right Arm Off Break</option>
+            <option value="Right Arm Leg Break">Right Arm Leg Break</option>
+            <option value="Left Arm Orthodox">Left Arm Orthodox</option>
+            <option value="Left Arm Wrist Spinner">Left Arm Wrist Spinner</option>
+          </select>
+        </div>
+        <div class="row-2" style="gap:6px;">
+          <div class="field"><label>BAT Skill</label><input type="number" id="pBatSkill" min="20" max="99" /></div>
+          <div class="field"><label>BWL Skill</label><input type="number" id="pBowlSkill" min="20" max="99" /></div>
+        </div>
+      </div>
 
-        <div>
-          <div class="row-2">
-            <div class="field"><label>Player Full Name</label><input type="text" id="pFullName" placeholder="e.g. Zubaid Khan" /></div>
-            <div class="field"><label>Age</label><input type="number" id="pAge" min="14" max="55" placeholder="e.g. 25" /></div>
-          </div>
-          <div class="row-2">
-            <div class="field"><label>Jersey Name (Back)</label><input type="text" id="pJerseyName" maxlength="16" placeholder="e.g. ZUBAID KHAN" /></div>
-            <div class="field"><label>Jersey Number (1-99)</label><input type="number" id="pJerseyNumber" min="1" max="99" placeholder="Pending (-)" /></div>
-          </div>
-          <div class="field">
-            <label>Primary Role</label>
-            <input type="text" id="pRole" list="roleOptions" placeholder="Batsman / Bowling Allrounder / Fast Bowler..." />
-            <datalist id="roleOptions">
-              <option value="Batsman"></option>
-              <option value="Opening Batter"></option>
-              <option value="Wicketkeeper"></option>
-              <option value="Batting Allrounder"></option>
-              <option value="Bowling Allrounder"></option>
-              <option value="Fast Bowler"></option>
-              <option value="Spin Bowler"></option>
-            </datalist>
-          </div>
-          <div class="row-2">
-            <div class="field">
-              <label>City</label>
-              <input type="text" id="pCity" list="cityOptions" placeholder="Samayun City / Madinat-Ul-Fatah..." />
-              <datalist id="cityOptions">
-                <option value="Samayun City"></option>
-                <option value="New Samayun"></option>
-                <option value="Shaan City"></option>
-                <option value="Abriyah"></option>
-                <option value="Zarah"></option>
-                <option value="Mohammaddan"></option>
-                <option value="Zayd"></option>
-                <option value="Saba"></option>
-                <option value="Koh-E-Qaf"></option>
-                <option value="Koh-e-Nidah"></option>
-                <option value="Madinat-Ul-Fatah"></option>
-                <option value="Al Noor City"></option>
-                <option value="Al Zahra"></option>
-                <option value="Arabian City"></option>
-                <option value="Zariz"></option>
-              </datalist>
-            </div>
-            <div class="field">
-              <label>Region</label>
-              <input type="text" id="pRegion" list="regionOptions" placeholder="Samayun / Paristan / Kohistan..." />
-              <datalist id="regionOptions">
-                <option value="Samayun"></option>
-                <option value="Paristan"></option>
-                <option value="Kohistan"></option>
-                <option value="Al Nooriz"></option>
-                <option value="Zanooriz"></option>
-              </datalist>
-            </div>
-          </div>
+      <div class="field" style="margin-bottom:4px;">
+        <label>Include in Formats:</label>
+        <div class="fmt-check-row">
+          <label><input type="checkbox" id="pFmtTEST" /> TEST</label>
+          <label><input type="checkbox" id="pFmtODI" /> ODI</label>
+          <label><input type="checkbox" id="pFmtT20I" /> T20I</label>
+        </div>
+      </div>
 
-          <!-- BATTING HAND + 8 EXACT BOWLING SUB-CATEGORIES -->
-          <div class="row-2">
-            <div class="field">
-              <label>Batting Hand (Shot Map)</label>
-              <select id="pBattingHand">
-                <option value="RHB">Right-Handed Batter (RHB)</option>
-                <option value="LHB">Left-Handed Batter (LHB)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Bowling Role (8 Sub-Categories)</label>
-              <select id="pBowlingStyle">
-                <option value="None (Non-Bowler)">None (Non-Bowler)</option>
-                <option value="Right Arm Fast Medium">Right Arm Fast Medium</option>
-                <option value="Right Arm Fast">Right Arm Fast</option>
-                <option value="Left Arm Fast Medium">Left Arm Fast Medium</option>
-                <option value="Left Arm Fast">Left Arm Fast</option>
-                <option value="Right Arm Off Break">Right Arm Off Break</option>
-                <option value="Right Arm Leg Break">Right Arm Leg Break</option>
-                <option value="Left Arm Orthodox">Left Arm Orthodox</option>
-                <option value="Left Arm Wrist Spinner">Left Arm Wrist Spinner</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="row-2">
-            <div class="field"><label>Batting Skill (20-99)</label><input type="number" id="pBatSkill" min="20" max="99" /></div>
-            <div class="field"><label>Bowling Skill (20-99)</label><input type="number" id="pBowlSkill" min="20" max="99" /></div>
-          </div>
-
-          <div class="field" style="margin-bottom:4px;">
-            <label>Include Player in Format Squads:</label>
-            <div class="fmt-check-row">
-              <label><input type="checkbox" id="pFmtTEST" /> TEST Squad</label>
-              <label><input type="checkbox" id="pFmtODI" /> ODI Squad</label>
-              <label><input type="checkbox" id="pFmtT20I" /> T20I Squad</label>
-            </div>
-          </div>
-
-          <div class="field" style="margin-bottom:6px;">
-            <label>Team Role for <b class="gold" id="modalRoleFmtLabel">ODI</b> Format:</label>
-            <div class="fmt-check-row">
-              <label><input type="checkbox" id="pInXI" /> Playing XI</label>
-              <label><input type="checkbox" id="pIsCaptain" /> Captain</label>
-              <label><input type="checkbox" id="pIsVC" /> Vice-Captain</label>
-            </div>
-          </div>
-
-          <div class="field">
-            <label>AI Photo Prompts (<span id="promptFmtLabel">ODI</span> — Front &amp; Back)</label>
-            <textarea id="pAIPrompt" rows="3" readonly></textarea>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;">
-              <button class="btn btn-sm" id="btnCopyFrontPrompt" type="button">Copy Front Prompt</button>
-              <button class="btn btn-sm" id="btnCopyBackPrompt" type="button">Copy Back Prompt</button>
-            </div>
-          </div>
+      <div class="field" style="margin-bottom:6px;">
+        <label>Role for <b class="gold" id="modalRoleFmtLabel">ODI</b> Format:</label>
+        <div class="fmt-check-row">
+          <label><input type="checkbox" id="pInXI" /> Playing XI</label>
+          <label><input type="checkbox" id="pIsCaptain" /> Captain</label>
+          <label><input type="checkbox" id="pIsVC" /> Vice-Captain</label>
         </div>
       </div>
     </div>
 
-    <!-- PANE 2: INTERACTIVE 360° BATTING SHOT MAP (RHB / LHB) -->
     <div class="modal-pane" id="pane-shotmap">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div>
           <b class="gold" id="shotMapHeading">Right-Handed Batter (RHB) — 360° Shot Map</b>
-          <div class="muted">RHB/LHB switch karte hi Off-Side &amp; Leg-Side automatically mirror ho jayega</div>
+          <div class="muted">RHB/LHB switch karte hi Off-Side &amp; Leg-Side mirror ho jayega</div>
         </div>
         <div style="display:flex;gap:6px;">
           <button class="pill active" id="btnHandRHB" type="button">RHB (Right)</button>
@@ -529,7 +456,6 @@
       </div>
     </div>
 
-    <!-- PANE 3: INTERACTIVE BOWLING ROLE & PITCH VARIATION SKILL MAP -->
     <div class="modal-pane" id="pane-bowlmap">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div>
@@ -561,7 +487,6 @@
       </div>
     </div>
 
-    <!-- SHARED MODAL FOOTER (Always Accessible) -->
     <div style="display:flex;gap:8px;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
       <button class="btn btn-danger" id="btnDeletePlayer" type="button">Delete Player</button>
       <button class="btn btn-primary" id="btnSavePlayer" type="button">Save Changes</button>
@@ -581,12 +506,12 @@
   </div>
 </div>
 
-<!-- IN-APP STADIUM & CITY RENAME MODAL -->
+<!-- IN-APP RENAME MODAL (STADIUMS & ACL TEAMS) -->
 <div class="modal-backdrop" id="renameVenueModal">
   <div class="dialog-modal">
-    <h3>Rename Stadium & City</h3>
-    <div class="field"><label>Stadium Name</label><input type="text" id="renameStadiumInput" /></div>
-    <div class="field"><label>City Name</label><input type="text" id="renameCityInput" /></div>
+    <h3 id="renameVenueModalTitle">Rename Stadium &amp; City</h3>
+    <div class="field"><label>Name</label><input type="text" id="renameVenueNameInput" /></div>
+    <div class="field"><label>City / Home</label><input type="text" id="renameVenueCityInput" /></div>
     <div class="dialog-actions" style="margin-top:12px;">
       <button class="btn" id="btnRenameCancel" type="button">Cancel</button>
       <button class="btn btn-gold" id="btnRenameSave" type="button">Save Name</button>
@@ -608,30 +533,32 @@
 </nav>
 
 <script>
-  // On-screen diagnostic catcher so no silent JS crash can ever hide
   window.addEventListener("error", function (e) {
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error:</b> " + (e.message || "Script error") + " (check all 11 v15 files are uploaded together).";
+      box.innerHTML = "<b>App Error (v1.01.16):</b> " + (e.message || "Script error") + " — verify all 14 files are uploaded in the same root folder.";
     }
   });
 </script>
-<script src="./abristan_data.js?v=15"></script>
-<script src="./asset_db.js?v=15"></script>
-<script src="./cloud_sync.js?v=15"></script>
-<script src="./match_engine.js?v=15"></script>
-<script src="./pdf_export.js?v=15"></script>
-<script src="./live_match_ui.js?v=15"></script>
-<script src="./tournaments_series.js?v=15"></script>
-<script src="./training_nets.js?v=15"></script>
-<script src="./app.js?v=15"></script>
+<script src="./flags.js?v=10116"></script>
+<script src="./abristan_data.js?v=10116"></script>
+<script src="./asset_db.js?v=10116"></script>
+<script src="./cloud_sync.js?v=10116"></script>
+<script src="./match_engine.js?v=10116"></script>
+<script src="./broadcast_ui.js?v=10116"></script>
+<script src="./acl_module.js?v=10116"></script>
+<script src="./pdf_export.js?v=10116"></script>
+<script src="./live_match_ui.js?v=10116"></script>
+<script src="./tournaments_series.js?v=10116"></script>
+<script src="./training_nets.js?v=10116"></script>
+<script src="./app.js?v=10116"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Old Cached Files:</b> Ensure all 11 v15 files (index.html, style.css, abristan_data.js, asset_db.js, cloud_sync.js, match_engine.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, app.js) are uploaded in the same root folder, then hard-refresh.";
+      box.innerHTML = "<b>Missing / Cached Files (v1.01.16):</b> Upload all 14 files (index.html, style.css, flags.js, abristan_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, app.js) in root folder and reload.";
     }
   });
 </script>

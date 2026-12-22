@@ -1,4 +1,4 @@
-// File: live_match_ui.js (v12 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
+// File: live_match_ui.js (v1.01.16 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -33,7 +33,84 @@ window.AbristanHQ = window.AbristanHQ || {};
   let timingDir = 1;
   let lastTimingBadge = "";
 
-  const photoCache = {};
+  // Offscreen static pitch/stadium cache so 100+ over matches redraw in <1ms (Zero Lag!)
+  let staticGroundCache = null;
+  let staticGroundCacheKey = "";
+  let scorecardSubMode = "BAT"; // "BAT" | "BOWL" | "SUMMARY"
+
+  function getStaticGroundCanvas(W, H, dpr, isLHB) {
+    const key = W + "x" + H + "@" + dpr + "_" + (isLHB ? "L" : "R");
+    if (staticGroundCache && staticGroundCacheKey === key) return staticGroundCache;
+    const off = document.createElement("canvas");
+    off.width = W * dpr;
+    off.height = H * dpr;
+    const ctx = off.getContext("2d");
+    ctx.scale(dpr, dpr);
+
+    ctx.fillStyle = "#06111f";
+    ctx.fillRect(0, 0, W, H);
+    ctx.beginPath();
+    ctx.ellipse(180, 142, 174, 134, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#0f2138";
+    ctx.fill();
+    ctx.strokeStyle = "#264066";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(180, 142, 160, 122, 0, 0, Math.PI * 2);
+    ctx.clip();
+    const grad = ctx.createRadialGradient(180, 142, 18, 180, 142, 164);
+    grad.addColorStop(0, "#1f7a42");
+    grad.addColorStop(1, "#124c2a");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(255,255,255,0.04)";
+    for (let sx = 12; sx < W; sx += 22) ctx.fillRect(sx, 0, 11, H);
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.ellipse(180, 142, 156, 118, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = "#f8fafc";
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.ellipse(180, 142, 90, 66, 0, 0, Math.PI * 2);
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = "rgba(255,255,255,0.40)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.font = "bold 9px system-ui, sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,0.82)";
+    ctx.textAlign = "center";
+    ctx.fillText(isLHB ? "LEG-SIDE" : "OFF-SIDE", 48, 18);
+    ctx.fillText(isLHB ? "OFF-SIDE" : "LEG-SIDE", 312, 18);
+
+    ctx.fillStyle = "#d9bc8c";
+    ctx.fillRect(171, 102, 18, 80);
+    ctx.strokeStyle = "#a38452";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(171, 102, 18, 80);
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(166, 112); ctx.lineTo(194, 112);
+    ctx.moveTo(166, 172); ctx.lineTo(194, 172);
+    ctx.stroke();
+
+    ctx.fillStyle = "#facc15";
+    ctx.fillRect(176, 106, 8, 3);
+    ctx.fillRect(176, 175, 8, 3);
+
+    staticGroundCache = off;
+    staticGroundCacheKey = key;
+    return off;
+  }
 
   // ==================== OFFLINE WEB AUDIO STADIUM SFX ====================
   let audioCtx = null;
@@ -178,71 +255,13 @@ window.AbristanHQ = window.AbristanHQ || {};
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = "#06111f";
-    ctx.fillRect(0, 0, W, H);
-
-    ctx.beginPath();
-    ctx.ellipse(180, 142, 174, 134, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#0f2138";
-    ctx.fill();
-    ctx.strokeStyle = "#264066";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(180, 142, 160, 122, 0, 0, Math.PI * 2);
-    ctx.clip();
-    const grad = ctx.createRadialGradient(180, 142, 18, 180, 142, 164);
-    grad.addColorStop(0, "#1f7a42");
-    grad.addColorStop(1, "#124c2a");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "rgba(255,255,255,0.04)";
-    for (let sx = 12; sx < W; sx += 22) ctx.fillRect(sx, 0, 11, H);
-    ctx.restore();
-
-    ctx.beginPath();
-    ctx.ellipse(180, 142, 156, 118, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = "#f8fafc";
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.ellipse(180, 142, 90, 66, 0, 0, Math.PI * 2);
-    ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = "rgba(255,255,255,0.40)";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.setLineDash([]);
-
     const striker = inn.batters[inn.striker] || { battingHand: "RHB" };
     const isLHB = striker.battingHand === "LHB";
-    ctx.font = "bold 9px system-ui, sans-serif";
-    ctx.fillStyle = "rgba(255,255,255,0.82)";
-    ctx.textAlign = "center";
-    ctx.fillText(isLHB ? "LEG-SIDE" : "OFF-SIDE", 48, 18);
-    ctx.fillText(isLHB ? "OFF-SIDE" : "LEG-SIDE", 312, 18);
-
-    ctx.fillStyle = "#d9bc8c";
-    ctx.fillRect(171, 102, 18, 80);
-    ctx.strokeStyle = "#a38452";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(171, 102, 18, 80);
-
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(166, 112); ctx.lineTo(194, 112);
-    ctx.moveTo(166, 172); ctx.lineTo(194, 172);
-    ctx.stroke();
-
-    ctx.fillStyle = "#facc15";
-    ctx.fillRect(176, 106, 8, 3);
-    ctx.fillRect(176, 175, 8, 3);
+    const bgCanvas = getStaticGroundCanvas(W, H, dpr, isLHB);
+    ctx.drawImage(bgCanvas, 0, 0, W, H);
 
     const batX = 180, batY = 112;
-    if (selectedShot && inn.teamCode === "ABR") {
+    if (selectedShot && (inn.teamCode === "ABR" || inn.teamCode.startsWith("ACL"))) {
       const hand = isLHB ? "LHB" : "RHB";
       const targetShot = HQ.BATTING_SHOT_MAPS[hand].shots.find((s) => String(s.num) === String(selectedShot));
       if (targetShot) {
@@ -520,42 +539,29 @@ window.AbristanHQ = window.AbristanHQ || {};
   // ==================== SIDE DRAWER CONTENT (SCORECARD / COMMENTARY / RECORD BOOK) ====================
   function buildDrawerInnerHTML(session, appState) {
     if (activePanel === "scorecard") {
-      const blocks = session.innings.map((inn, idx) => {
-        const batRows = inn.batters
-          .filter((b, bi) => b.balls > 0 || b.out || bi === inn.striker || bi === inn.nonStriker)
-          .map((b) => {
-            const sr = b.balls ? ((b.runs / b.balls) * 100).toFixed(1) : "0.0";
-            return "<tr><td><b>" + b.name + "</b>" + (b.out ? "" : "*") + "</td>"
-              + "<td class=\"muted\">" + (b.out ? b.howOut : "not out") + "</td>"
-              + "<td><b>" + b.runs + "</b></td><td>" + b.balls + "</td><td>" + b.fours + "</td><td>" + b.sixes + "</td><td>" + sr + "</td></tr>";
-          }).join("");
-
-        const bwList = inn.bowlers.filter((bw) => bw.balls > 0);
-        const bowlRows = bwList.length
-          ? bwList.map((bw) => {
-              const econ = bw.balls ? (bw.runs / (bw.balls / 6)).toFixed(2) : "0.00";
-              return "<tr><td><b>" + bw.name + "</b></td><td class=\"muted\">" + bw.bowlingStyle + "</td>"
-                + "<td>" + HQ.MatchEngine.fmtOvers(bw.balls) + "</td><td>" + bw.runs + "</td>"
-                + "<td><b class=\"gold\">" + bw.wickets + "</b></td><td>" + econ + "</td></tr>";
-            }).join("")
-          : "<tr><td colspan=\"6\" class=\"muted\">No overs bowled yet</td></tr>";
-
-        const decTag = inn.declared ? "d" : "";
-        const foTag = inn.isFollowOn ? " (f/o)" : "";
-        return "<div style=\"margin-bottom:10px;\">"
-          + "<div class=\"gold\" style=\"font-size:0.78rem;font-weight:800;margin-bottom:4px;\">Innings " + (idx + 1) + ": " + inn.team + foTag + " — " + inn.runs + "/" + inn.wickets + decTag + " (" + inn.oversText + " ov)</div>"
-          + "<div class=\"table-wrap\" style=\"margin-bottom:6px;\"><table><thead><tr><th>Batter</th><th>Status</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>" + batRows + "</tbody></table></div>"
-          + "<div class=\"table-wrap\"><table><thead><tr><th>Bowler</th><th>Style</th><th>O</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody>" + bowlRows + "</tbody></table></div></div>";
-      }).join("");
-
+      const bc = HQ.BroadcastUI;
+      const navBtns = '<div class="pill-row" style="margin-bottom:8px;">'
+        + '<button class="pill ' + (scorecardSubMode === "BAT" ? "active" : "") + ' bc-sc-tab" data-mode="BAT" type="button">Batting Cards (4s/6s &amp; Partnerships)</button>'
+        + '<button class="pill ' + (scorecardSubMode === "BOWL" ? "active" : "") + ' bc-sc-tab" data-mode="BOWL" type="button">Bowling Cards (Maidens &amp; FOW)</button>'
+        + '<button class="pill ' + (scorecardSubMode === "SUMMARY" ? "active" : "") + ' bc-sc-tab" data-mode="SUMMARY" type="button">Match Summary</button>'
+        + '</div>';
+      let content = "";
+      if (bc) {
+        if (scorecardSubMode === "SUMMARY") {
+          content = bc.buildMatchSummaryHTML(session);
+        } else if (scorecardSubMode === "BOWL") {
+          content = session.innings.map((inn, idx) => bc.buildBowlingScorecardHTML(inn, session, idx + 1)).join("");
+        } else {
+          content = session.innings.map((inn, idx) => bc.buildBattingScorecardHTML(inn, session, idx + 1)).join("");
+        }
+      }
       const benchHtml = (session.benchA && session.benchA.length)
-        ? "<div class=\"mc-rec-card\" style=\"margin-top:8px;\"><b class=\"gold\">ABRISTAN Bench / Reserves (" + session.benchA.length + ")</b>"
-          + "<div class=\"muted\" style=\"margin-top:4px;font-size:0.72rem;line-height:1.5;\">"
-          + session.benchA.map((p) => p.fullName + " (" + p.role + ")").join(" · ")
-          + "</div></div>"
+        ? '<div class="mc-rec-card" style="margin-top:8px;"><b class="gold">Bench / Reserves (' + session.benchA.length + ')</b>'
+          + '<div class="muted" style="margin-top:4px;font-size:0.72rem;line-height:1.5;">'
+          + session.benchA.map((p) => p.fullName + ' (' + p.role + ')').join(' · ')
+          + '</div></div>'
         : "";
-
-      return { title: "Complete Live Scorecard", body: blocks + benchHtml };
+      return { title: "TV Broadcast Scorecard", body: navBtns + content + benchHtml };
     }
 
     if (activePanel === "commentary") {
@@ -697,12 +703,22 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   function renderSelectXIScreen({ overlay, container, session, appState, DB, onStateChanged, onMatchFinished, showToast }) {
-    const pool = (session.fullSquadA && session.fullSquadA.length) ? session.fullSquadA : (session.squadA || []);
+    const fmt = (session.format === "TEST" || session.format === "ODI" || session.format === "T20I") ? session.format : "ODI";
+    const rawPool = session.aclContext
+      ? (session.squadA || [])
+      : ((appState.playersByCountry && appState.playersByCountry["ABR"]) || session.squadA || []);
+    const pool = [...rawPool].sort((a, b) => {
+      const oa = (a.orderByFormat && typeof a.orderByFormat[fmt] === "number") ? a.orderByFormat[fmt] : 999;
+      const ob = (b.orderByFormat && typeof b.orderByFormat[fmt] === "number") ? b.orderByFormat[fmt] : 999;
+      if (oa !== ob) return oa - ob;
+      return HQ.MatchEngine.batRoleRank(a) - HQ.MatchEngine.batRoleRank(b) || (b.batSkill || 0) - (a.batSkill || 0);
+    });
     if (xiDraftSessionId !== session.id) {
       xiDraftSessionId = session.id;
-      const fmt = session.format;
-      const preset = pool.filter((p) => p.xiByFormat ? p.xiByFormat[fmt] : p.inXI).slice(0, 11).map((p) => p.id);
-      xiDraftIds = preset.length ? preset : autoPickBestXI(pool);
+      const preset = session.aclContext
+        ? pool.slice(0, 11).map((p) => p.id)
+        : pool.filter((p) => p.xiByFormat ? p.xiByFormat[fmt] : p.inXI).slice(0, 11).map((p) => p.id);
+      xiDraftIds = preset.length ? preset : HQ.MatchEngine.sortBattingOrder(pool).slice(0, 11).map((p) => p.id);
     }
     // Keep only valid IDs present in pool
     xiDraftIds = xiDraftIds.filter((id) => pool.some((p) => p.id === id));
@@ -816,8 +832,9 @@ window.AbristanHQ = window.AbristanHQ || {};
       };
     });
     document.getElementById("btnXIAutoBest").onclick = () => {
-      xiDraftIds = autoPickBestXI(pool);
-      showToast("Balanced Best XI selected!");
+      const picked = autoPickBestXI(pool).map((id) => pool.find((p) => p.id === id)).filter(Boolean);
+      xiDraftIds = HQ.MatchEngine.sortBattingOrder(picked).map((p) => p.id);
+      showToast("Balanced Best XI sorted in proper batting order!");
       rerender();
     };
     document.getElementById("btnXIClear").onclick = () => {
@@ -828,27 +845,22 @@ window.AbristanHQ = window.AbristanHQ || {};
       const chosenXI = xiDraftIds.map((id) => pool.find((p) => p.id === id)).filter(Boolean);
       const bench = pool.filter((p) => !xiDraftIds.includes(p.id));
       // Also persist user's chosen XI flags for this format so next match remembers it!
-      const fmt = session.format;
-      const abrList = appState.playersByCountry["ABR"] || [];
-      abrList.forEach((pl) => {
-        if (pl.xiByFormat) pl.xiByFormat[fmt] = xiDraftIds.includes(pl.id);
-      });
+      if (!session.aclContext && (fmt === "TEST" || fmt === "ODI" || fmt === "T20I")) {
+        const abrList = appState.playersByCountry["ABR"] || [];
+        let benchOrd = 12;
+        abrList.forEach((pl) => {
+          if (!pl.xiByFormat) pl.xiByFormat = { TEST: !!pl.inXI, ODI: !!pl.inXI, T20I: !!pl.inXI };
+          if (!pl.orderByFormat) pl.orderByFormat = { TEST: 99, ODI: 99, T20I: 99 };
+          const xiIdx = xiDraftIds.indexOf(pl.id);
+          pl.xiByFormat[fmt] = xiIdx !== -1;
+          pl.orderByFormat[fmt] = xiIdx !== -1 ? (xiIdx + 1) : (benchOrd++);
+        });
+      }
       HQ.MatchEngine.confirmPlayingXIAndStart(session, chosenXI, bench);
-      onStateChanged();
+      onStateChanged(false);
       showToast("Playing XI Locked (" + chosenXI.length + ") · Bench (" + bench.length + ")! Match Begins!");
       rerender();
     };
-  }
-
-  async function ensurePlayerPhoto(DB, playerId, format) {
-    if (!playerId) return null;
-    const key = playerId + "_" + format;
-    if (photoCache[key] !== undefined) return photoCache[key];
-    try {
-      const p = await DB.getPlayerPhoto(playerId, format, "front");
-      photoCache[key] = p || null;
-      return photoCache[key];
-    } catch { photoCache[key] = null; return null; }
   }
 
   function getArenaOverlayEl() {
@@ -897,16 +909,20 @@ window.AbristanHQ = window.AbristanHQ || {};
       : session.status === "FOLLOW_ON_DECISION" ? "Follow-On Decision Pending"
       : (isTest && tm ? ("LIVE · Day " + tm.day + " · Session " + tm.session + " (" + HQ.MatchEngine.fmtOvers(tm.totalMatchBalls) + "/450 ov)") : "LIVE MATCH IN PROGRESS");
 
-    container.innerHTML = "<div class=\"scoreboard\" style=\"margin:0;\">"
-      + "<div class=\"sb-top\"><span><b>" + session.format + "</b> · " + session.stadium.name + ", " + session.stadium.city + "</span>"
-      + "<span class=\"gold\"><b>" + statusLabel + "</b></span></div>"
-      + "<div class=\"sb-teams\">"
-      + "<div><b>" + (firstInn ? firstInn.team : session.teamA.name) + "</b><div class=\"sb-score\">" + (firstInn ? (firstInn.runs + "/" + firstInn.wickets + (firstInn.declared ? "d" : "")) : "-") + "</div><div class=\"sb-meta\">" + (firstInn ? (firstInn.oversText + " ov") : "") + "</div></div>"
-      + "<div class=\"muted\"><b>VS</b></div>"
-      + "<div><b>" + (secondInn ? secondInn.team : (firstInn && firstInn.teamCode === session.teamA.code ? session.teamB.name : session.teamA.name)) + "</b><div class=\"sb-score\">" + (secondInn ? (secondInn.runs + "/" + secondInn.wickets + (secondInn.declared ? "d" : "")) : "-") + "</div><div class=\"sb-meta\">" + (secondInn ? (secondInn.oversText + " ov") : "") + "</div></div></div>"
-      + "<div style=\"display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;\">"
-      + "<button class=\"btn btn-gold\" id=\"btnOpenLandscapeArena\" type=\"button\">" + (isFinished ? "View Match Broadcast & Scorecard" : "Open Full-Screen Landscape Match Arena") + "</button>"
-      + "</div></div>";
+    const fA = HQ.Flags ? HQ.Flags.getFlagUrl(firstInn ? firstInn.teamCode : session.teamA.code) : "";
+    const fB = HQ.Flags ? HQ.Flags.getFlagUrl(secondInn ? secondInn.teamCode : (firstInn && firstInn.teamCode === session.teamA.code ? session.teamB.code : session.teamA.code)) : "";
+    container.innerHTML = (isFinished && HQ.BroadcastUI
+      ? (HQ.BroadcastUI.buildMatchSummaryHTML(session) + "<div style=\"display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;\"><button class=\"btn btn-gold\" id=\"btnOpenLandscapeArena\" type=\"button\">View Full Broadcast Scorecards</button></div>")
+      : ("<div class=\"scoreboard\" style=\"margin:0;\">"
+        + "<div class=\"sb-top\"><span><b>" + session.format + "</b> · " + session.stadium.name + ", " + session.stadium.city + "</span>"
+        + "<span class=\"gold\"><b>" + statusLabel + "</b></span></div>"
+        + "<div class=\"sb-teams\">"
+        + "<div><img class=\"flag-circle\" src=\"" + fA + "\" style=\"width:24px;height:24px;vertical-align:middle;margin-right:5px;\" /><b>" + (firstInn ? firstInn.team : session.teamA.name) + "</b><div class=\"sb-score\">" + (firstInn ? (firstInn.runs + "/" + firstInn.wickets + (firstInn.declared ? "d" : "")) : "-") + "</div><div class=\"sb-meta\">" + (firstInn ? (firstInn.oversText + " ov") : "") + "</div></div>"
+        + "<div class=\"muted\"><b>VS</b></div>"
+        + "<div><img class=\"flag-circle\" src=\"" + fB + "\" style=\"width:24px;height:24px;vertical-align:middle;margin-right:5px;\" /><b>" + (secondInn ? secondInn.team : (firstInn && firstInn.teamCode === session.teamA.code ? session.teamB.name : session.teamA.name)) + "</b><div class=\"sb-score\">" + (secondInn ? (secondInn.runs + "/" + secondInn.wickets + (secondInn.declared ? "d" : "")) : "-") + "</div><div class=\"sb-meta\">" + (secondInn ? (secondInn.oversText + " ov") : "") + "</div></div></div>"
+        + "<div style=\"display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;\">"
+        + "<button class=\"btn btn-gold\" id=\"btnOpenLandscapeArena\" type=\"button\">Open Full-Screen Landscape Match Arena</button>"
+        + "</div></div>"));
 
     document.getElementById("btnOpenLandscapeArena").onclick = () => {
       arenaOpen = true;
@@ -922,6 +938,19 @@ window.AbristanHQ = window.AbristanHQ || {};
     overlay.classList.toggle("force-rotate", forceRotateLandscape);
 
     const rerender = () => renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+
+    // 0. TV BROADCAST MATCH START INTRO SCREEN (Flags + VS + Green Stadium Ribbon!)
+    if (session.status === "INTRO" && HQ.BroadcastUI) {
+      stopTimingLoop();
+      overlay.innerHTML = HQ.BroadcastUI.buildIntroScreenHTML(session);
+      document.getElementById("btnIntroProceed").onclick = () => {
+        HQ.MatchEngine.proceedFromIntro(session);
+        onStateChanged(true);
+        rerender();
+      };
+      document.getElementById("btnIntroExit").onclick = () => { closeArenaOverlay(); rerender(); };
+      return;
+    }
 
     // 1. TOSS DECISION SCREEN
     if (session.status === "TOSS_DECISION") {
@@ -947,8 +976,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       document.getElementById("btnArenaExit").onclick = () => { closeArenaOverlay(); rerender(); };
       document.getElementById("btnArenaFull").onclick = () => requestLandscapeFullscreen();
       document.getElementById("btnArenaRotate").onclick = () => { forceRotateLandscape = !forceRotateLandscape; overlay.classList.toggle("force-rotate", forceRotateLandscape); };
-      document.getElementById("btnTossBat").onclick = () => { HQ.MatchEngine.setTossDecision(session, "Bat", false); onStateChanged(); rerender(); };
-      document.getElementById("btnTossBowl").onclick = () => { HQ.MatchEngine.setTossDecision(session, "Bowl", false); onStateChanged(); rerender(); };
+      document.getElementById("btnTossBat").onclick = () => { HQ.MatchEngine.setTossDecision(session, "Bat", false); onStateChanged(false); rerender(); };
+      document.getElementById("btnTossBowl").onclick = () => { HQ.MatchEngine.setTossDecision(session, "Bowl", false); onStateChanged(false); rerender(); };
       return;
     }
 
@@ -983,13 +1012,13 @@ window.AbristanHQ = window.AbristanHQ || {};
       document.getElementById("btnArenaExit").onclick = () => { closeArenaOverlay(); rerender(); };
       document.getElementById("btnEnforceFO").onclick = () => {
         HQ.MatchEngine.chooseFollowOn(session, true);
-        onStateChanged();
+        onStateChanged(false);
         showToast("Follow-On Enforced! Opponent bats again.");
         rerender();
       };
       document.getElementById("btnBatAgainFO").onclick = () => {
         HQ.MatchEngine.chooseFollowOn(session, false);
-        onStateChanged();
+        onStateChanged(false);
         showToast("ABRISTAN batting again in Innings 3!");
         rerender();
       };
@@ -998,23 +1027,29 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     // 4. LIVE OR FINISHED 3-COLUMN LANDSCAPE BROADCAST ARENA
     const inn = curInn;
-    const isUserBatting = !isFinished && inn.teamCode === "ABR";
-    const isUserBowling = !isFinished && inn.bowlTeamCode === "ABR";
+    const userSideCode = session.aclContext ? session.aclContext.userTeamId : "ABR";
+    const isUserBatting = !isFinished && inn.teamCode === userSideCode;
+    const isUserBowling = !isFinished && inn.bowlTeamCode === userSideCode;
 
     const striker = inn.batters[inn.striker] || inn.batters[0];
     const nonStriker = inn.batters[inn.nonStriker] || inn.batters[1];
     const activeBowler = inn.bowlers[inn.activeBowlerIdx] || inn.bowlers[0];
 
-    const strikerPhoto = await ensurePlayerPhoto(DB, striker.id, session.format);
-    const bowlerPhoto  = await ensurePlayerPhoto(DB, activeBowler.id, session.format);
+    const strikerPhoto = HQ.Flags ? HQ.Flags.getFlagUrl(inn.teamCode) : "";
+    const bowlerPhoto  = HQ.Flags ? HQ.Flags.getFlagUrl(inn.bowlTeamCode) : "";
 
     const crr = inn.balls > 0 ? (inn.runs / (inn.balls / 6)).toFixed(2) : "0.00";
     let statusBadgeHtml = "";
+    let testLeadBannerHtml = "";
     if (isTest && tm) {
       const sessLabel = tm.session === 1 ? "S1 (Pre-Lunch)" : tm.session === 2 ? "S2 (Pre-Tea)" : "S3 (Final)";
-      const leadTxt = HQ.MatchEngine.getTestLeadText(session);
+      const tMeta = HQ.MatchEngine.getTestStatusMeta(session);
+      const badgeCls = tMeta && tMeta.kind === "lead" ? "lead" : (tMeta && tMeta.kind === "trail" ? "trail" : (tMeta && tMeta.kind === "target" ? "target" : ""));
       statusBadgeHtml = "<span class=\"lc-test-pill\"><b>Day " + tm.day + "/5</b> · " + sessLabel + " · Day " + HQ.MatchEngine.fmtOvers(tm.dayBalls) + "/90 · Total " + HQ.MatchEngine.fmtOvers(tm.totalMatchBalls) + "/450</span>"
-        + "<span class=\"lc-chase-pill\">" + leadTxt + "</span>";
+        + (tMeta ? ("<span class=\"lc-lead-pill " + badgeCls + "\"><b>" + tMeta.badge + "</b></span>") : "");
+      if (tMeta && !isFinished) {
+        testLeadBannerHtml = "<div class=\"lc-test-strip " + badgeCls + "\"><b>" + tMeta.badge + "</b> · " + tMeta.text + "</div>";
+      }
     } else if (!isFinished && inn.target !== null) {
       const needRuns = Math.max(0, inn.target - inn.runs);
       const remBalls = Math.max(0, inn.maxBalls - inn.balls);
@@ -1058,7 +1093,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + (strikerPhoto ? "<img class=\"lc-avatar\" src=\"" + strikerPhoto + "\" alt=\"\" />" : "<div class=\"lc-avatar-ph\">" + hand + "</div>")
       + "<div class=\"lc-pinfo\"><div class=\"lc-pname\">" + striker.name + "*</div>"
       + "<div class=\"lc-pstat\"><b>" + striker.runs + "</b> (" + striker.balls + ") · " + striker.fours + "x4 " + striker.sixes + "x6</div>"
-      + "<div class=\"lc-pstat muted\">NS: " + nonStriker.name.split(" ")[0] + " " + nonStriker.runs + "(" + nonStriker.balls + ")</div>"
+      + "<div class=\"lc-pstat muted\">NS: " + nonStriker.name.split(" ")[0] + " " + nonStriker.runs + "(" + nonStriker.balls + ") · Pship: <b>" + ((inn.partnerships && inn.partnerships.length) ? inn.partnerships[inn.partnerships.length - 1].runs : 0) + "</b></div>"
       + "<div class=\"lc-mental-row\"><span>Conf <b>" + (typeof striker.confidence === "number" ? striker.confidence : 70) + "%</b></span><span>Form <b>" + (typeof striker.formScore === "number" ? striker.formScore : 60) + "%</b></span><b class=\"" + ((striker.skillBonus || 0) >= 0 ? "green" : "red") + "\">" + ((striker.skillBonus || 0) >= 0 ? ("+" + (striker.skillBonus || 0)) : striker.skillBonus) + "</b></div></div></div>"
 
       + "<div class=\"lc-dd-group\"><label>Aggression</label><select id=\"lcAggSelect\"" + (isUserBatting ? "" : " disabled") + ">" + aggOpts + "</select></div>"
@@ -1129,10 +1164,10 @@ window.AbristanHQ = window.AbristanHQ || {};
     // ---- CENTER COLUMN: LIVE GROUND + TEST LUNCH/TEA/STUMPS BREAK BANNER ----
     const latestComm = inn.commentary[0] ? inn.commentary[0].text : "Ready! Ground par tap karke shot aim karein ya Play Ball dabayein.";
     const finishBanner = isFinished
-      ? "<div class=\"lc-finish-banner\"><b>" + session.summary + "</b> · POTM: <span class=\"gold\">" + session.motm + "</span></div>"
+      ? "<div class=\"lc-finish-banner\"><b>" + session.summary + "</b> · POTM: <span class=\"gold\">" + session.motm + "</span> <button class=\"lc-mini-btn on\" id=\"btnOpenSummaryCard\" type=\"button\" style=\"margin-left:6px;\">Full Scorecard</button></div>"
       : (isTest && tm && tm.breakBanner
           ? "<div class=\"lc-break-banner\"><b>" + tm.breakBanner.title + "</b> — " + tm.breakBanner.sub + "</div>"
-          : "");
+          : testLeadBannerHtml);
 
     let fieldBarHtml = "";
     if (fieldSetupMode && isUserBowling) {
@@ -1154,10 +1189,14 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "<div class=\"lc-field-hint\">" + selHint + "</div></div>";
     }
 
+    const centerMainHtml = isFinished && HQ.BroadcastUI
+      ? "<div class=\"lc-summary-scroll\">" + HQ.BroadcastUI.buildMatchSummaryHTML(session) + "</div>"
+      : "<div class=\"lc-canvas-wrap\"><canvas id=\"liveGroundCanvas\"></canvas></div>";
+
     const centerColHtml = "<div class=\"lc-center-col\">"
       + finishBanner
       + fieldBarHtml
-      + "<div class=\"lc-canvas-wrap\"><canvas id=\"liveGroundCanvas\"></canvas></div>"
+      + centerMainHtml
       + "<div class=\"lc-ticker\">" + latestComm + "</div></div>";
 
     const sideRailHtml = "<div class=\"lc-side-rail\">"
@@ -1199,7 +1238,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + drawerHtml + plannerModalHtml;
 
     const canvas = document.getElementById("liveGroundCanvas");
-    drawLiveGround(canvas, inn, (currentAnimState && currentAnimState.inn === inn) ? currentAnimState : null);
+    if (canvas) drawLiveGround(canvas, inn, (currentAnimState && currentAnimState.inn === inn) ? currentAnimState : null);
 
     if (!isFinished && timingModeEnabled && !activePanel && !plannerOpen && !fieldSetupMode) startTimingLoop();
     else stopTimingLoop();
@@ -1262,7 +1301,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           inn.fieldPreset = "custom";
           const movedName = inn.fieldPositions[selectedFielderIdx].name;
           selectedFielderIdx = -1;
-          onStateChanged();
+          onStateChanged(false);
           showToast(movedName + " moved!");
           rerender();
         } else {
@@ -1280,6 +1319,11 @@ window.AbristanHQ = window.AbristanHQ || {};
     overlay.querySelectorAll(".lc-rail-btn").forEach((btn) => {
       btn.onclick = () => { activePanel = activePanel === btn.dataset.panel ? null : btn.dataset.panel; rerender(); };
     });
+    overlay.querySelectorAll(".bc-sc-tab").forEach((btn) => {
+      btn.onclick = () => { scorecardSubMode = btn.dataset.mode; rerender(); };
+    });
+    const openSumBtn = document.getElementById("btnOpenSummaryCard");
+    if (openSumBtn) openSumBtn.onclick = () => { activePanel = "scorecard"; scorecardSubMode = "BAT"; rerender(); };
     const closeSide = document.getElementById("btnCloseSidePanel");
     if (closeSide) closeSide.onclick = () => { activePanel = null; rerender(); };
     const backdrop = document.getElementById("lcDrawerBackdrop");
@@ -1291,7 +1335,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         session.recorded = true;
         onMatchFinished(HQ.MatchEngine.toRecordableResult(session));
       } else {
-        onStateChanged();
+        onStateChanged(false);
       }
       await rerender();
       if (animateNow && lastEv && !lastEv.skipped && session.status === "LIVE") {
@@ -1389,7 +1433,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       btnDoneField.onclick = () => {
         fieldSetupMode = false;
         selectedFielderIdx = -1;
-        onStateChanged();
+        onStateChanged(false);
         showToast("Custom Field Saved!");
         rerender();
       };
@@ -1398,7 +1442,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       b.onclick = () => {
         HQ.MatchEngine.applyFieldPreset(inn, b.dataset.preset);
         selectedFielderIdx = -1;
-        onStateChanged();
+        onStateChanged(false);
         showToast("Field Preset: " + HQ.MatchEngine.FIELD_PRESETS[b.dataset.preset].label);
         rerender();
       };
@@ -1413,13 +1457,13 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (btnAutoFill) {
       btnAutoFill.onclick = () => {
         HQ.MatchEngine.autoFillBowlingPlan(session);
-        onStateChanged();
+        onStateChanged(false);
         showToast("Smart Over-by-Over Bowling Plan set!");
         rerender();
       };
     }
     overlay.querySelectorAll(".planner-sel").forEach((sel) => {
-      sel.onchange = (e) => { inn.overPlan[String(sel.dataset.over)] = e.target.value; onStateChanged(); rerender(); };
+      sel.onchange = (e) => { inn.overPlan[String(sel.dataset.over)] = e.target.value; onStateChanged(false); rerender(); };
     });
     const btnRunPlan = document.getElementById("btnRunBowlingPlan");
     if (btnRunPlan) {

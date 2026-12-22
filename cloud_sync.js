@@ -1,4 +1,4 @@
-// File: cloud_sync.js (v12 — Free GitHub Private Gist Cloud Sync for Game State & Assets)
+// File: cloud_sync.js (v1.01.16 — Free GitHub Private Gist Cloud Sync for Game State & Assets)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -51,21 +51,16 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     const files = {
       "abristan_state.json": {
-        content: JSON.stringify({ version: 12, savedAt: Date.now(), state })
+        content: JSON.stringify({ version: "1.01.16", savedAt: Date.now(), state })
       }
     };
 
     if (includeAssets && DB && typeof DB.getAll === "function") {
       try {
-        const allMedia = await DB.getAll();
+        const lightMedia = DB.getAllLightAssets ? await DB.getAllLightAssets() : await DB.getAll();
         const mediaOnly = {};
-        let totalChars = 0;
-        Object.entries(allMedia).forEach(([k, v]) => {
-          if (k === "app_state_master" || k === "cloud_sync_cfg") return;
-          if (typeof v === "string" && totalChars + v.length < 7500000) {
-            mediaOnly[k] = v;
-            totalChars += v.length;
-          }
+        Object.entries(lightMedia).forEach(([k, v]) => {
+          if (typeof v === "string" && v.length < 2500000) mediaOnly[k] = v;
         });
         if (Object.keys(mediaOnly).length > 0) {
           files["abristan_assets.json"] = { content: JSON.stringify(mediaOnly) };

@@ -1,4 +1,4 @@
-// File: asset_db.js (v12 — Fault-Tolerant Offline Media Engine with Per-Format Front/Back Photos)
+// File: asset_db.js (v1.01.16 — Lightweight 7-Slot Media Engine: 1 Flag, 1 Bat, 1 Ball, 1 Helmet, 3 Jerseys)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -13,7 +13,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         const req = indexedDB.open(DB_NAME, 1);
         let settled = false;
         const done = (val) => { if (!settled) { settled = true; resolve(val); } };
-        setTimeout(() => done(null), 1500);
+        setTimeout(() => done(null), 1200);
         req.onupgradeneeded = (e) => {
           try {
             if (!e.target.result.objectStoreNames.contains(STORE_NAME)) {
@@ -32,13 +32,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   const AssetDB = {
     globalKey(slot) { return "global_" + slot; },
-    formatKey(format, slot) { return "kit_" + String(format || "ODI").toUpperCase() + "_" + slot; },
-    playerKey(id) { return "player_photo_" + id; },
-    playerPhotoKey(id, format, side) {
-      const f = String(format || "ODI").toUpperCase();
-      const s = side === "back" ? "back" : "front";
-      return "player_photo_" + id + "_" + f + "_" + s;
-    },
+    jerseyKey(format) { return "jersey_" + String(format || "ODI").toUpperCase(); },
 
     async save(key, dataUrl) {
       memFallback[key] = dataUrl;
@@ -86,40 +80,6 @@ window.AbristanHQ = window.AbristanHQ || {};
       });
     },
 
-    async savePlayerPhoto(id, format, side, dataUrl) {
-      return this.save(this.playerPhotoKey(id, format, side), dataUrl);
-    },
-
-    async getPlayerPhoto(id, format, side) {
-      const exact = await this.get(this.playerPhotoKey(id, format, side));
-      if (exact) return exact;
-      // Legacy fallback: show old single photo as ODI front if no new format front exists
-      if (side === "front" && String(format || "").toUpperCase() === "ODI") {
-        return this.get(this.playerKey(id));
-      }
-      return null;
-    },
-
-    async removePlayerPhoto(id, format, side) {
-      await this.remove(this.playerPhotoKey(id, format, side));
-      if (side === "front" && String(format || "").toUpperCase() === "ODI") {
-        await this.remove(this.playerKey(id));
-      }
-      return true;
-    },
-
-    async removeAllPlayerPhotos(id) {
-      const fmts = ["TEST", "ODI", "T20I"];
-      const sides = ["front", "back"];
-      for (const f of fmts) {
-        for (const s of sides) {
-          await this.remove(this.playerPhotoKey(id, f, s));
-        }
-      }
-      await this.remove(this.playerKey(id));
-      return true;
-    },
-
     async getAll() {
       const db = await openDB();
       if (!db) return { ...memFallback };
@@ -135,6 +95,29 @@ window.AbristanHQ = window.AbristanHQ || {};
           cur.onerror = () => res(out);
         } catch { res({ ...memFallback }); }
       });
+    },
+
+    async getAllLightAssets() {
+      const all = await this.getAll();
+      const allowed = new Set(["global_flag", "global_bat", "global_ball", "global_helmet", "jersey_TEST", "jersey_ODI", "jersey_T20I"]);
+      const out = {};
+      Object.entries(all).forEach(([k, v]) => {
+        if (allowed.has(k) && typeof v === "string") out[k] = v;
+      });
+      return out;
+    },
+
+    async purgeLegacyHeavyAssets() {
+      const all = await this.getAll();
+      const keep = new Set(["global_flag", "global_bat", "global_ball", "global_helmet", "jersey_TEST", "jersey_ODI", "jersey_T20I", "app_state_master", "cloud_sync_cfg"]);
+      let removed = 0;
+      for (const k of Object.keys(all)) {
+        if (!keep.has(k)) {
+          await this.remove(k);
+          removed++;
+        }
+      }
+      return removed;
     },
 
     async saveAppState(stateObj) {
@@ -173,13 +156,39 @@ window.AbristanHQ = window.AbristanHQ || {};
       }
     },
 
-    readFile(file) {
+    // Auto-compress uploads (max 512px) so all 7 assets stay tiny & fast
+    readFileCompressed(file, maxDim, quality) {
+      const maxD = maxDim || 512;
+      const q = quality || 0.80;
       return new Promise((res, rej) => {
         const reader = new FileReader();
-        reader.onload = () => res(reader.result);
         reader.onerror = () => rej(reader.error);
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const scale = Math.min(1, maxD / Math.max(img.width, img.height));
+              const w = Math.max(1, Math.round(img.width * scale));
+              const h = Math.max(1, Math.round(img.height * scale));
+              const c = document.createElement("canvas");
+              c.width = w; c.height = h;
+              const ctx = c.getContext("2d");
+              ctx.drawImage(img, 0, 0, w, h);
+              const isPngLike = (file.type === "image/png" || file.type === "image/webp");
+              res(c.toDataURL(isPngLike ? "image/png" : "image/jpeg", q));
+            } catch {
+              res(reader.result);
+            }
+          };
+          img.onerror = () => res(reader.result);
+          img.src = reader.result;
+        };
         reader.readAsDataURL(file);
       });
+    },
+
+    readFile(file) {
+      return this.readFileCompressed(file, 512, 0.82);
     }
   };
 

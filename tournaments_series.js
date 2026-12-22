@@ -1,4 +1,4 @@
-// File: tournaments_series.js (v14 — HQ Board Office, 5-Tournament Hub, Series & Foreign Tour Offer Pact Studio)
+// File: tournaments_series.js (v1.01.16 — HQ Board Office, 5-Tournament Hub, Series & Foreign Tour Offer Pact Studio)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -381,7 +381,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         const gBtn = document.getElementById("btnHqGoSeries");
         if (gBtn) gBtn.onclick = () => switchTab("tab-series");
         const nBtn = document.getElementById("btnHqGoNets");
-        if (nBtn) nBtn.onclick = () => { state.activeSquadXIView = "NETS"; saveState(); switchTab("tab-players"); renderAll(); };
+        if (nBtn) nBtn.onclick = () => { if (HQ.TrainingNets) HQ.TrainingNets.selectFullTeam(); state.activeSquadXIView = "NETS"; saveState(true); switchTab("tab-players"); renderAll(); };
       } else {
         actBox.innerHTML = activeSeries.map((ser) => {
           const played = ser.matches.filter((m) => m.played).length;
@@ -1299,7 +1299,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const renderGroupCards = (groups, qualCount) => "<div class=\"wc-groups\">" + groups.map((g) => {
       const sorted = [...g.table].sort((a, b) => b.pts - a.pts || b.nrr - a.nrr);
       return "<div class=\"wc-group\"><h4>" + g.name + "</h4><div class=\"table-wrap\"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>Pts</th><th>NRR</th></tr></thead><tbody>"
-        + sorted.map((t, i) => "<tr class=\"" + (t.isUser ? "user-row" : (i < qualCount ? "qual-row" : "")) + "\"><td><b>" + t.code + "</b></td><td>" + t.p + "</td><td>" + t.w + "</td><td><b>" + t.pts + "</b></td><td>" + t.nrr.toFixed(2) + "</td></tr>").join("")
+        + sorted.map((t, i) => "<tr class=\"" + (t.isUser ? "user-row" : (i < qualCount ? "qual-row" : "")) + "\"><td>" + (HQ.Flags ? HQ.Flags.flagImgHTML(t.code, 16) : "") + " <b>" + t.code + "</b></td><td>" + t.p + "</td><td>" + t.w + "</td><td><b>" + t.pts + "</b></td><td>" + t.nrr.toFixed(2) + "</td></tr>").join("")
         + "</tbody></table></div></div>";
     }).join("") + "</div>";
 

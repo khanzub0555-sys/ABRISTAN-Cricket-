@@ -1,4 +1,4 @@
-// File: pdf_export.js (v8 — Zero-Dependency Offline PDF 1.4 Generator for Squad & Stadiums)
+// File: pdf_export.js (v1.01.16 — Zero-Dependency Offline PDF 1.4 Generator for Squad & Stadiums)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
