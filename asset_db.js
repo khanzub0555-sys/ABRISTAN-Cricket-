@@ -1,4 +1,4 @@
-// File: asset_db.js (v1.01.16 — Lightweight 7-Slot Media Engine: 1 Flag, 1 Bat, 1 Ball, 1 Helmet, 3 Jerseys)
+// File: asset_db.js (v1.01.18 — Lightweight 7-Slot Media Engine: 1 Flag, 1 Bat, 1 Ball, 1 Helmet, 3 Jerseys)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -109,7 +109,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     async purgeLegacyHeavyAssets() {
       const all = await this.getAll();
-      const keep = new Set(["global_flag", "global_bat", "global_ball", "global_helmet", "jersey_TEST", "jersey_ODI", "jersey_T20I", "app_state_master", "cloud_sync_cfg"]);
+      const keep = new Set(["global_flag", "global_bat", "global_ball", "global_helmet", "jersey_TEST", "jersey_ODI", "jersey_T20I", "app_state_master", "app_state_safety_bak", "universe_MEN", "universe_WOMEN", "cloud_sync_cfg"]);
       let removed = 0;
       for (const k of Object.keys(all)) {
         if (!keep.has(k)) {
@@ -131,6 +131,42 @@ window.AbristanHQ = window.AbristanHQ || {};
     async getAppState() {
       try {
         const raw = await this.get("app_state_master");
+        if (!raw) return null;
+        return typeof raw === "string" ? JSON.parse(raw) : raw;
+      } catch {
+        return null;
+      }
+    },
+
+    async saveSafetyBackup(stateObj) {
+      try {
+        return await this.save("app_state_safety_bak", JSON.stringify(stateObj));
+      } catch {
+        return false;
+      }
+    },
+
+    async getSafetyBackup() {
+      try {
+        const raw = await this.get("app_state_safety_bak");
+        if (!raw) return null;
+        return typeof raw === "string" ? JSON.parse(raw) : raw;
+      } catch {
+        return null;
+      }
+    },
+
+    async saveUniverse(genderKey, snapObj) {
+      try {
+        return await this.save("universe_" + genderKey, JSON.stringify(snapObj));
+      } catch {
+        return false;
+      }
+    },
+
+    async getUniverse(genderKey) {
+      try {
+        const raw = await this.get("universe_" + genderKey);
         if (!raw) return null;
         return typeof raw === "string" ? JSON.parse(raw) : raw;
       } catch {

@@ -4,6 +4,15 @@
   const DB = HQ.AssetDB;
   const Engine = HQ.MatchEngine;
   const STATE_KEY = "abristan_hq_state_master";
+  const SAFETY_BAK_KEY = "abristan_hq_state_safety_bak";
+  const UNIV_KEY_PREFIX = "abristan_hq_univ_";
+
+  function clone(obj) {
+    if (obj === null || obj === undefined) return obj;
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  let storageHydrated = false;
   try {
     ["abristan_squad_v2", "abristan_hq_full_state_v2", "abristan_hq_v3_state", "abristan_hq_v4_state"].forEach((k) => {
       localStorage.removeItem(k);
@@ -15,7 +24,7 @@
       const acl = HQ.ACLModule.makeSixTeamACL(teams || HQ.DEFAULT_ACL_TEAMS, stadiums || HQ.DEFAULT_STADIUMS);
       return acl;
     }
-    return { version: "1.01.17", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
+    return { version: "1.01.18", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
   }
 
   function buildAuctionPool(playersByCountry) {
@@ -39,7 +48,7 @@
       activeSquadCountry: "ABR",
       activeSquadFormat: "ODI",
       activeSquadXIView: "XI",
-      rosterSyncVersion: 10117,
+      rosterSyncVersion: 10118,
       activeCareerCat: "BAT",
       activeTeamRecFmt: "ODI",
       activeTeamRecCountry: "ABR",
@@ -169,70 +178,95 @@
     };
   }
 
-  const ROSTER_SYNC_VER = 10117;
+  const ROSTER_SYNC_VER = 10118;
 
-  function applyRosterSync(st, forceSync) {
+  // Measure how much real user progress a state contains (so an empty default state can NEVER overwrite saved records!)
+  function computeRichness(st) {
+    if (!st || typeof st !== "object") return 0;
+    let score = 0;
+    if (Array.isArray(st.history)) score += st.history.length * 100;
+    if (Array.isArray(st.trophies)) score += st.trophies.length * 60;
+    if (Array.isArray(st.seriesList)) score += st.seriesList.length * 40;
+    if (st.h2h && typeof st.h2h === "object") score += Object.keys(st.h2h).length * 30;
+    const abrList = (st.playersByCountry && Array.isArray(st.playersByCountry["ABR"])) ? st.playersByCountry["ABR"] : [];
+    abrList.forEach((p) => {
+      if (!p || !p.career) return;
+      ["TEST", "ODI", "T20I"].forEach((f) => {
+        const c = p.career[f];
+        if (c) score += ((c.matches || 0) * 20) + ((c.runs || 0) > 0 ? 15 : 0) + ((c.wickets || 0) > 0 ? 15 : 0);
+      });
+    });
+    if (Array.isArray(st.stadiums)) {
+      st.stadiums.forEach((s) => { if (s && s.records && s.records.matches > 0) score += s.records.matches * 10; });
+    }
+    if (st.acl && Array.isArray(st.acl.schedule)) {
+      score += st.acl.schedule.filter((m) => m && m.played).length * 15;
+    }
+    if (st.activeLiveMatch && st.activeLiveMatch.status === "LIVE") score += 25;
+    if (st.activeGender === "WOMEN" && abrList.length > 0) score += abrList.length * 15;
+    return score;
+  }
+
+  // NON-DESTRUCTIVE Schema Upgrade: NEVER wipes user's players, career stats, ratings, records, series, or trophies!
+  // Only when forceResetAbr === true (user clicked "Apply 23 Squad") does it apply the 23 default Men's players.
+  function applyRosterSync(st, forceResetAbr) {
     if (!st) return st;
-    if (!forceSync && st.rosterSyncVersion === ROSTER_SYNC_VER) return st;
-    const prevAbr = Array.isArray(st.playersByCountry && st.playersByCountry["ABR"])
-      ? st.playersByCountry["ABR"]
-      : [];
-    const byId = {};
-    const byName = {};
-    prevAbr.forEach((p) => {
-      if (p && p.id) byId[p.id] = p;
-      if (p && p.fullName) byName[p.fullName.trim().toLowerCase()] = p;
-    });
-
-    const freshDefaults = clone(HQ.DEFAULT_PLAYERS_BY_COUNTRY["ABR"] || []);
-    const matchedIds = new Set();
-
-    const merged = freshDefaults.map((defP) => {
-      const oldP = byId[defP.id] || byName[defP.fullName.trim().toLowerCase()];
-      if (oldP) {
-        if (oldP.id) matchedIds.add(oldP.id);
-        return normalizePlayer({
-          ...defP,
-          career: oldP.career || defP.career,
-          confidence: typeof oldP.confidence === "number" ? oldP.confidence : (defP.confidence || 70),
-          formScore: typeof oldP.formScore === "number" ? oldP.formScore : (defP.formScore || 60),
-          form: oldP.form || defP.form || "NORMAL",
-          fatigue: typeof oldP.fatigue === "number" ? oldP.fatigue : 0,
-          trainingSessions: typeof oldP.trainingSessions === "number" ? oldP.trainingSessions : 0
-        });
-      }
-      return normalizePlayer(defP);
-    });
-
-    // Preserve any extra custom players the user manually created (placed on Bench)
-    prevAbr.forEach((p) => {
-      if (!p || !p.fullName) return;
-      const inNew = freshDefaults.some((d) => d.id === p.id || d.fullName.trim().toLowerCase() === p.fullName.trim().toLowerCase());
-      if (!inNew && !matchedIds.has(p.id)) {
-        const copy = normalizePlayer({ ...p });
-        copy.inXI = false;
-        copy.xiByFormat = { TEST: false, ODI: false, T20I: false };
-        merged.push(copy);
-      }
-    });
-
+    const isWomen = st.activeGender === "WOMEN";
     if (!st.playersByCountry) st.playersByCountry = {};
-    st.playersByCountry["ABR"] = merged;
 
-    // Ensure all 25 countries have format-wise teamRecords (ABR=0, Opponents=real baselines)
-    const defCountries = HQ.DEFAULT_COUNTRIES || [];
+    // 1. Only touch ABR roster if user explicitly clicked "Apply 23 Squad" OR Men's ABR roster is completely missing on first boot
+    const curAbr = Array.isArray(st.playersByCountry["ABR"]) ? st.playersByCountry["ABR"] : [];
+    if (forceResetAbr && !isWomen) {
+      const byId = {};
+      const byName = {};
+      curAbr.forEach((p) => {
+        if (p && p.id) byId[p.id] = p;
+        if (p && p.fullName) byName[p.fullName.trim().toLowerCase()] = p;
+      });
+      const freshDefaults = clone(HQ.DEFAULT_PLAYERS_BY_COUNTRY["ABR"] || []);
+      const matchedIds = new Set();
+      const merged = freshDefaults.map((defP) => {
+        const oldP = byId[defP.id] || byName[defP.fullName.trim().toLowerCase()];
+        if (oldP) {
+          if (oldP.id) matchedIds.add(oldP.id);
+          return normalizePlayer({
+            ...defP,
+            career: oldP.career || defP.career,
+            confidence: typeof oldP.confidence === "number" ? oldP.confidence : (defP.confidence || 70),
+            formScore: typeof oldP.formScore === "number" ? oldP.formScore : (defP.formScore || 60),
+            form: oldP.form || defP.form || "NORMAL",
+            fatigue: typeof oldP.fatigue === "number" ? oldP.fatigue : 0,
+            trainingSessions: typeof oldP.trainingSessions === "number" ? oldP.trainingSessions : 0
+          });
+        }
+        return normalizePlayer(defP);
+      });
+      curAbr.forEach((p) => {
+        if (!p || !p.fullName) return;
+        const inNew = freshDefaults.some((d) => d.id === p.id || d.fullName.trim().toLowerCase() === p.fullName.trim().toLowerCase());
+        if (!inNew && !matchedIds.has(p.id)) {
+          const copy = normalizePlayer({ ...p });
+          copy.inXI = false;
+          copy.xiByFormat = { TEST: false, ODI: false, T20I: false };
+          merged.push(copy);
+        }
+      });
+      st.playersByCountry["ABR"] = merged;
+    } else {
+      // Preserve ALL user players, custom names, Playing XI, orderByFormat & career stats 100%!
+      st.playersByCountry["ABR"] = curAbr.map(normalizePlayer);
+    }
+
+    // 2. Ensure every country has teamRecords (add if missing, NEVER erase existing records or ratings!)
+    const defCountries = isWomen && HQ.WomensData ? HQ.WomensData.buildWomensCountryList() : (HQ.DEFAULT_COUNTRIES || []);
     (st.countries || []).forEach((c) => {
       const defC = defCountries.find((x) => x.code === c.code);
       if (!defC) return;
       if (!c.teamRecords) c.teamRecords = clone(defC.teamRecords);
-      if (c.code === "ABR" && (st.history || []).length === 0) {
-        c.ratings = { TEST: 0, ODI: 0, T20I: 0 };
-        c.tier = "Newcomer (Unranked)";
-      }
     });
 
-    // Hydrate 4-part career stats & rating points for all 24 opponent squads
-    const defPbc = HQ.DEFAULT_PLAYERS_BY_COUNTRY || {};
+    // 3. Gently add missing fields to opponent squads without overwriting any played stats
+    const defPbc = isWomen && HQ.WomensData ? HQ.WomensData.buildWomensPlayersByCountry() : (HQ.DEFAULT_PLAYERS_BY_COUNTRY || {});
     Object.keys(defPbc).forEach((cc) => {
       if (cc === "ABR") return;
       const curList = st.playersByCountry[cc] || [];
@@ -245,12 +279,10 @@
           const np = normalizePlayer(pl);
           if (dp) {
             ["TEST", "ODI", "T20I"].forEach((f) => {
-              if (!np.career[f].batRatingPts && dp.career && dp.career[f]) {
-                np.career[f] = { ...dp.career[f], ...np.career[f], batRatingPts: dp.career[f].batRatingPts, bowlRatingPts: dp.career[f].bowlRatingPts, arRatingPts: dp.career[f].arRatingPts, catches: dp.career[f].catches, runOuts: dp.career[f].runOuts, wkCatches: dp.career[f].wkCatches, stumpings: dp.career[f].stumpings, ballsFaced: dp.career[f].ballsFaced, innings: dp.career[f].innings, bowlBalls: dp.career[f].bowlBalls, runsConceded: dp.career[f].runsConceded, maidens: dp.career[f].maidens, fours: dp.career[f].fours, sixes: dp.career[f].sixes };
-              }
-            });
-            ["TEST", "ODI", "T20I"].forEach((f) => {
               const s = np.career[f];
+              if (dp.career && dp.career[f] && !s.batRatingPts && !s.bowlRatingPts && s.matches === 0) {
+                np.career[f] = { ...dp.career[f], ...s };
+              }
               if (s && s.matches > 0) {
                 if (!s.potmAwards) s.potmAwards = Math.max(0, Math.round(s.matches * 0.08));
                 if (!s.pottAwards) s.pottAwards = Math.max(0, Math.round(s.matches * 0.02));
@@ -267,64 +299,122 @@
       }
     });
 
-    // Upgrade ACL to 6-team Home & Away cleanly
-    if (HQ.ACLModule) HQ.ACLModule.ensureSixTeamACL(st);
+    // 4. Upgrade ACL only if missing or unplayed legacy format (NEVER wipe an active ACL season!)
+    if (HQ.ACLModule) {
+      const aclHasProgress = st.acl && Array.isArray(st.acl.schedule) && st.acl.schedule.some((m) => m && m.played);
+      if (!aclHasProgress) HQ.ACLModule.ensureSixTeamACL(st);
+      else {
+        if (!st.acl.bidLog) st.acl.bidLog = [];
+        if (!st.acl.playoffs) st.acl.playoffs = { sf1: null, sf2: null, final: null };
+      }
+    }
+
     if (st.activeSquadFormat === "ALL") st.activeSquadFormat = "ODI";
+    if (!st.controlledCountry) st.controlledCountry = "ABR";
+    if (!st.activeGender) st.activeGender = "MEN";
     st.rosterSyncVersion = ROSTER_SYNC_VER;
     return st;
   }
 
+  function tryParseStoredKey(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return (obj && typeof obj === "object") ? obj : null;
+    } catch {
+      return null;
+    }
+  }
+
   function loadState() {
     try {
-      const raw = localStorage.getItem(STATE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        // Check version BEFORE spreading getDefaultState() so old states ALWAYS sync!
-        const needsSync = (parsed.rosterSyncVersion !== ROSTER_SYNC_VER);
-        const combined = normalizeStatePlayers({ ...getDefaultState(), ...parsed });
-        const st = applyRosterSync(combined, needsSync);
-        if (needsSync) {
-          st._savedAt = Date.now();
-          try { localStorage.setItem(STATE_KEY, JSON.stringify(st)); } catch {}
-        }
-        return st;
+      const primary = tryParseStoredKey(STATE_KEY);
+      const safety  = tryParseStoredKey(SAFETY_BAK_KEY);
+
+      // Pick whichever of primary vs safety has valid data (if primary was corrupted or accidentally blanked, auto-recover from safety!)
+      let best = primary;
+      if (!best && safety) best = safety;
+      else if (best && safety && computeRichness(best) === 0 && computeRichness(safety) > 0) {
+        best = safety;
       }
+
+      if (best) {
+        const combined = normalizeStatePlayers({ ...getDefaultState(), ...best });
+        return applyRosterSync(combined, false);
+      }
+
       for (const prevKey of ["abristan_hq_v11_state", "abristan_hq_v10_state", "abristan_hq_v9_state", "abristan_hq_v8_state"]) {
-        const prevRaw = localStorage.getItem(prevKey);
-        if (prevRaw) {
-          const parsedPrev = JSON.parse(prevRaw);
-          const migrated = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...parsedPrev }), true);
+        const prevObj = tryParseStoredKey(prevKey);
+        if (prevObj) {
+          const migrated = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...prevObj }), false);
           migrated._savedAt = Date.now();
           try { localStorage.setItem(STATE_KEY, JSON.stringify(migrated)); } catch {}
-          try { localStorage.removeItem(prevKey); } catch {}
           return migrated;
         }
       }
-      ["abristan_hq_v7_state", "abristan_hq_v6_state", "abristan_hq_v5_state"].forEach((k) => {
-        try { localStorage.removeItem(k); } catch {}
-      });
       return normalizeStatePlayers(getDefaultState());
-    } catch {
+    } catch (err) {
+      console.error("loadState error:", err);
       return normalizeStatePlayers(getDefaultState());
     }
+  }
+
+  // Strip bulky display-only caches before persisting to localStorage so we NEVER exceed mobile Chrome's 5MB quota!
+  function buildLeanPersistPayload(st) {
+    const out = { ...st };
+    // Never embed the inactive universe inside STATE_KEY (it lives in its own dedicated key + IndexedDB!)
+    out.universes = { MEN: null, WOMEN: null };
+    // `lastMatch` is purely a temporary preview; all stats are already committed into career, teamRecords, h2h & history
+    out.lastMatch = null;
+    return out;
+  }
+
+  function updateSaveBadge(ok, extraTxt) {
+    const el = document.getElementById("headerSaveStatus");
+    if (!el) return;
+    const mCnt = Array.isArray(state.history) ? state.history.length : 0;
+    el.textContent = ok ? (`Saved ✓ (${mCnt}M)` + (extraTxt ? " " + extraTxt : "")) : "Saving...";
   }
 
   let _saveTimer = null;
 
   function flushSaveStateNow() {
     if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
+    // CRITICAL GUARD: Do not overwrite IndexedDB/localStorage with a blank default state while boot hydration is still checking IndexedDB!
+    if (!storageHydrated && computeRichness(state) === 0) return;
+
     state._savedAt = Date.now();
+    const lean = buildLeanPersistPayload(state);
+    const jsonStr = JSON.stringify(lean);
+    let lsOk = false;
+
     try {
-      localStorage.setItem(STATE_KEY, JSON.stringify(state));
+      localStorage.setItem(STATE_KEY, jsonStr);
+      lsOk = true;
     } catch (err) {
+      // Fallback: drop activeLiveMatch commentary/shots if quota is tight
       try {
-        const compact = { ...state, lastMatch: null };
-        localStorage.setItem(STATE_KEY, JSON.stringify(compact));
-      } catch {}
+        const superLean = { ...lean, activeLiveMatch: null };
+        localStorage.setItem(STATE_KEY, JSON.stringify(superLean));
+        lsOk = true;
+      } catch (e2) {
+        console.warn("localStorage quota full — IndexedDB holds full save:", e2);
+      }
     }
+
+    // Maintain rolling safety backup ONLY when state actually has user progress (never overwrite safety backup with empty state!)
+    if (computeRichness(state) > 0) {
+      try { localStorage.setItem(SAFETY_BAK_KEY, jsonStr); } catch {}
+      if (DB && typeof DB.saveSafetyBackup === "function") {
+        DB.saveSafetyBackup(lean).catch(() => {});
+      }
+    }
+
     if (DB && typeof DB.saveAppState === "function") {
-      DB.saveAppState(state).catch(() => {});
+      DB.saveAppState(lean).catch(() => {});
     }
+    updateSaveBadge(true, lsOk ? "" : "IDB");
     updateHeader();
   }
 
@@ -334,30 +424,57 @@
       return;
     }
     if (_saveTimer) clearTimeout(_saveTimer);
-    _saveTimer = setTimeout(flushSaveStateNow, 1100);
+    _saveTimer = setTimeout(flushSaveStateNow, 900);
   }
 
   async function hydrateFromIndexedDB() {
-    if (!DB || typeof DB.getAppState !== "function") return;
+    if (!DB || typeof DB.getAppState !== "function") {
+      storageHydrated = true;
+      return;
+    }
     try {
-      const idbState = await DB.getAppState();
-      if (idbState && typeof idbState === "object") {
-        const localTs = Number(state._savedAt) || 0;
-        const idbTs = Number(idbState._savedAt) || 0;
-        const hadLocal = !!localStorage.getItem(STATE_KEY);
-        const idbNeedsSync = (idbState.rosterSyncVersion !== ROSTER_SYNC_VER);
-        if (!hadLocal || idbTs > localTs) {
-          state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...idbState }), idbNeedsSync);
-          if (idbNeedsSync) saveState();
-          else { try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {} }
-          renderAll();
-        } else if (idbNeedsSync && state.rosterSyncVersion === ROSTER_SYNC_VER) {
-          DB.saveAppState(state).catch(() => {});
-        }
-      } else {
-        DB.saveAppState(state).catch(() => {});
+      const idbMain = await DB.getAppState();
+      const idbSafe = typeof DB.getSafetyBackup === "function" ? await DB.getSafetyBackup() : null;
+
+      // Pick the richest/newest valid IndexedDB candidate
+      let idbCand = idbMain;
+      if (!idbCand && idbSafe) idbCand = idbSafe;
+      else if (idbCand && idbSafe && computeRichness(idbCand) === 0 && computeRichness(idbSafe) > 0) {
+        idbCand = idbSafe;
       }
-    } catch {}
+
+      if (idbCand && typeof idbCand === "object") {
+        const localRich = computeRichness(state);
+        const idbRich = computeRichness(idbCand);
+        const localTs = Number(state._savedAt) || 0;
+        const idbTs = Number(idbCand._savedAt) || 0;
+        const hadLocal = !!localStorage.getItem(STATE_KEY);
+
+        // Protect user data: ALWAYS restore IndexedDB if local is blank while IDB has real progress, OR if IDB is newer!
+        const shouldRestoreIDB = (localRich === 0 && idbRich > 0) || (!hadLocal && idbRich >= 0) || (idbTs > localTs && idbRich >= localRich);
+
+        if (shouldRestoreIDB) {
+          state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...idbCand }), false);
+          storageHydrated = true;
+          flushSaveStateNow();
+          renderAll();
+          if (idbRich > 0 && localRich === 0) {
+            showToast("Saved Career & Records Restored Safely!");
+          }
+          return;
+        }
+      }
+      storageHydrated = true;
+      // Sync local state into IndexedDB if local already has progress
+      if (computeRichness(state) > 0) {
+        flushSaveStateNow();
+      } else {
+        updateSaveBadge(true);
+      }
+    } catch (err) {
+      console.error("hydrateFromIndexedDB error:", err);
+      storageHydrated = true;
+    }
   }
 
   function showToast(msg) {
@@ -433,23 +550,36 @@
     return clone(snap);
   }
 
-  function switchGenderUniverse(targetGender) {
+  async function switchGenderUniverse(targetGender) {
     const nextG = targetGender === "WOMEN" ? "WOMEN" : "MEN";
     const curG = state.activeGender === "WOMEN" ? "WOMEN" : "MEN";
     if (nextG === curG) return;
-    if (!state.universes) state.universes = { MEN: null, WOMEN: null };
 
-    // Close live arena cleanly before switching universes
     if (HQ.LiveMatchUI) HQ.LiveMatchUI.closeArena();
 
-    // Save current universe snapshot
-    state.universes[curG] = snapshotActiveUniverse();
+    // 1. Save current universe snapshot to its OWN dedicated localStorage key + IndexedDB!
+    const curSnap = snapshotActiveUniverse();
+    curSnap.lastMatch = null;
+    try { localStorage.setItem(UNIV_KEY_PREFIX + curG, JSON.stringify(curSnap)); } catch {}
+    if (DB && typeof DB.saveUniverse === "function") {
+      try { await DB.saveUniverse(curG, curSnap); } catch {}
+    }
 
-    // Load or initialize target universe
-    let targetSnap = state.universes[nextG];
+    // 2. Load target universe from IndexedDB or dedicated localStorage key (or create fresh Women's universe!)
+    let targetSnap = null;
+    if (DB && typeof DB.getUniverse === "function") {
+      try { targetSnap = await DB.getUniverse(nextG); } catch {}
+    }
+    if (!targetSnap) {
+      targetSnap = tryParseStoredKey(UNIV_KEY_PREFIX + nextG);
+    }
+    if (!targetSnap && state.universes && state.universes[nextG]) {
+      targetSnap = state.universes[nextG];
+    }
     if (!targetSnap || !Array.isArray(targetSnap.countries) || !targetSnap.countries.length) {
       targetSnap = nextG === "WOMEN" ? createFreshWomensUniverse() : snapshotActiveUniverse();
     }
+
     UNIVERSE_FIELDS.forEach((k) => {
       if (targetSnap[k] !== undefined) state[k] = clone(targetSnap[k]);
     });
@@ -458,17 +588,18 @@
     normalizeStatePlayers(state);
     if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
     if (HQ.ACLModule) HQ.ACLModule.ensureSixTeamACL(state);
-    // Clear cached select dropdowns so they rebuild cleanly for the new universe
+
     ["matchOpponent", "squadCountrySelect", "venueCountrySelect", "wcHostSelect", "wcExcludeSelect"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.innerHTML = "";
     });
+    storageHydrated = true;
     saveState(true);
     renderAll();
     const uName = state.countries.find((c) => c.code === getUserCode())?.name || getUserCode();
     showToast(nextG === "WOMEN"
-      ? `Switched to ${uName} Women's Cricket! Squads tab me girls squad bana sakte hain.`
-      : `Switched back to ${uName} Men's Cricket!`);
+      ? `Switched to ${uName} Women's Cricket! Men's data safely saved.`
+      : `Switched back to ${uName} Men's Cricket! Women's data safely saved.`);
   }
 
   function switchControlledCountry(newCode) {
@@ -1179,7 +1310,6 @@
       squadA: getPlayingXI(uCode, fmt),
       squadB: getPlayingXI(oppCode, fmt),
       userCode: uCode,
-      fullSquadA,
       stadium,
       seriesContext: { seriesId, matchIndex, seriesName: ser.seriesName },
       matchLabel: `${ser.seriesName} · ${fm.koLabel || (fm.isFinal ? "GRAND FINAL" : ("MATCH " + fm.matchNo))}`,
@@ -1261,7 +1391,6 @@
       squadA: getPlayingXI(uCode, fmt),
       squadB: getPlayingXI(oppCode, fmt),
       userCode: uCode,
-      fullSquadA,
       stadium,
       tournamentContext: { ...ctx, badge },
       matchLabel: badge,
@@ -2664,15 +2793,15 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = DB.getAllLightAssets ? await DB.getAllLightAssets() : await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: "1.01.17", state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: "1.01.18", state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.17_backup.json"; a.click();
-    showToast("Lightweight v1.01.17 backup downloaded!");
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.18_backup.json"; a.click();
+    showToast("Lightweight v1.01.18 backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const data = JSON.parse(await f.text());
-    if (data.state) { const jNeeds = (data.state.rosterSyncVersion !== ROSTER_SYNC_VER); state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...data.state }), jNeeds); saveState(true); }
+    if (data.state) { state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...data.state }), false); storageHydrated = true; saveState(true); }
     if (data.assets) { for (const [k, v] of Object.entries(data.assets)) await DB.save(k, v); }
     renderAll(); showToast("Backup restored!");
   };
@@ -2769,9 +2898,9 @@
     statusEl.textContent = "Downloading from GitHub Private Cloud...";
     const res = await HQ.CloudSync.pullFromGitHub({ DB, cfg });
     if (res.ok && res.state) {
-      const cloudNeedsSync = (res.state.rosterSyncVersion !== ROSTER_SYNC_VER);
-      state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...res.state }), cloudNeedsSync);
-      saveState();
+      state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...res.state }), false);
+      storageHydrated = true;
+      saveState(true);
       renderAll();
       statusEl.textContent = "Restored from GitHub Cloud (" + res.savedAt + ", " + res.assetsCount + " media files)";
       showToast("Cloud Data & Photos Restored!");
@@ -2823,12 +2952,14 @@
 
   window.__ABRISTAN_BOOTED__ = true;
   (async () => {
+    // 1. Hydrate from IndexedDB FIRST before purging or rendering so saved data is guaranteed safe!
+    await hydrateFromIndexedDB();
     if (DB && typeof DB.purgeLegacyHeavyAssets === "function") {
       try { await DB.purgeLegacyHeavyAssets(); } catch {}
     }
     const savedFlag = await DB.get(DB.globalKey("flag"));
     if (HQ.Flags) HQ.Flags.setUploadedAbrFlag(savedFlag || null);
     renderAll();
-    hydrateFromIndexedDB();
+    updateSaveBadge(true);
   })();
 })();
