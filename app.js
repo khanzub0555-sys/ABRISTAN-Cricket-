@@ -25,7 +25,7 @@
       const acl = HQ.ACLModule.makeSixTeamACL(teams || HQ.DEFAULT_ACL_TEAMS, stadiums || HQ.DEFAULT_STADIUMS);
       return acl;
     }
-    return { version: "1.01.21", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
+    return { version: "1.01.22", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
   }
 
   function buildAuctionPool(playersByCountry) {
@@ -49,7 +49,7 @@
       activeSquadCountry: "ABR",
       activeSquadFormat: "ODI",
       activeSquadXIView: "XI",
-      rosterSyncVersion: 10121,
+      rosterSyncVersion: 10122,
       activeCareerCat: "BAT",
       activeTeamRecFmt: "ODI",
       activeTeamRecCountry: "ABR",
@@ -186,7 +186,7 @@
     };
   }
 
-  const ROSTER_SYNC_VER = 10121;
+  const ROSTER_SYNC_VER = 10122;
 
   // Measure how much real user progress a state contains (so an empty default state can NEVER overwrite saved records!)
   function computeRichness(st) {
@@ -3072,10 +3072,10 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = DB.getAllLightAssets ? await DB.getAllLightAssets() : await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: "1.01.21", state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: "1.01.22", state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.21_backup.json"; a.click();
-    showToast("Lightweight v1.01.21 backup downloaded!");
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.22_backup.json"; a.click();
+    showToast("Lightweight v1.01.22 backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;

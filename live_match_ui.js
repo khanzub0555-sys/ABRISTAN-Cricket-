@@ -1,4 +1,4 @@
-// File: live_match_ui.js (v1.01.21 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
+// File: live_match_ui.js (v1.01.22 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -82,10 +82,101 @@ window.AbristanHQ = window.AbristanHQ || {};
   // Offscreen static pitch/stadium cache so 100+ over matches redraw in <1ms (Zero Lag!)
   let staticGroundCache = null;
   let staticGroundCacheKey = "";
+  let currentGroundVenue = { name: "", city: "" };
   let scorecardSubMode = "BAT"; // "BAT" | "BOWL" | "SUMMARY"
 
-  function getStaticGroundCanvas(W, H, dpr, isLHB) {
-    const key = W + "x" + H + "@" + dpr + "_" + (isLHB ? "L" : "R");
+  function drawCurvedGroundText(ctx, rawText, cx, cy, rx, ry, isTop, fontSize, fillStyle) {
+    const txt = String(rawText || "").trim().toUpperCase();
+    if (!txt) return;
+    ctx.save();
+    ctx.font = "900 " + fontSize + "px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    // Measure angular span along the oval arc so letters never crowd or clip
+    const chars = txt.split("");
+    const charWidths = chars.map((ch) => Math.max(3.5, ctx.measureText(ch).width + 1.2));
+    const totalPx = charWidths.reduce((a, b) => a + b, 0);
+    const avgR = (rx + ry) * 0.52;
+    const maxSpan = isTop ? 1.72 : 1.45; // radians max spread along top/bottom arc
+    const pxScale = (totalPx / avgR) > maxSpan ? (maxSpan * avgR / totalPx) : 1;
+    const totalAngle = (totalPx * pxScale) / avgR;
+
+    let curAngle = isTop ? (-Math.PI / 2 - totalAngle / 2) : (Math.PI / 2 + totalAngle / 2);
+
+    for (let i = 0; i < chars.length; i++) {
+      const step = (charWidths[i] * pxScale) / avgR;
+      const midA = isTop ? (curAngle + step / 2) : (curAngle - step / 2);
+      const x = cx + rx * Math.cos(midA);
+      const y = cy + ry * Math.sin(midA);
+      // Tangent angle of ellipse at parameter midA
+      const tx = -rx * Math.sin(midA);
+      const ty = ry * Math.cos(midA);
+      let rot = Math.atan2(ty, tx);
+      if (!isTop) rot += Math.PI; // keep bottom text upright left-to-right
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.fillStyle = "rgba(4, 24, 14, 0.55)";
+      ctx.fillText(chars[i], 0.6, 0.8);
+      ctx.fillStyle = fillStyle;
+      ctx.fillText(chars[i], 0, 0);
+      ctx.restore();
+
+      curAngle = isTop ? (curAngle + step) : (curAngle - step);
+    }
+    ctx.restore();
+  }
+
+  function drawSponsorTurfMat(ctx, x, y, w, h, title, bgCol, accentCol, subTxt) {
+    ctx.save();
+    // Soft turf shadow under broadcast mat
+    ctx.fillStyle = "rgba(4, 18, 10, 0.42)";
+    drawRoundedRectPath(ctx, x + 1.2, y + 1.5, w, h, 3.5);
+    ctx.fill();
+
+    // Main broadcast sponsor mat painted/laid on grass
+    ctx.fillStyle = bgCol;
+    drawRoundedRectPath(ctx, x, y, w, h, 3.5);
+    ctx.fill();
+
+    // Top & bottom thin accent strips (authentic cricket broadcast mat look)
+    ctx.fillStyle = accentCol;
+    ctx.fillRect(x + 2, y + 1.2, w - 4, 2);
+    ctx.fillRect(x + 2, y + h - 3.2, w - 4, 2);
+
+    // Subtle crisp mat outline
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+    ctx.lineWidth = 0.85;
+    drawRoundedRectPath(ctx, x, y, w, h, 3.5);
+    ctx.stroke();
+
+    // Subtle grass mow transparency overlay so it blends into the turf
+    ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.fillRect(x + 1, y + 1, w / 2, h - 2);
+
+    // Bold Sponsor Brand Name
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "900 9.5px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.fillText(title, x + w / 2 + 0.5, y + (subTxt ? h * 0.44 : h * 0.53) + 0.6);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(title, x + w / 2, y + (subTxt ? h * 0.44 : h * 0.53));
+
+    if (subTxt) {
+      ctx.font = "800 4.8px system-ui, sans-serif";
+      ctx.fillStyle = "#fde047";
+      ctx.fillText(subTxt, x + w / 2, y + h * 0.76);
+    }
+    ctx.restore();
+  }
+
+  function getStaticGroundCanvas(W, H, dpr, isLHB, stadiumObj) {
+    const vName = (stadiumObj && stadiumObj.name) ? stadiumObj.name : (currentGroundVenue.name || "ABRISTAN CRICKET GROUND");
+    const vCity = (stadiumObj && stadiumObj.city) ? stadiumObj.city : (currentGroundVenue.city || "SAMAYUN CITY");
+    const key = W + "x" + H + "@" + dpr + "_" + (isLHB ? "L" : "R") + "_" + vName + "_" + vCity;
     if (staticGroundCache && staticGroundCacheKey === key) return staticGroundCache;
     const off = document.createElement("canvas");
     off.width = W * dpr;
@@ -116,19 +207,31 @@ window.AbristanHQ = window.AbristanHQ || {};
     for (let sx = 12; sx < W; sx += 22) ctx.fillRect(sx, 0, 11, H);
     ctx.restore();
 
+    // Outer White Boundary Rope
     ctx.beginPath();
     ctx.ellipse(180, 142, 156, 118, 0, 0, Math.PI * 2);
     ctx.strokeStyle = "#f8fafc";
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
+    // Inner 30-Yard Circle (Dashed)
     ctx.beginPath();
     ctx.ellipse(180, 142, 90, 66, 0, 0, Math.PI * 2);
     ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = "rgba(255,255,255,0.40)";
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 1.25;
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Painted Stadium (Maidan) Name along Upper Ground Circle & City Name along Lower Ground Circle!
+    const cleanStadiumName = vName.length > 42 ? (vName.slice(0, 41) + "…") : vName;
+    const stadFont = cleanStadiumName.length > 30 ? 6.6 : cleanStadiumName.length > 22 ? 7.3 : 8.2;
+    drawCurvedGroundText(ctx, cleanStadiumName, 180, 142, 134, 96, true, stadFont, "rgba(255, 255, 255, 0.72)");
+    drawCurvedGroundText(ctx, "★ " + vCity + " ★", 180, 142, 130, 93, false, 8.2, "rgba(250, 204, 21, 0.80)");
+
+    // Real Pitch-Side Broadcast Ad Mats inside the 30-Yard Circle: Left = MUSK | Right = M-SAFE!
+    drawSponsorTurfMat(ctx, 105, 131, 56, 22, "MUSK", "rgba(11, 40, 88, 0.80)", "#facc15", "ENTERPRISES");
+    drawSponsorTurfMat(ctx, 199, 131, 56, 22, "M-SAFE", "rgba(153, 27, 27, 0.82)", "#facc15", "ELECTRIC");
 
     ctx.font = "bold 9px system-ui, sans-serif";
     ctx.fillStyle = "rgba(255,255,255,0.82)";
@@ -136,12 +239,14 @@ window.AbristanHQ = window.AbristanHQ || {};
     ctx.fillText(isLHB ? "LEG-SIDE" : "OFF-SIDE", 48, 18);
     ctx.fillText(isLHB ? "OFF-SIDE" : "LEG-SIDE", 312, 18);
 
+    // 22-Yard Cricket Pitch Strip
     ctx.fillStyle = "#d9bc8c";
     ctx.fillRect(171, 102, 18, 80);
     ctx.strokeStyle = "#a38452";
     ctx.lineWidth = 1;
     ctx.strokeRect(171, 102, 18, 80);
 
+    // Crease Markings
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -149,6 +254,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     ctx.moveTo(166, 172); ctx.lineTo(194, 172);
     ctx.stroke();
 
+    // Stumps
     ctx.fillStyle = "#facc15";
     ctx.fillRect(176, 106, 8, 3);
     ctx.fillRect(176, 175, 8, 3);
@@ -312,7 +418,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     const striker = inn.batters[inn.striker] || { battingHand: "RHB" };
     const isLHB = striker.battingHand === "LHB";
-    const bgCanvas = getStaticGroundCanvas(W, H, dpr, isLHB);
+    const bgCanvas = getStaticGroundCanvas(W, H, dpr, isLHB, currentGroundVenue);
     ctx.drawImage(bgCanvas, 0, 0, W, H);
 
     const batX = 180, batY = 112;
@@ -961,6 +1067,12 @@ window.AbristanHQ = window.AbristanHQ || {};
       return;
     }
 
+    const liveSt = (appState && Array.isArray(appState.stadiums) && session.stadium)
+      ? (appState.stadiums.find((s) => s.id === session.stadium.id) || session.stadium)
+      : session.stadium;
+    if (liveSt) {
+      currentGroundVenue = { name: liveSt.name || "ABRISTAN CRICKET GROUND", city: liveSt.city || "SAMAYUN CITY" };
+    }
     const firstInn = session.innings[0];
     const secondInn = session.innings[1];
     const curInn = session.innings[session.currentInningsIdx];
