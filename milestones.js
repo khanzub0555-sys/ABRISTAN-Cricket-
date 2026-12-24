@@ -1,4 +1,4 @@
-// File: milestones.js (v1.01.19 — Dedicated Milestones Tab: Achievements, Fastest & Elite Clubs, Wins vs Teams, Most POTM & Most POTT)
+// File: milestones.js (v1.01.21 — Dedicated Milestones Tab: Achievements, Fastest & Elite Clubs, Wins vs Teams, Most POTM & Most POTT)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -85,12 +85,14 @@ window.AbristanHQ = window.AbristanHQ || {};
     const maxWK = sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "wkCatches") + sumCareerField(p, "ALL", "stumpings")), 0);
     const maxPOTM = sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "potmAwards")), 0);
     const maxPOTT = sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "pottAwards")), 0);
-    const maxHtW = sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htWickets")), 0);
-    const maxHt6 = sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htSixes")), 0);
-    const maxHt4 = sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htFours")), 0);
-    const maxHtM = sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htMaidens")), 0);
-    const maxHt50 = sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htFifties") + sumCareerField(p, "ALL", "htHundreds")), 0);
-    const anySuper6 = sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "s6Wickets") + sumCareerField(p, "ALL", "s6Sixes") + sumCareerField(p, "ALL", "s6Fours") + sumCareerField(p, "ALL", "s6Maidens") + sumCareerField(p, "ALL", "s6Fifties") + sumCareerField(p, "ALL", "s6Hundreds")), 0);
+    const slog = Array.isArray(state.streakLog) ? state.streakLog : [];
+    const userLog = slog.filter((e) => !e.countryCode || e.countryCode === userCode);
+    const maxHtW = Math.max(sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htWickets")), 0), userLog.some((e) => e.kind === "WICKETS" && e.tier === "HATTRICK") ? 1 : 0);
+    const maxHt6 = Math.max(sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htSixes")), 0), userLog.some((e) => e.kind === "SIXES" && e.tier === "HATTRICK") ? 1 : 0);
+    const maxHt4 = Math.max(sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htFours")), 0), userLog.some((e) => e.kind === "FOURS" && e.tier === "HATTRICK") ? 1 : 0);
+    const maxHtM = Math.max(sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htMaidens")), 0), userLog.some((e) => e.kind === "MAIDENS" && e.tier === "HATTRICK") ? 1 : 0);
+    const maxHt50 = Math.max(sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "htFifties") + sumCareerField(p, "ALL", "htHundreds")), 0), userLog.some((e) => (e.kind === "FIFTIES" || e.kind === "HUNDREDS") && e.tier === "HATTRICK") ? 1 : 0);
+    const anySuper6 = Math.max(sq.reduce((m, p) => Math.max(m, sumCareerField(p, "ALL", "s6Wickets") + sumCareerField(p, "ALL", "s6Sixes") + sumCareerField(p, "ALL", "s6Fours") + sumCareerField(p, "ALL", "s6Maidens") + sumCareerField(p, "ALL", "s6Fifties") + sumCareerField(p, "ALL", "s6Hundreds")), 0), userLog.some((e) => e.tier === "SUPER6") ? 1 : 0);
 
     const trophies = (state.trophies || []).filter((t) => t.winnerCode === userCode);
     const hasWC = trophies.some((t) => (t.title || "").toLowerCase().includes("world cup"));
@@ -417,10 +419,32 @@ window.AbristanHQ = window.AbristanHQ || {};
           + '</tbody></table></div>';
       }
 
+      const rawLog = Array.isArray(state.streakLog) ? state.streakLog : [];
+      const filteredLog = rawLog.filter((e) => {
+        const fmtOk = activeFmt === "ALL" || e.format === activeFmt;
+        const ccOk = targetCC === "ALL" || !e.countryCode || e.countryCode === targetCC;
+        const catOk = activeStreakCat === "ALL" || e.kind === activeStreakCat;
+        return fmtOk && ccOk && catOk;
+      });
+      const hallOfFameHtml = '<div class="card"><div class="section-title"><span>Official Hat-Trick &amp; Super-6 Hall of Fame Log (' + filteredLog.length + ' Saved)</span>'
+        + '<span class="gold" style="font-size:0.7rem;">Har Hat-Trick (3×) aur Super-6 (6×) yahan permanently save hota hai</span></div>'
+        + '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Fmt</th><th>Record</th><th>Player</th><th>Match &amp; Venue</th><th>Detail</th></tr></thead><tbody>'
+        + (filteredLog.length
+            ? filteredLog.slice(0, 60).map((e) => '<tr class="' + (e.countryCode === userCode ? "host-row" : "") + '">'
+                + '<td class="muted">' + (e.date || "-") + '</td>'
+                + '<td><span class="fmt-pill-tag ' + (e.format || "ODI") + '">' + (e.format || "ODI") + '</span></td>'
+                + '<td><span class="bcs-st-chip ' + (e.tier === "SUPER6" ? "s6" : "ht") + '">' + (e.tier === "SUPER6" ? "SUPER-6 " : "HAT-TRICK ") + (e.kind || "") + '</span></td>'
+                + '<td>' + flagOf(e.countryCode || userCode) + ' <b>' + (e.playerName || "-") + '</b></td>'
+                + '<td class="muted">' + (e.match || "-") + (e.venue ? (' · ' + e.venue) : '') + '</td>'
+                + '<td class="gold">' + (e.detail || "-") + (e.overs ? (' @ ' + e.overs + ' ov') : '') + '</td></tr>').join("")
+            : '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px;">Abhi koi Hat-Trick ya Super-6 record log nahi hua — lagatar 3 ya 6 Wickets, Sixes, Fours, Maidens, 50s ya 100s banate hi yahan save ho jayega!</td></tr>')
+        + '</tbody></table></div></div>';
+
       bodyHtml = '<div class="card"><div class="section-title"><span>Hat-Tricks (Lagatar 3) &amp; Super-6 (Lagatar 6) Record Board</span><span class="muted" style="font-size:0.7rem;">Wickets · 6s · 4s · Maidens · 50s · 100s</span></div>'
         + filterBar
         + '<div class="kpi-grid">' + totals + '</div>'
-        + catPills + rowsHtml + '</div>';
+        + catPills + rowsHtml + '</div>'
+        + hallOfFameHtml;
     }
 
     container.innerHTML = topPills + bodyHtml;

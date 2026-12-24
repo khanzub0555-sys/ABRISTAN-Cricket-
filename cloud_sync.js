@@ -1,4 +1,4 @@
-// File: cloud_sync.js (v1.01.20 — Free GitHub Private Gist Cloud Sync for Game State & Assets)
+// File: cloud_sync.js (v1.01.21 — Free GitHub Private Gist Cloud Sync for Game State & Assets)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -51,7 +51,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     const files = {
       "abristan_state.json": {
-        content: JSON.stringify({ version: "1.01.20", savedAt: Date.now(), state })
+        content: JSON.stringify({ version: "1.01.21", savedAt: Date.now(), state })
       }
     };
 

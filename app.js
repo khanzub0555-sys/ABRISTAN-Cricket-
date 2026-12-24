@@ -5,6 +5,7 @@
   const Engine = HQ.MatchEngine;
   const STATE_KEY = "abristan_hq_state_master";
   const SAFETY_BAK_KEY = "abristan_hq_state_safety_bak";
+  const LIVE_RESUME_KEY = "abristan_hq_live_resume_v1";
   const UNIV_KEY_PREFIX = "abristan_hq_univ_";
 
   function clone(obj) {
@@ -24,7 +25,7 @@
       const acl = HQ.ACLModule.makeSixTeamACL(teams || HQ.DEFAULT_ACL_TEAMS, stadiums || HQ.DEFAULT_STADIUMS);
       return acl;
     }
-    return { version: "1.01.20", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
+    return { version: "1.01.21", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
   }
 
   function buildAuctionPool(playersByCountry) {
@@ -48,7 +49,7 @@
       activeSquadCountry: "ABR",
       activeSquadFormat: "ODI",
       activeSquadXIView: "XI",
-      rosterSyncVersion: 10120,
+      rosterSyncVersion: 10121,
       activeCareerCat: "BAT",
       activeTeamRecFmt: "ODI",
       activeTeamRecCountry: "ABR",
@@ -65,6 +66,7 @@
       worldCup: Engine.createWorldCupState(countries, "ABR", "HKG", "ODI"),
       acl,
       h2h: {}, // key: "ABR_IND_ODI" -> { p, wA, wB, d }
+      streakLog: [],
       history: [],
       lastMatch: null,
       activeLiveMatch: null
@@ -184,7 +186,7 @@
     };
   }
 
-  const ROSTER_SYNC_VER = 10120;
+  const ROSTER_SYNC_VER = 10121;
 
   // Measure how much real user progress a state contains (so an empty default state can NEVER overwrite saved records!)
   function computeRichness(st) {
@@ -208,7 +210,8 @@
     if (st.acl && Array.isArray(st.acl.schedule)) {
       score += st.acl.schedule.filter((m) => m && m.played).length * 15;
     }
-    if (st.activeLiveMatch && st.activeLiveMatch.status === "LIVE") score += 25;
+    if (Array.isArray(st.streakLog)) score += st.streakLog.length * 35;
+    if (st.activeLiveMatch && st.activeLiveMatch.status !== "FINISHED") score += 45;
     if (st.activeGender === "WOMEN" && abrList.length > 0) score += abrList.length * 15;
     return score;
   }
@@ -347,6 +350,12 @@
 
       if (best) {
         const combined = normalizeStatePlayers({ ...getDefaultState(), ...best });
+        if (!combined.activeLiveMatch || combined.activeLiveMatch.status === "FINISHED") {
+          const liveRec = tryParseStoredKey(LIVE_RESUME_KEY);
+          if (liveRec && liveRec.session && liveRec.session.status !== "FINISHED" && (!liveRec.gender || liveRec.gender === (combined.activeGender || "MEN"))) {
+            combined.activeLiveMatch = liveRec.session;
+          }
+        }
         return applyRosterSync(combined, false);
       }
 
@@ -367,12 +376,32 @@
   }
 
   // Strip bulky display-only caches before persisting to localStorage so we NEVER exceed mobile Chrome's 5MB quota!
+  function trimLiveMatchForStorage(sess) {
+    if (!sess || sess.status === "FINISHED") return null;
+    const copy = clone(sess);
+    (copy.innings || []).forEach((inn) => {
+      if (Array.isArray(inn.commentary) && inn.commentary.length > 30) inn.commentary = inn.commentary.slice(0, 30);
+      if (Array.isArray(inn.shotEvents) && inn.shotEvents.length > 25) inn.shotEvents = inn.shotEvents.slice(-25);
+    });
+    return copy;
+  }
+
+  function persistLiveMatchDedicated(sess) {
+    const clean = trimLiveMatchForStorage(sess);
+    try {
+      if (clean) localStorage.setItem(LIVE_RESUME_KEY, JSON.stringify({ savedAt: Date.now(), gender: state ? state.activeGender : "MEN", session: clean }));
+      else localStorage.removeItem(LIVE_RESUME_KEY);
+    } catch {}
+    if (DB && typeof DB.saveLiveMatch === "function") {
+      DB.saveLiveMatch(clean ? { savedAt: Date.now(), gender: state ? state.activeGender : "MEN", session: clean } : null).catch(() => {});
+    }
+  }
+
   function buildLeanPersistPayload(st) {
     const out = { ...st };
-    // Never embed the inactive universe inside STATE_KEY (it lives in its own dedicated key + IndexedDB!)
     out.universes = { MEN: null, WOMEN: null };
-    // `lastMatch` is purely a temporary preview; all stats are already committed into career, teamRecords, h2h & history
     out.lastMatch = null;
+    if (out.activeLiveMatch) out.activeLiveMatch = trimLiveMatchForStorage(out.activeLiveMatch);
     return out;
   }
 
@@ -395,11 +424,14 @@
     const jsonStr = JSON.stringify(lean);
     let lsOk = false;
 
+    // Always save active live match in its own dedicated LocalStorage + IndexedDB slot so mid-match cut NEVER loses progress!
+    persistLiveMatchDedicated(state.activeLiveMatch);
+
     try {
       localStorage.setItem(STATE_KEY, jsonStr);
       lsOk = true;
     } catch (err) {
-      // Fallback: drop activeLiveMatch commentary/shots if quota is tight
+      // Fallback: keep activeLiveMatch safe in LIVE_RESUME_KEY & IndexedDB, trim history in main key
       try {
         const superLean = { ...lean, activeLiveMatch: null };
         localStorage.setItem(STATE_KEY, JSON.stringify(superLean));
@@ -470,8 +502,14 @@
           return;
         }
       }
+      if ((!state.activeLiveMatch || state.activeLiveMatch.status === "FINISHED") && typeof DB.getLiveMatch === "function") {
+        const idbLive = await DB.getLiveMatch();
+        if (idbLive && idbLive.session && idbLive.session.status !== "FINISHED" && (!idbLive.gender || idbLive.gender === (state.activeGender || "MEN"))) {
+          state.activeLiveMatch = idbLive.session;
+          showToast("Live Match Auto-Recovered! Resume karne ke liye HQ/Match tab dekhein.");
+        }
+      }
       storageHydrated = true;
-      // Sync local state into IndexedDB if local already has progress
       if (computeRichness(state) > 0) {
         flushSaveStateNow();
       } else {
@@ -507,7 +545,7 @@
     "fundMillions", "controlledCountry", "activeSquadCountry", "activeVenueCountry",
     "activeTeamRecCountry", "wcHostCode", "wcExcludedCode", "countries", "stadiums",
     "playersByCountry", "worldCup", "tournaments", "acl", "seriesList", "incomingOffers",
-    "seriesBuilder", "trophies", "financeLog", "seriesAwards", "h2h", "history",
+    "seriesBuilder", "trophies", "financeLog", "seriesAwards", "streakLog", "h2h", "history",
     "lastMatch", "activeLiveMatch"
   ];
 
@@ -723,6 +761,28 @@
     return countryObj.teamRecords[fmt];
   }
 
+  function logStreakEventToMilestones({ sessionId, format, matchLabel, venue, playerName, countryCode, tier, kind, title, detail, overs }) {
+    if (!Array.isArray(state.streakLog)) state.streakLog = [];
+    const eid = [sessionId || "M", format || "ODI", tier || "HATTRICK", kind || "", playerName || "", overs || ""].join("_");
+    if (state.streakLog.some((x) => x.id === eid)) return false;
+    state.streakLog.unshift({
+      id: eid,
+      date: new Date().toLocaleDateString(),
+      format: format || "ODI",
+      match: matchLabel || "International Match",
+      venue: venue || "-",
+      playerName: playerName || "-",
+      countryCode: countryCode || getUserCode(),
+      tier: tier || "HATTRICK",
+      kind: kind || "",
+      title: title || "HAT-TRICK",
+      detail: detail || "",
+      overs: overs || ""
+    });
+    if (state.streakLog.length > 250) state.streakLog.length = 250;
+    return true;
+  }
+
   function recordInternationalResult(res) {
     const fmt = res.format;
     if (fmt === "T10") return;
@@ -761,17 +821,31 @@
           if (b.htSixes) st.htSixes = (st.htSixes || 0) + b.htSixes;
           if (b.s6Sixes) st.s6Sixes = (st.s6Sixes || 0) + b.s6Sixes;
           // Consecutive Innings 50+ & 100+ Streaks (3x Hat-Trick & 6x Super-6!)
+          const venTxt = res.stadium ? (res.stadium.name + ", " + res.stadium.city) : "-";
+          const mTxt = res.teamA.code + " vs " + res.teamB.code;
           if (b.runs >= 50) {
             st.cur50Streak = (st.cur50Streak || 0) + 1;
-            if (st.cur50Streak === 3 || (st.cur50Streak > 3 && st.cur50Streak % 3 === 0 && st.cur50Streak % 6 !== 0)) st.htFifties = (st.htFifties || 0) + 1;
-            if (st.cur50Streak > 0 && st.cur50Streak % 6 === 0) st.s6Fifties = (st.s6Fifties || 0) + 1;
+            if (st.cur50Streak === 3 || (st.cur50Streak > 3 && st.cur50Streak % 3 === 0 && st.cur50Streak % 6 !== 0)) {
+              st.htFifties = (st.htFifties || 0) + 1;
+              logStreakEventToMilestones({ sessionId: res.id || Date.now(), format: fmt, matchLabel: mTxt, venue: venTxt, playerName: pl.fullName, countryCode: batCode, tier: "HATTRICK", kind: "FIFTIES", title: "50s HAT-TRICK (" + st.cur50Streak + " Innings)", detail: b.runs + " (" + b.balls + "b)", overs: inn.oversText });
+            }
+            if (st.cur50Streak > 0 && st.cur50Streak % 6 === 0) {
+              st.s6Fifties = (st.s6Fifties || 0) + 1;
+              logStreakEventToMilestones({ sessionId: res.id || Date.now(), format: fmt, matchLabel: mTxt, venue: venTxt, playerName: pl.fullName, countryCode: batCode, tier: "SUPER6", kind: "FIFTIES", title: "SUPER-6 FIFTIES (" + st.cur50Streak + " Innings)", detail: b.runs + " (" + b.balls + "b)", overs: inn.oversText });
+            }
           } else {
             st.cur50Streak = 0;
           }
           if (b.runs >= 100) {
             st.cur100Streak = (st.cur100Streak || 0) + 1;
-            if (st.cur100Streak === 3 || (st.cur100Streak > 3 && st.cur100Streak % 3 === 0 && st.cur100Streak % 6 !== 0)) st.htHundreds = (st.htHundreds || 0) + 1;
-            if (st.cur100Streak > 0 && st.cur100Streak % 6 === 0) st.s6Hundreds = (st.s6Hundreds || 0) + 1;
+            if (st.cur100Streak === 3 || (st.cur100Streak > 3 && st.cur100Streak % 3 === 0 && st.cur100Streak % 6 !== 0)) {
+              st.htHundreds = (st.htHundreds || 0) + 1;
+              logStreakEventToMilestones({ sessionId: res.id || Date.now(), format: fmt, matchLabel: mTxt, venue: venTxt, playerName: pl.fullName, countryCode: batCode, tier: "HATTRICK", kind: "HUNDREDS", title: "100s HAT-TRICK (" + st.cur100Streak + " Innings)", detail: b.runs + " (" + b.balls + "b)", overs: inn.oversText });
+            }
+            if (st.cur100Streak > 0 && st.cur100Streak % 6 === 0) {
+              st.s6Hundreds = (st.s6Hundreds || 0) + 1;
+              logStreakEventToMilestones({ sessionId: res.id || Date.now(), format: fmt, matchLabel: mTxt, venue: venTxt, playerName: pl.fullName, countryCode: batCode, tier: "SUPER6", kind: "HUNDREDS", title: "SUPER-6 CENTURIES (" + st.cur100Streak + " Innings)", detail: b.runs + " (" + b.balls + "b)", overs: inn.oversText });
+            }
           } else {
             st.cur100Streak = 0;
           }
@@ -816,6 +890,20 @@
             st.arRatingPts = Math.min(600, Math.round((st.batRatingPts * st.bowlRatingPts) / 1000));
           }
         }
+      });
+
+      // Save all in-innings Hat-Trick (3x) & Super-6 (6x) events into permanent Milestones Hall of Fame!
+      const venTxt2 = res.stadium ? (res.stadium.name + ", " + res.stadium.city) : "-";
+      const mTxt2 = res.teamA.code + " vs " + res.teamB.code;
+      (inn.streakEvents || []).forEach((ev) => {
+        const isBowlKind = ev.kind === "WICKETS" || ev.kind === "MAIDENS";
+        logStreakEventToMilestones({
+          sessionId: res.id || (mTxt2 + "_" + state.history.length),
+          format: fmt, matchLabel: mTxt2, venue: venTxt2,
+          playerName: ev.playerName,
+          countryCode: isBowlKind ? bowlCode : batCode,
+          tier: ev.tier, kind: ev.kind, title: ev.title, detail: ev.detail, overs: ev.overs
+        });
       });
 
       // Fielding (Catches, Run Outs) & Wicketkeeping (WK Catches, Stumpings)
@@ -1106,7 +1194,57 @@
     return [...state.countries].sort((a, b) => b.ratings[fmt] - a.ratings[fmt]).findIndex((c) => c.code === code) + 1;
   }
 
+  function renderResumeLiveBanner() {
+    const box = document.getElementById("hqResumeMatchBanner");
+    if (!box) return;
+    const sess = state.activeLiveMatch;
+    if (!sess || sess.status === "FINISHED") {
+      box.innerHTML = "";
+      return;
+    }
+    const inn = (sess.innings && sess.innings[sess.currentInningsIdx]) || null;
+    const scoreTxt = inn ? (inn.teamCode + " " + inn.runs + "/" + inn.wickets + " (" + inn.oversText + " ov)") : (sess.status === "SELECT_XI" ? "Playing XI Selection Pending" : "Toss / Pre-Match");
+    const venTxt = sess.stadium ? (sess.stadium.name + ", " + sess.stadium.city) : "";
+    box.innerHTML = `<div class="resume-live-banner">
+      <div style="min-width:0;flex:1;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="live-dot-pill">● LIVE PAUSED</span>
+          <span class="fmt-pill-tag ${sess.format}">${sess.format}</span>
+          <b>${sess.teamA.code} vs ${sess.teamB.code}</b>
+          <b class="gold">${scoreTxt}</b>
+        </div>
+        <div class="muted" style="font-size:0.7rem;margin-top:2px;">${sess.matchLabel || "Live Match"} · ${venTxt}</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0;">
+        <button class="btn btn-gold btn-sm" id="btnHqResumeLiveMatch" type="button">Resume Live Match ▶</button>
+        <button class="btn btn-danger btn-sm" id="btnHqDiscardLiveMatch" type="button">Discard</button>
+      </div>
+    </div>`;
+    document.getElementById("btnHqResumeLiveMatch").onclick = () => {
+      switchTab("tab-match");
+      if (HQ.LiveMatchUI) HQ.LiveMatchUI.openArena();
+      renderLiveMatch();
+    };
+    document.getElementById("btnHqDiscardLiveMatch").onclick = () => {
+      openConfirmDialog(
+        "Discard Paused Live Match?",
+        "Kya aap is adhure live match ko discard karna chahte hain?",
+        "Yes, Discard",
+        "btn-danger",
+        () => {
+          if (HQ.LiveMatchUI) HQ.LiveMatchUI.closeArena();
+          state.activeLiveMatch = null;
+          persistLiveMatchDedicated(null);
+          saveState(true);
+          renderAll();
+          showToast("Paused live match discarded.");
+        }
+      );
+    };
+  }
+
   function renderHQTab() {
+    renderResumeLiveBanner();
     const uCode = getUserCode();
     const uName = (state.countries.find((c) => c.code === uCode)?.name || uCode);
     const isW = state.activeGender === "WOMEN";
@@ -1322,13 +1460,32 @@
         session: sess,
         appState: state,
         DB,
-        onStateChanged: (imm) => { saveState(imm === true); },
+        onStateChanged: (imm) => {
+          persistLiveMatchDedicated(state.activeLiveMatch);
+          saveState(imm !== false);
+        },
+        onStreakEvent: (ev, curSess, curInn) => {
+          if (!ev || !curSess || !curInn) return;
+          const isBowlKind = ev.kind === "WICKETS" || ev.kind === "MAIDENS";
+          const cc = isBowlKind ? curInn.bowlTeamCode : curInn.teamCode;
+          const ven = curSess.stadium ? (curSess.stadium.name + ", " + curSess.stadium.city) : "-";
+          logStreakEventToMilestones({
+            sessionId: curSess.id,
+            format: curSess.format,
+            matchLabel: curSess.teamA.code + " vs " + curSess.teamB.code,
+            venue: ven,
+            playerName: ev.playerName,
+            countryCode: cc,
+            tier: ev.tier, kind: ev.kind, title: ev.title, detail: ev.detail, overs: ev.overs
+          });
+          saveState(true);
+        },
         onMatchFinished: (res) => {
           state.lastMatch = res;
           if (sess && sess.aclContext && HQ.ACLModule) {
             const ac = sess.aclContext;
             const mObj = ac.isPlayoff ? state.acl.playoffs[ac.roundKey] : state.acl.schedule[ac.matchIdx];
-            if (mObj) HQ.ACLModule.recordACLMatchResult(state.acl, mObj, res, ac.isPlayoff, ac.roundKey);
+            if (mObj) HQ.ACLModule.recordACLMatchResult(state.acl, mObj, res, ac.isPlayoff, ac.roundKey, state);
           } else {
             recordInternationalResult(res);
           }
@@ -2915,10 +3072,10 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = DB.getAllLightAssets ? await DB.getAllLightAssets() : await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: "1.01.20", state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: "1.01.21", state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.20_backup.json"; a.click();
-    showToast("Lightweight v1.01.20 backup downloaded!");
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.21_backup.json"; a.click();
+    showToast("Lightweight v1.01.21 backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
@@ -2947,6 +3104,7 @@
       try {
         localStorage.removeItem(STATE_KEY);
         localStorage.removeItem(SAFETY_BAK_KEY);
+        localStorage.removeItem(LIVE_RESUME_KEY);
         localStorage.removeItem(UNIV_KEY_PREFIX + "MEN");
         localStorage.removeItem(UNIV_KEY_PREFIX + "WOMEN");
       } catch {}
@@ -2954,6 +3112,7 @@
         try {
           await DB.remove("app_state_master");
           await DB.remove("app_state_safety_bak");
+          await DB.remove("live_match_resume");
           await DB.remove("universe_MEN");
           await DB.remove("universe_WOMEN");
         } catch {}
@@ -3012,12 +3171,14 @@
       try {
         localStorage.removeItem(STATE_KEY);
         localStorage.removeItem(SAFETY_BAK_KEY);
+        localStorage.removeItem(LIVE_RESUME_KEY);
         localStorage.removeItem(UNIV_KEY_PREFIX + curG);
       } catch {}
       if (DB && typeof DB.remove === "function") {
         try {
           await DB.remove("app_state_master");
           await DB.remove("app_state_safety_bak");
+          await DB.remove("live_match_resume");
           await DB.remove("universe_" + curG);
         } catch {}
       }

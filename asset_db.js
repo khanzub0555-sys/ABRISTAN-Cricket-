@@ -1,4 +1,4 @@
-// File: asset_db.js (v1.01.20 — Lightweight 7-Slot Media Engine: 1 Flag, 1 Bat, 1 Ball, 1 Helmet, 3 Jerseys)
+// File: asset_db.js (v1.01.21 — Lightweight 7-Slot Media Engine: 1 Flag, 1 Bat, 1 Ball, 1 Helmet, 3 Jerseys)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -109,7 +109,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     async purgeLegacyHeavyAssets() {
       const all = await this.getAll();
-      const keep = new Set(["global_flag", "global_bat", "global_ball", "global_helmet", "jersey_TEST", "jersey_ODI", "jersey_T20I", "app_state_master", "app_state_safety_bak", "universe_MEN", "universe_WOMEN", "cloud_sync_cfg"]);
+      const keep = new Set(["global_flag", "global_bat", "global_ball", "global_helmet", "jersey_TEST", "jersey_ODI", "jersey_T20I", "app_state_master", "app_state_safety_bak", "universe_MEN", "universe_WOMEN", "cloud_sync_cfg", "live_match_resume"]);
       let removed = 0;
       for (const k of Object.keys(all)) {
         if (!keep.has(k)) {
@@ -125,6 +125,25 @@ window.AbristanHQ = window.AbristanHQ || {};
         return await this.save("app_state_master", JSON.stringify(stateObj));
       } catch {
         return false;
+      }
+    },
+
+    async saveLiveMatch(sessionObj) {
+      try {
+        if (!sessionObj) return await this.remove("live_match_resume");
+        return await this.save("live_match_resume", JSON.stringify(sessionObj));
+      } catch {
+        return false;
+      }
+    },
+
+    async getLiveMatch() {
+      try {
+        const raw = await this.get("live_match_resume");
+        if (!raw) return null;
+        return typeof raw === "string" ? JSON.parse(raw) : raw;
+      } catch {
+        return null;
       }
     },
 

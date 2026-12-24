@@ -209,7 +209,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     return HQ.MatchEngine.sortBattingOrder(base).slice(0, 11);
   }
 
-  function recordACLMatchResult(acl, matchObj, res, isPlayoff, roundKey) {
+  function recordACLMatchResult(acl, matchObj, res, isPlayoff, roundKey, appState) {
     matchObj.played = true;
     matchObj.result = res.summary;
     matchObj.winnerId = res.winner ? res.winner.code : matchObj.a;
@@ -235,6 +235,23 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (inn.runs > prevH) acl.records.highestTeamScore = inn.runs + "/" + inn.wickets + " (" + inn.team + ")";
       inn.batters.forEach((b) => { if (b.runs > 0) acl.records.topScorers[b.name] = (acl.records.topScorers[b.name] || 0) + b.runs; });
       inn.bowlers.forEach((bw) => { if (bw.wickets > 0) acl.records.topWicketTakers[bw.name] = (acl.records.topWicketTakers[bw.name] || 0) + bw.wickets; });
+      if (appState && Array.isArray(inn.streakEvents) && inn.streakEvents.length) {
+        if (!Array.isArray(appState.streakLog)) appState.streakLog = [];
+        const dt = new Date().toLocaleDateString();
+        const venueTxt = res.stadium ? (res.stadium.name + ", " + res.stadium.city) : "ACL Venue";
+        inn.streakEvents.forEach((ev) => {
+          const eid = "ACL_" + matchObj.id + "_" + ev.kind + "_" + ev.tier + "_" + ev.playerName + "_" + ev.overs;
+          if (!appState.streakLog.some((x) => x.id === eid)) {
+            appState.streakLog.unshift({
+              id: eid, date: dt, format: "T10",
+              match: res.teamA.name + " vs " + res.teamB.name + " (ACL)",
+              venue: venueTxt, playerName: ev.playerName, countryCode: "ABR",
+              tier: ev.tier, kind: ev.kind, title: ev.title, detail: ev.detail, overs: ev.overs
+            });
+          }
+        });
+        if (appState.streakLog.length > 200) appState.streakLog.length = 200;
+      }
     });
 
     if (!isPlayoff && acl.schedule.every((x) => x.played) && acl.stage === "LEAGUE") {
@@ -438,7 +455,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name },
           squadA: buildACLMatchSquad(tA, state), squadB: buildACLMatchSquad(tB, state), stadium: st
         });
-        recordACLMatchResult(acl, m, res, isPO, rk);
+        recordACLMatchResult(acl, m, res, isPO, rk, state);
         saveState(true); rerender();
         showToast(res.summary);
       };
@@ -465,7 +482,7 @@ window.AbristanHQ = window.AbristanHQ || {};
             teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name },
             squadA: buildACLMatchSquad(tA, state), squadB: buildACLMatchSquad(tB, state), stadium: st
           });
-          recordACLMatchResult(acl, m, res, false, "");
+          recordACLMatchResult(acl, m, res, false, "", state);
           cnt++;
         });
         saveState(true); rerender();

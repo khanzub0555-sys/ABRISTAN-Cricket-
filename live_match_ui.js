@@ -1,4 +1,4 @@
-// File: live_match_ui.js (v1.01.19 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
+// File: live_match_ui.js (v1.01.21 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -22,6 +22,50 @@ window.AbristanHQ = window.AbristanHQ || {};
   let selectedVarNum = "";
   let selectedLength = "good";
   let selectedSimMode = "1";
+  let autoSimRunning = false;
+  let autoSimTimerId = null;
+  let autoSimBallsRemaining = 0;
+  let autoSimTargetInningsIdx = -1;
+  let autoSimStopAtInnings = true;
+  let autoSimSpeed = 1; // 0.5, 0.75, 1, 2, 3, 4
+  const AUTO_SIM_SPEEDS = [0.5, 0.75, 1, 2, 3, 4];
+
+  function getAutoSimTimings(spd) {
+    const map = {
+      0.5:  { stepMs: 2200, animMs: 1800 },
+      0.75: { stepMs: 1550, animMs: 1280 },
+      1:    { stepMs: 1120, animMs: 920 },
+      2:    { stepMs: 600,  animMs: 490 },
+      3:    { stepMs: 380,  animMs: 300 },
+      4:    { stepMs: 240,  animMs: 185 }
+    };
+    return map[spd] || map[1];
+  }
+
+  function stopAutoSimLoop() {
+    autoSimRunning = false;
+    if (autoSimTimerId) {
+      clearTimeout(autoSimTimerId);
+      autoSimTimerId = null;
+    }
+  }
+
+  function syncArenaViewportVars() {
+    const ov = document.getElementById("landscapeArenaOverlay");
+    if (!ov) return;
+    const vv = window.visualViewport;
+    const w = Math.round(vv ? vv.width : window.innerWidth);
+    const h = Math.round(vv ? vv.height : window.innerHeight);
+    ov.style.setProperty("--arena-w", w + "px");
+    ov.style.setProperty("--arena-h", h + "px");
+    // Auto-disable forced 90-deg rotation if physical device is already in landscape!
+    if (w > h && forceRotateLandscape) {
+      forceRotateLandscape = false;
+      ov.classList.remove("force-rotate");
+    }
+  }
+  window.addEventListener("resize", syncArenaViewportVars);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", syncArenaViewportVars);
 
   // Post-Toss Playing XI Selection draft state (per session)
   let xiDraftSessionId = null;
@@ -528,16 +572,17 @@ window.AbristanHQ = window.AbristanHQ || {};
     ctx.restore();
   }
 
-  function startGroundAnimation(inn, ev) {
+  function startGroundAnimation(inn, ev, customDurMs) {
     if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+    const fastAuto = autoSimRunning && autoSimSpeed >= 3;
     if (ev.streakTriggered) playSfx(ev.streakTriggered.tier === "SUPER6" ? "super6" : "hattrick");
     else if (ev.isWicket) playSfx("wicket");
     else if (ev.runs === 6) playSfx("six");
     else if (ev.runs === 4) playSfx("four");
-    else if (ev.runs > 0) playSfx("run");
-    else playSfx("dot");
+    else if (!fastAuto && ev.runs > 0) playSfx("run");
+    else if (!fastAuto) playSfx("dot");
 
-    const duration = (ev.runs >= 1 && ev.runs <= 3) ? 1300 : 1000;
+    const duration = customDurMs || ((ev.runs >= 1 && ev.runs <= 3) ? 1200 : 950);
     const startTs = performance.now();
     currentAnimState = { inn, ev, progress: 0 };
 
@@ -808,7 +853,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + "<button class=\"btn btn-gold\" id=\"btnXIConfirmStart\" type=\"button\"" + (canConfirm ? "" : " disabled") + ">Confirm XI &amp; Start Match</button>"
       + "</div></div>";
 
-    const rerender = () => renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+    const rerender = () => renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, onStreakEvent, showToast });
 
     document.getElementById("btnArenaExit").onclick = () => { closeArenaOverlay(); rerender(); };
     document.getElementById("btnArenaFull").onclick = () => requestLandscapeFullscreen();
@@ -895,6 +940,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   function closeArenaOverlay() {
     arenaOpen = false;
+    stopAutoSimLoop();
     stopTimingLoop();
     if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
     document.body.classList.remove("match-arena-open");
@@ -904,7 +950,7 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   // ==================== MAIN MATCH CENTRE RENDERER ====================
-  async function renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast }) {
+  async function renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, onStreakEvent, showToast }) {
     if (!container) return;
 
     if (!session) {
@@ -946,7 +992,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     document.getElementById("btnOpenLandscapeArena").onclick = () => {
       arenaOpen = true;
       requestLandscapeFullscreen();
-      renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+      renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, onStreakEvent, showToast });
     };
 
     if (!arenaOpen) { stopTimingLoop(); return; }
@@ -954,9 +1000,10 @@ window.AbristanHQ = window.AbristanHQ || {};
     document.body.classList.add("match-arena-open");
     const overlay = getArenaOverlayEl();
     overlay.classList.add("open");
+    syncArenaViewportVars();
     overlay.classList.toggle("force-rotate", forceRotateLandscape);
 
-    const rerender = () => renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, showToast });
+    const rerender = () => renderMatchCentre({ container, session, appState, DB, onStateChanged, onMatchFinished, onStreakEvent, showToast });
 
     // 0. TV BROADCAST MATCH START INTRO SCREEN (Flags + VS + Green Stadium Ribbon!)
     if (session.status === "INTRO" && HQ.BroadcastUI) {
@@ -1081,12 +1128,29 @@ window.AbristanHQ = window.AbristanHQ || {};
       ? last6.map((b) => "<span class=\"ball-chip sm " + b.kind + "\">" + b.label + "</span>").join("")
       : "<span class=\"muted\" style=\"font-size:0.65rem;\">Ready</span>";
 
-    // Sim options (Test gets Session 30ov & Day 90ov options!)
+    // Live Ball-by-Ball Auto-Sim targets + Speeds (0.50x, 0.75x, 1x, 2x, 3x, 4x)
     const simList = isTest
-      ? [["1", "Sim 1 Over"], ["10", "Sim 10 Overs"], ["SESSION", "To Lunch/Tea/Stumps (30ov)"], ["DAY", "To Day Stumps (90ov)"], ["INNINGS", "Sim Full Innings"], ["MATCH", "Finish Test Match"]]
-      : [["1", "Sim 1 Over"], ["10", "Sim 10 Overs"], ["20", "Sim 20 Overs"], ["INNINGS", "Sim Full Innings"], ["MATCH", "Finish Match"]];
+      ? [["1", "1 Over"], ["5", "5 Overs"], ["10", "10 Overs"], ["SESSION", "Session (30ov)"], ["DAY", "Day (90ov)"], ["INNINGS", "Full Innings"], ["MATCH", "Full Match"]]
+      : [["1", "1 Over"], ["5", "5 Overs"], ["10", "10 Overs"], ["20", "20 Overs"], ["INNINGS", "Full Innings"], ["MATCH", "Full Match"]];
     if (!simList.some(([k]) => k === selectedSimMode)) selectedSimMode = "1";
     const simOpts = simList.map(([k, lbl]) => "<option value=\"" + k + "\"" + (selectedSimMode === k ? " selected" : "") + ">" + lbl + "</option>").join("");
+    const speedOpts = AUTO_SIM_SPEEDS.map((sp) => {
+      const lbl = sp === 0.5 ? "0.50x" : sp === 0.75 ? "0.75x" : (sp + "x");
+      return "<option value=\"" + sp + "\"" + (autoSimSpeed === sp ? " selected" : "") + ">" + lbl + "</option>";
+    }).join("");
+
+    const buildAutoSimWidget = (prefix) => {
+      return "<div class=\"lc-autosim-box" + (autoSimRunning ? " running" : "") + "\">"
+        + "<div class=\"lc-autosim-row\">"
+        + "<select id=\"lc" + prefix + "SimSelect\" title=\"Auto-Sim Target\">" + simOpts + "</select>"
+        + "<select id=\"lc" + prefix + "SpeedSelect\" class=\"lc-spd-sel\" title=\"Ball-by-Ball Speed\">" + speedOpts + "</select>"
+        + "</div>"
+        + "<div class=\"lc-autosim-row\">"
+        + "<button class=\"btn btn-sm " + (autoSimRunning ? "btn-danger" : "btn-green") + "\" id=\"btn" + prefix + "AutoToggle\" type=\"button\" style=\"flex:1;\">"
+        + (autoSimRunning ? ("⏸ Pause (" + (autoSimSpeed === 0.5 ? "0.50x" : autoSimSpeed === 0.75 ? "0.75x" : (autoSimSpeed + "x")) + ")") : "▶ Auto Ball-by-Ball") + "</button>"
+        + "<button class=\"btn btn-sm\" id=\"btn" + prefix + "SimInstant\" type=\"button\" title=\"Instant Skip (No Animation)\">⚡</button>"
+        + "</div></div>";
+    };
 
     // ---- LEFT COLUMN: BATSMAN SIDE (STRATEGY PLAN + AGGRESSION + SHOT + SETTLEDNESS) ----
     const hand = striker.battingHand === "LHB" ? "LHB" : "RHB";
@@ -1140,9 +1204,7 @@ window.AbristanHQ = window.AbristanHQ || {};
             + "</div>"
           : "<div class=\"lc-wait-pill\">" + (isFinished ? "Innings Finished" : "Bowling Turn Active ->") + "</div>")
 
-      + (!isFinished && isUserBatting
-          ? "<div class=\"lc-sim-bar\"><select id=\"lcBatSimSelect\">" + simOpts + "</select><button class=\"btn btn-primary btn-sm\" id=\"btnBatSimGo\" type=\"button\">Sim</button></div>"
-          : "")
+      + (!isFinished && isUserBatting ? buildAutoSimWidget("Bat") : "")
       + "</div>";
 
     // ---- RIGHT COLUMN: BOWLER SIDE (BOWLING STRATEGY PLAN + PITCH SYNERGY METER + DROPDOWNS) ----
@@ -1204,9 +1266,7 @@ window.AbristanHQ = window.AbristanHQ || {};
             + "<button class=\"btn btn-primary btn-sm\" id=\"btnOpenPlanner\" type=\"button\" title=\"Over-by-Over Bowling Plan\">Plan</button></div>"
           : "<div class=\"lc-wait-pill\">" + (isFinished ? "Match Finished" : "<- Batting Turn Active") + "</div>")
 
-      + (!isFinished && isUserBowling
-          ? "<div class=\"lc-sim-bar\"><select id=\"lcBowlSimSelect\">" + simOpts + "</select><button class=\"btn btn-primary btn-sm\" id=\"btnBowlSimGo\" type=\"button\">Sim</button></div>"
-          : "")
+      + (!isFinished && isUserBowling ? buildAutoSimWidget("Bowl") : "")
       + "</div>";
 
     // ---- CENTER COLUMN: LIVE GROUND + HAT-TRICK/SUPER-6 CELEBRATION + TEST BREAK BANNER ----
@@ -1270,22 +1330,28 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     const plannerModalHtml = (plannerOpen && isUserBowling) ? buildPlannerModalHTML(session, inn, activeBowler) : "";
 
+    const autoPillHtml = autoSimRunning
+      ? "<button class=\"lc-mini-btn danger\" id=\"btnTopAutoPause\" type=\"button\">⏸ Auto " + (autoSimSpeed === 0.5 ? "0.50x" : autoSimSpeed === 0.75 ? "0.75x" : (autoSimSpeed + "x")) + "</button>"
+      : "";
+    const isPhysLandscape = (window.visualViewport ? window.visualViewport.width : window.innerWidth) > (window.visualViewport ? window.visualViewport.height : window.innerHeight);
+
     overlay.innerHTML = "<div class=\"lc-topbar\">"
-      + "<div class=\"lc-tb-left\">"
+      + "<div class=\"lc-tb-row1\">"
+      + "<div class=\"lc-tb-scoregrp\">"
       + "<span class=\"fmt-pill-tag " + session.format + "\">" + session.format + "</span>"
-      + (session.tournamentContext ? ("<span class=\"lc-test-pill\">" + session.tournamentContext.badge + "</span>") : (session.seriesContext ? ("<span class=\"lc-test-pill\">" + session.seriesContext.seriesName.slice(0, 18) + "</span>") : ""))
-      + "<span class=\"lc-score-pill\"><b>" + inn.teamCode + " " + inn.runs + "/" + inn.wickets + (inn.declared ? "d" : "") + "</b> <span class=\"muted\">(" + inn.oversText + (isTest ? " ov" : ("/" + inn.maxOvers)) + ")</span></span>"
+      + "<span class=\"lc-score-pill\"><b>" + inn.teamCode + " " + inn.runs + "/" + inn.wickets + (inn.declared ? "d" : "") + "</b> <span class=\"muted\">(" + inn.oversText + (isTest ? "" : ("/" + inn.maxOvers)) + ")</span></span>"
       + "<span class=\"lc-crr-pill\">CRR " + crr + "</span>"
       + statusBadgeHtml
       + "</div>"
       + "<div class=\"lc-tb-mid\">" + last6Html + "</div>"
       + "<div class=\"lc-tb-right\">"
-      + "<button class=\"lc-mini-btn " + (timingModeEnabled ? "on" : "") + "\" id=\"btnToggleTiming\" type=\"button\">" + (timingModeEnabled ? "Timing:ON" : "Timing:OFF") + "</button>"
+      + autoPillHtml
+      + "<button class=\"lc-mini-btn " + (timingModeEnabled ? "on" : "") + "\" id=\"btnToggleTiming\" type=\"button\">" + (timingModeEnabled ? "Tmg:ON" : "Tmg:OFF") + "</button>"
       + "<button class=\"lc-mini-btn " + (sfxEnabled ? "on" : "") + "\" id=\"btnToggleSfx\" type=\"button\">" + (sfxEnabled ? "SFX:ON" : "SFX:OFF") + "</button>"
-      + "<button class=\"lc-mini-btn " + (forceRotateLandscape ? "on" : "") + "\" id=\"btnArenaRotate\" type=\"button\">Rotate</button>"
+      + (!isPhysLandscape ? ("<button class=\"lc-mini-btn " + (forceRotateLandscape ? "on" : "") + "\" id=\"btnArenaRotate\" type=\"button\">Rot</button>") : "")
       + "<button class=\"lc-mini-btn\" id=\"btnArenaFull\" type=\"button\">Full</button>"
       + "<button class=\"lc-mini-btn danger\" id=\"btnArenaExit\" type=\"button\">Exit</button>"
-      + "</div></div>"
+      + "</div></div></div>"
       + "<div class=\"lc-arena-body\">"
       + batColHtml + centerColHtml + bowlColHtml + sideRailHtml
       + "</div>"
@@ -1294,7 +1360,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const canvas = document.getElementById("liveGroundCanvas");
     if (canvas) drawLiveGround(canvas, inn, (currentAnimState && currentAnimState.inn === inn) ? currentAnimState : null);
 
-    if (!isFinished && timingModeEnabled && !activePanel && !plannerOpen && !fieldSetupMode) startTimingLoop();
+    if (!isFinished && timingModeEnabled && !autoSimRunning && !activePanel && !plannerOpen && !fieldSetupMode) startTimingLoop();
     else stopTimingLoop();
 
     if (canvas && isUserBatting) {
@@ -1364,14 +1430,27 @@ window.AbristanHQ = window.AbristanHQ || {};
       };
     }
 
-    document.getElementById("btnArenaExit").onclick = () => { closeArenaOverlay(); rerender(); };
+    document.getElementById("btnArenaExit").onclick = () => { stopAutoSimLoop(); onStateChanged(true); closeArenaOverlay(); rerender(); };
     document.getElementById("btnArenaFull").onclick = () => requestLandscapeFullscreen();
-    document.getElementById("btnArenaRotate").onclick = () => { forceRotateLandscape = !forceRotateLandscape; overlay.classList.toggle("force-rotate", forceRotateLandscape); };
+    const rotBtn = document.getElementById("btnArenaRotate");
+    if (rotBtn) {
+      rotBtn.onclick = () => {
+        const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+        const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        if (vw > vh) { forceRotateLandscape = false; overlay.classList.remove("force-rotate"); showToast("Phone pehle se Landscape me hai!"); return; }
+        forceRotateLandscape = !forceRotateLandscape;
+        syncArenaViewportVars();
+        overlay.classList.toggle("force-rotate", forceRotateLandscape);
+        rerender();
+      };
+    }
+    const topPauseBtn = document.getElementById("btnTopAutoPause");
+    if (topPauseBtn) topPauseBtn.onclick = () => { stopAutoSimLoop(); onStateChanged(true); showToast("Auto-Sim Paused!"); rerender(); };
     document.getElementById("btnToggleSfx").onclick = () => { sfxEnabled = !sfxEnabled; rerender(); };
     document.getElementById("btnToggleTiming").onclick = () => { timingModeEnabled = !timingModeEnabled; lastTimingBadge = ""; rerender(); };
 
     overlay.querySelectorAll(".lc-rail-btn").forEach((btn) => {
-      btn.onclick = () => { activePanel = activePanel === btn.dataset.panel ? null : btn.dataset.panel; rerender(); };
+      btn.onclick = () => { stopAutoSimLoop(); activePanel = activePanel === btn.dataset.panel ? null : btn.dataset.panel; rerender(); };
     });
     overlay.querySelectorAll(".bc-sc-tab").forEach((btn) => {
       btn.onclick = () => { scorecardSubMode = btn.dataset.mode; rerender(); };
@@ -1383,18 +1462,103 @@ window.AbristanHQ = window.AbristanHQ || {};
     const backdrop = document.getElementById("lcDrawerBackdrop");
     if (backdrop) backdrop.onclick = (e) => { if (e.target === backdrop) { activePanel = null; rerender(); } };
 
-    async function afterAction(lastEv, animateNow) {
+    async function afterAction(lastEv, animateNow, customAnimMs, saveImmediately) {
       const activeInn = session.innings[session.currentInningsIdx];
+      if (lastEv && lastEv.streakTriggered && typeof onStreakEvent === "function") {
+        onStreakEvent(lastEv.streakTriggered, session, activeInn);
+      }
       if (session.status === "FINISHED" && !session.recorded) {
+        stopAutoSimLoop();
         session.recorded = true;
         onMatchFinished(HQ.MatchEngine.toRecordableResult(session));
       } else {
-        onStateChanged(false);
+        const mustSave = saveImmediately !== false || !autoSimRunning || (lastEv && (lastEv.isWicket || lastEv.overComplete || lastEv.inningsComplete || lastEv.streakTriggered));
+        if (mustSave) onStateChanged(true);
       }
       await rerender();
       if (animateNow && lastEv && !lastEv.skipped && session.status === "LIVE") {
-        startGroundAnimation(activeInn, lastEv);
+        startGroundAnimation(activeInn, lastEv, customAnimMs);
       }
+    }
+
+    function calcBallsForAutoMode(mode) {
+      const curI = session.innings[session.currentInningsIdx];
+      if (!curI) return 6;
+      if (mode === "1") return Math.max(1, 6 - (curI.balls % 6));
+      if (mode === "SESSION" && isTest && tm) {
+        const nextMark = (Math.floor(tm.dayBalls / 180) + 1) * 180;
+        return Math.max(1, nextMark - tm.dayBalls);
+      }
+      if (mode === "DAY" && isTest && tm) {
+        return Math.max(1, 540 - tm.dayBalls);
+      }
+      if (mode === "INNINGS" || mode === "MATCH") return 6000;
+      return Math.max(1, Number(mode) * 6);
+    }
+
+    function runOneAutoSimStep() {
+      if (!autoSimRunning || !arenaOpen || session.status !== "LIVE" || activePanel || plannerOpen || fieldSetupMode) {
+        stopAutoSimLoop();
+        rerender();
+        return;
+      }
+      const curI = session.innings[session.currentInningsIdx];
+      if (!curI || autoSimBallsRemaining <= 0) {
+        stopAutoSimLoop();
+        onStateChanged(true);
+        showToast("Auto-Sim Target Complete!");
+        rerender();
+        return;
+      }
+      if (autoSimStopAtInnings && session.currentInningsIdx !== autoSimTargetInningsIdx) {
+        stopAutoSimLoop();
+        onStateChanged(true);
+        showToast("Innings Complete! Auto-Sim Paused.");
+        rerender();
+        return;
+      }
+
+      const uSide = session.userCode || (session.aclContext ? session.aclContext.userTeamId : "ABR");
+      const batNow = curI.teamCode === uSide;
+      const playOpts = batNow
+        ? { aggression: selectedAgg, batPlan: selectedBatPlan, shotNum: selectedShot ? Number(selectedShot) : null }
+        : { bowlerId: selectedBowlerId || null, bowlPlan: selectedBowlPlan, variationNum: selectedVarNum ? Number(selectedVarNum) : null, length: selectedLength };
+
+      const timings = getAutoSimTimings(autoSimSpeed);
+      const ev = HQ.MatchEngine.playBall(session, playOpts);
+      autoSimBallsRemaining--;
+
+      const shouldStopNow = !ev || session.status !== "LIVE" || autoSimBallsRemaining <= 0
+        || (autoSimStopAtInnings && ev.inningsComplete);
+
+      if (shouldStopNow) {
+        stopAutoSimLoop();
+      }
+
+      afterAction(ev, true, timings.animMs, shouldStopNow).then(() => {
+        if (autoSimRunning && session.status === "LIVE" && arenaOpen) {
+          const nextTimings = getAutoSimTimings(autoSimSpeed);
+          autoSimTimerId = setTimeout(runOneAutoSimStep, nextTimings.stepMs);
+        }
+      });
+    }
+
+    function toggleLiveAutoSim(mode) {
+      if (autoSimRunning) {
+        stopAutoSimLoop();
+        onStateChanged(true);
+        showToast("Auto-Sim Paused!");
+        rerender();
+        return;
+      }
+      if (session.status !== "LIVE") return;
+      autoSimRunning = true;
+      autoSimBallsRemaining = calcBallsForAutoMode(mode);
+      autoSimTargetInningsIdx = session.currentInningsIdx;
+      autoSimStopAtInnings = (mode !== "MATCH");
+      lastTimingBadge = "";
+      showToast("Live Auto-Sim ON (" + (autoSimSpeed === 0.5 ? "0.50x" : autoSimSpeed === 0.75 ? "0.75x" : (autoSimSpeed + "x")) + ")!");
+      runOneAutoSimStep();
     }
 
     // Batsman events
@@ -1435,16 +1599,21 @@ window.AbristanHQ = window.AbristanHQ || {};
     }
     const batSimSel = document.getElementById("lcBatSimSelect");
     if (batSimSel) batSimSel.onchange = (e) => { selectedSimMode = e.target.value; };
-    const btnBatSim = document.getElementById("btnBatSimGo");
-    if (btnBatSim) {
-      btnBatSim.onclick = () => {
+    const batSpdSel = document.getElementById("lcBatSpeedSelect");
+    if (batSpdSel) batSpdSel.onchange = (e) => { autoSimSpeed = Number(e.target.value) || 1; showToast("Speed: " + (autoSimSpeed === 0.5 ? "0.50x" : autoSimSpeed === 0.75 ? "0.75x" : (autoSimSpeed + "x"))); };
+    const btnBatAuto = document.getElementById("btnBatAutoToggle");
+    if (btnBatAuto) btnBatAuto.onclick = () => toggleLiveAutoSim(selectedSimMode);
+    const btnBatInst = document.getElementById("btnBatSimInstant");
+    if (btnBatInst) {
+      btnBatInst.onclick = () => {
+        stopAutoSimLoop();
         lastTimingBadge = "";
         const mode = selectedSimMode;
         const res = HQ.MatchEngine.simOvers(session, mode, {
           stopAtInningsEnd: mode !== "MATCH",
           ballOpts: { aggression: selectedAgg, batPlan: selectedBatPlan }
         });
-        afterAction(res.lastEvent, mode === "1");
+        afterAction(res.lastEvent, mode === "1", null, true);
       };
     }
 
@@ -1481,16 +1650,21 @@ window.AbristanHQ = window.AbristanHQ || {};
     }
     const bowlSimSel = document.getElementById("lcBowlSimSelect");
     if (bowlSimSel) bowlSimSel.onchange = (e) => { selectedSimMode = e.target.value; };
-    const btnBowlSim = document.getElementById("btnBowlSimGo");
-    if (btnBowlSim) {
-      btnBowlSim.onclick = () => {
+    const bowlSpdSel = document.getElementById("lcBowlSpeedSelect");
+    if (bowlSpdSel) bowlSpdSel.onchange = (e) => { autoSimSpeed = Number(e.target.value) || 1; showToast("Speed: " + (autoSimSpeed === 0.5 ? "0.50x" : autoSimSpeed === 0.75 ? "0.75x" : (autoSimSpeed + "x"))); };
+    const btnBowlAuto = document.getElementById("btnBowlAutoToggle");
+    if (btnBowlAuto) btnBowlAuto.onclick = () => toggleLiveAutoSim(selectedSimMode);
+    const btnBowlInst = document.getElementById("btnBowlSimInstant");
+    if (btnBowlInst) {
+      btnBowlInst.onclick = () => {
+        stopAutoSimLoop();
         lastTimingBadge = "";
         const mode = selectedSimMode;
         const res = HQ.MatchEngine.simOvers(session, mode, {
           stopAtInningsEnd: mode !== "MATCH",
           ballOpts: { bowlPlan: selectedBowlPlan, length: selectedLength }
         });
-        afterAction(res.lastEvent, mode === "1");
+        afterAction(res.lastEvent, mode === "1", null, true);
       };
     }
 
@@ -1498,6 +1672,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const btnToggleField = document.getElementById("btnToggleFieldSetup");
     if (btnToggleField) {
       btnToggleField.onclick = () => {
+        stopAutoSimLoop();
         fieldSetupMode = !fieldSetupMode;
         selectedFielderIdx = -1;
         rerender();
@@ -1525,7 +1700,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     // Planner events
     const btnOpenPlan = document.getElementById("btnOpenPlanner");
-    if (btnOpenPlan) btnOpenPlan.onclick = () => { plannerOpen = true; rerender(); };
+    if (btnOpenPlan) btnOpenPlan.onclick = () => { stopAutoSimLoop(); plannerOpen = true; rerender(); };
     const btnClosePlan = document.getElementById("btnClosePlannerModal");
     if (btnClosePlan) btnClosePlan.onclick = () => { plannerOpen = false; rerender(); };
     const btnAutoFill = document.getElementById("btnAutoFillPlan");
@@ -1557,6 +1732,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     isArenaOpen() { return arenaOpen; },
     handleBackPress() {
       if (!arenaOpen) return false;
+      if (autoSimRunning) { stopAutoSimLoop(); return "rerender"; }
       if (plannerOpen) { plannerOpen = false; return "rerender"; }
       if (activePanel) { activePanel = null; return "rerender"; }
       if (fieldSetupMode) { fieldSetupMode = false; selectedFielderIdx = -1; return "rerender"; }
@@ -1578,6 +1754,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       lastTimingBadge = "";
       xiDraftSessionId = null;
       xiDraftIds = [];
+      stopAutoSimLoop();
       stopTimingLoop();
       if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
     }

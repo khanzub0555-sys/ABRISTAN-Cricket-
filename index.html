@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v1.01.20 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
-  <link rel="stylesheet" href="./style.css?v=10120" />
+  <title>ABRISTAN Cricket HQ v1.01.21 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
+  <link rel="stylesheet" href="./style.css?v=10121" />
 </head>
 <body>
 
@@ -13,7 +13,7 @@
     <div class="brand-wrap">
       <div class="brand-logo-box" id="headerBoardLogo">ACB</div>
       <div class="brand">
-        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.20</span></h1>
+        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.21</span></h1>
         <p id="headerModeSub">Men's Cricket · Managing ABRISTAN · Milestones · Broadcast</p>
       </div>
     </div>
@@ -71,6 +71,7 @@
 
   <!-- TAB 1: DEDICATED HQ (BOARD OFFICE, TROPHY CABINET, AI OFFERS & FINANCE) -->
   <section id="tab-hq" class="tab-panel active">
+    <div id="hqResumeMatchBanner"></div>
     <div class="card hq-switch-card">
       <div class="hq-switch-row">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -519,7 +520,7 @@
   </div>
 </div>
 
-<!-- CAREER RESET MODAL (v1.01.20 — Clean Career Restart without Breaking Auto-Save!) -->
+<!-- CAREER RESET MODAL (v1.01.21 — Clean Career Restart without Breaking Auto-Save!) -->
 <div class="modal-backdrop" id="careerResetModal">
   <div class="dialog-modal" style="max-width:460px;">
     <h3>Reset Career &amp; Start Fresh?</h3>
@@ -588,30 +589,30 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error (v1.01.20):</b> " + (e.message || "Script error") + " — verify all 16 files are uploaded in the same root folder.";
+      box.innerHTML = "<b>App Error (v1.01.21):</b> " + (e.message || "Script error") + " — verify all 16 files are uploaded in the same root folder.";
     }
   });
 </script>
-<script src="./flags.js?v=10120"></script>
-<script src="./abristan_data.js?v=10120"></script>
-<script src="./womens_data.js?v=10120"></script>
-<script src="./asset_db.js?v=10120"></script>
-<script src="./cloud_sync.js?v=10120"></script>
-<script src="./match_engine.js?v=10120"></script>
-<script src="./broadcast_ui.js?v=10120"></script>
-<script src="./acl_module.js?v=10120"></script>
-<script src="./pdf_export.js?v=10120"></script>
-<script src="./live_match_ui.js?v=10120"></script>
-<script src="./tournaments_series.js?v=10120"></script>
-<script src="./training_nets.js?v=10120"></script>
-<script src="./milestones.js?v=10120"></script>
-<script src="./app.js?v=10120"></script>
+<script src="./flags.js?v=10121"></script>
+<script src="./abristan_data.js?v=10121"></script>
+<script src="./womens_data.js?v=10121"></script>
+<script src="./asset_db.js?v=10121"></script>
+<script src="./cloud_sync.js?v=10121"></script>
+<script src="./match_engine.js?v=10121"></script>
+<script src="./broadcast_ui.js?v=10121"></script>
+<script src="./acl_module.js?v=10121"></script>
+<script src="./pdf_export.js?v=10121"></script>
+<script src="./live_match_ui.js?v=10121"></script>
+<script src="./tournaments_series.js?v=10121"></script>
+<script src="./training_nets.js?v=10121"></script>
+<script src="./milestones.js?v=10121"></script>
+<script src="./app.js?v=10121"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Cached Files (v1.01.20):</b> Upload all 16 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
+      box.innerHTML = "<b>Missing / Cached Files (v1.01.21):</b> Upload all 16 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
     }
   });
 </script>
