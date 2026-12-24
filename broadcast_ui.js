@@ -171,6 +171,11 @@ window.AbristanHQ = window.AbristanHQ || {};
       + '<div class="bcs-title">MATCH SUMMARY</div>'
       + inns.map((inn, idx) => buildStrip(inn, idx)).join("")
       + '<div class="bcs-result">' + String(session.summary || "MATCH COMPLETED").toUpperCase() + '</div>'
+      + (function () {
+          const allSt = (inns || []).flatMap((x) => x.streakEvents || []);
+          if (!allSt.length) return "";
+          return '<div class="bcs-streaks">' + allSt.map((ev) => '<span class="bcs-st-chip ' + (ev.tier === "SUPER6" ? "s6" : "ht") + '">' + ev.title + ' — ' + ev.playerName + '</span>').join("") + '</div>';
+        })()
       + '<div class="bcs-potm"><span>PLAYER OF THE MATCH</span><b>' + String(session.motm || "-").toUpperCase() + '</b></div>'
       + '</div>';
   }

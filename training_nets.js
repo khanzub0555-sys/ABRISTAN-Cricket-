@@ -1,4 +1,4 @@
-// File: training_nets.js (v1.01.17 — Full Team & Playing XI Batch Net Practice + Single Player Nets + Confidence & Form Meters)
+// File: training_nets.js (v1.01.20 — Full Team & Playing XI Batch Net Practice + Single Player Nets + Confidence & Form Meters)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -81,96 +81,51 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   function applyDrillToPlayer(player, quality, drillType, mult) {
+    // Realistic Rule: Net practice ONLY builds Confidence, Match Rhythm (Form) & Fitness!
+    // Permanent BAT/BWL Skills NEVER increase from nets — they ONLY grow when a player performs consistently in good form across real matches!
     const isBowl = isGenuineBowler(player);
-    const roleL = ((player.role || "")).toLowerCase();
-    const isPureBowl = isBowl && (roleL.includes("fast") || roleL.includes("spin") || roleL === "bowler") && !roleL.includes("all");
-    const isAllR = isBowl && roleL.includes("all");
-
-    let effectiveDrill = drillType;
-    if (drillType === "SMART") {
-      if (isPureBowl) effectiveDrill = "BOWL";
-      else if (isAllR) effectiveDrill = "BOTH";
-      else effectiveDrill = "BAT";
-    }
-
     let confD = quality === "PERFECT" ? (4 * mult) : quality === "GOOD" ? (2 * mult) : -1;
     let formD = quality === "PERFECT" ? (3 * mult) : quality === "GOOD" ? (2 * mult) : -1;
-    let fatD = effectiveDrill === "FITNESS" ? (quality === "PERFECT" ? -10 : -6) : 2;
-    let skillUp = "";
+    let fatD = drillType === "FITNESS" ? (quality === "PERFECT" ? -12 : -7) : 2;
+    let fitTag = "";
 
-    if (effectiveDrill === "BAT" || effectiveDrill === "BOTH") {
-      const skKey = String(trainScope === "SINGLE" ? (selectedShotNum || "1") : ((Math.floor(Math.random() * 12)) + 1));
-      if (!player.shotSkills) player.shotSkills = {};
-      const gain = quality === "PERFECT" ? (1 * mult) : (quality === "GOOD" && Math.random() < 0.4 ? 1 : 0);
-      if (gain > 0) {
-        player.shotSkills[skKey] = clamp((player.shotSkills[skKey] || player.batSkill || 70) + gain, 20, 99);
-        if (Math.random() < (quality === "PERFECT" ? 0.55 : 0.25)) {
-          player.batSkill = clamp((player.batSkill || 70) + 1, 20, 99);
-          skillUp += "BAT+1 ";
-        }
-      }
-    }
-
-    if ((effectiveDrill === "BOWL" || effectiveDrill === "BOTH") && isBowl) {
-      const vKey = String(trainScope === "SINGLE" ? (selectedVarNum || "1") : ((Math.floor(Math.random() * 6)) + 1));
-      if (!player.bowlVariations) player.bowlVariations = {};
-      const gain = quality === "PERFECT" ? (1 * mult) : (quality === "GOOD" && Math.random() < 0.4 ? 1 : 0);
-      if (gain > 0) {
-        player.bowlVariations[vKey] = clamp((player.bowlVariations[vKey] || player.bowlSkill || 70) + gain, 20, 99);
-        if (Math.random() < (quality === "PERFECT" ? 0.55 : 0.25)) {
-          player.bowlSkill = clamp((player.bowlSkill || 70) + 1, 20, 99);
-          skillUp += "BWL+1 ";
-        }
-      }
-    }
-
-    if (effectiveDrill === "BOWL" && !isBowl) {
-      confD = Math.max(1, Math.floor(confD * 0.6));
-      formD = Math.max(1, Math.floor(formD * 0.6));
-    }
-
-    if (effectiveDrill === "FITNESS") {
+    if (drillType === "BOWL" && !isBowl) {
+      confD = Math.max(0, Math.floor(confD * 0.5));
+      formD = Math.max(0, Math.floor(formD * 0.5));
+    } else if (drillType === "FITNESS") {
       confD = Math.max(1, quality === "PERFECT" ? (3 * mult) : (2 * mult));
       formD = Math.max(1, quality === "PERFECT" ? (2 * mult) : 1);
-      skillUp = "Fit+" + Math.abs(fatD) + "%";
-    }
-
-    if (effectiveDrill === "KNOCK") {
+      fitTag = "Fit+" + Math.abs(fatD) + "%";
+    } else if (drillType === "KNOCK") {
       confD = quality === "PERFECT" ? (6 * mult) : quality === "GOOD" ? (3 * mult) : -1;
       formD = quality === "PERFECT" ? (5 * mult) : quality === "GOOD" ? (2 * mult) : -1;
-      if (quality === "PERFECT" && Math.random() < 0.35) {
-        player.batSkill = clamp((player.batSkill || 70) + 1, 20, 99);
-        skillUp += "BAT+1 ";
-      }
-      if (isBowl && quality === "PERFECT" && Math.random() < 0.35) {
-        player.bowlSkill = clamp((player.bowlSkill || 70) + 1, 20, 99);
-        skillUp += "BWL+1 ";
-      }
     }
 
     player.confidence = clamp((typeof player.confidence === "number" ? player.confidence : 70) + confD, 0, 100);
     player.formScore = clamp((typeof player.formScore === "number" ? player.formScore : 60) + formD, 0, 100);
     player.form = formLabelFromScore(player.formScore);
     player.fatigue = clamp((typeof player.fatigue === "number" ? player.fatigue : 0) + fatD, 0, 100);
-    return { confD, formD, fatD, skillUp: skillUp.trim() };
+    return { confD, formD, fatD, fitTag };
   }
 
   function applyDrillToTargetList(targets, quality) {
     const mult = selectedCamp === "PRO" ? 2 : 1;
-    let skillUps = 0;
     let totalConf = 0;
     let totalForm = 0;
+    let totalFat = 0;
     targets.forEach((pl) => {
       const r = applyDrillToPlayer(pl, quality, selectedDrill, mult);
-      if (r.skillUp) skillUps++;
       totalConf += r.confD;
       totalForm += r.formD;
+      totalFat += r.fatD;
     });
     const avgC = targets.length ? Math.round(totalConf / targets.length) : 0;
     const avgF = targets.length ? Math.round(totalForm / targets.length) : 0;
+    const avgFatD = targets.length ? Math.round(totalFat / targets.length) : 0;
     const sgn = (n) => (n >= 0 ? ("+" + n) : String(n));
     const scopeTxt = targets.length === 1 ? targets[0].fullName : (targets.length + " Players");
-    const msg = quality + "! [" + scopeTxt + "] Avg Conf " + sgn(avgC) + "% · Form " + sgn(avgF) + "%" + (skillUps ? (" · " + skillUps + " skill upgrades!") : "");
+    const fatNote = avgFatD < 0 ? (" · Fatigue " + avgFatD + "%") : "";
+    const msg = quality + "! [" + scopeTxt + "] Conf " + sgn(avgC) + "% · Form Rhythm " + sgn(avgF) + "%" + fatNote;
     return { quality, msg };
   }
 
@@ -251,12 +206,16 @@ window.AbristanHQ = window.AbristanHQ || {};
       const inTarget = targets.some((t) => t.id === p.id);
       const totSign = b.total >= 0 ? ("+" + b.total) : String(b.total);
       const totCls = b.total > 0 ? "green" : b.total < 0 ? "red" : "muted";
+      const bStrk = Number(p.goodBatStreak) || 0;
+      const wStrk = Number(p.goodBowlStreak) || 0;
+      const strkTxt = "Bat " + bStrk + "/3" + (isGenuineBowler(p) ? (" · Bwl " + wStrk + "/3") : "");
       return '<tr class="' + (inTarget ? "user-row" : "") + ' net-pick-row" data-pid="' + p.id + '" style="cursor:pointer;">'
         + '<td>' + (i + 1) + '</td>'
         + '<td><b>' + p.fullName + '</b><div class="muted" style="font-size:0.65rem;">' + p.role + ((p.xiByFormat && p.xiByFormat[fmt]) ? ' · <span class="gold">XI</span>' : ' · Bench') + '</div></td>'
         + '<td><b>' + p.batSkill + '</b> / ' + (isGenuineBowler(p) ? ('<b>' + p.bowlSkill + '</b>') : '<span class="muted">NB</span>') + '</td>'
         + '<td><div class="mini-meter"><div class="mini-meter-fill" style="width:' + b.conf + '%;background:' + confBarColor(b.conf) + ';"></div></div><span style="font-size:0.65rem;">' + b.conf + '%</span></td>'
         + '<td><span class="form-badge ' + (p.form || "NORMAL").replace(" ", "_") + '">' + (p.form || "NORMAL") + ' (' + b.fScore + '%)</span></td>'
+        + '<td class="gold" style="font-size:0.68rem;"><b>' + strkTxt + '</b></td>'
         + '<td class="' + totCls + '"><b>' + totSign + '</b></td>'
         + '</tr>';
     }).join("");
@@ -299,9 +258,9 @@ window.AbristanHQ = window.AbristanHQ || {};
       + '<div class="form-grid">'
       + (isSingle ? ('<div class="field"><label>Select Player</label><select id="netPlayerSelect">' + playerOpts + '</select></div>') : "")
       + '<div class="field"><label>Training Drill</label><select id="netDrillSelect">'
-      + '<option value="SMART"' + (selectedDrill === "SMART" ? " selected" : "") + '>Smart Role-Based Camp (Batters Bat · Bowlers Bowl · AR Both)</option>'
-      + '<option value="BAT"' + (selectedDrill === "BAT" ? " selected" : "") + '>Batting Nets (Bat &amp; Shot Skills)</option>'
-      + '<option value="BOWL"' + (selectedDrill === "BOWL" ? " selected" : "") + (isBowl ? "" : " disabled") + '>Bowling Nets (Genuine Bowlers Only · Non-Bowlers Locked)</option>'
+      + '<option value="SMART"' + (selectedDrill === "SMART" ? " selected" : "") + '>Smart Role-Based Nets (Confidence &amp; Form Rhythm)</option>'
+      + '<option value="BAT"' + (selectedDrill === "BAT" ? " selected" : "") + '>Batting Rhythm Nets (Batting Confidence &amp; Form)</option>'
+      + '<option value="BOWL"' + (selectedDrill === "BOWL" ? " selected" : "") + (isBowl ? "" : " disabled") + '>Bowling Rhythm Nets (Bowlers Confidence &amp; Form Only)</option>'
       + '<option value="KNOCK"' + (selectedDrill === "KNOCK" ? " selected" : "") + '>Match-Sim Knock (High Confidence &amp; Form Boost)</option>'
       + '<option value="FITNESS"' + (selectedDrill === "FITNESS" ? " selected" : "") + '>Team Fitness &amp; Recovery (Cut Fatigue)</option>'
       + '</select></div>'
@@ -324,7 +283,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
       + '<div class="net-meter-card">'
       + '<div class="net-meter-head"><span>Avg Fatigue</span><b class="' + (avgFat >= 60 ? "red" : "green") + '">' + avgFat + '%</b></div>'
-      + '<div class="muted" style="font-size:0.7rem;margin-top:5px;line-height:1.4;">Ek hi baar me poori team ka Confidence aur Form meter badha kar match me utrein!</div></div>'
+      + '<div class="muted" style="font-size:0.7rem;margin-top:5px;line-height:1.4;">Nets se sirf Confidence, Form Rhythm &amp; Fitness badhti hai — Permanent BAT/BWL Skill sirf lagatar 3 matches me achhe runs/wickets &amp; form se (+1) badhegi!</div></div>'
       + '</div>'
 
       + sessionControlsHtml
@@ -334,7 +293,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + '<div class="card">'
       + '<div class="section-title"><span>Live Squad Confidence &amp; Form Board (Tap Any Player for Individual Nets)</span></div>'
       + '<div class="table-wrap"><table>'
-      + '<thead><tr><th>#</th><th>Player</th><th>BAT / BWL</th><th>Confidence</th><th>Form Meter</th><th>Match +</th></tr></thead>'
+      + '<thead><tr><th>#</th><th>Player</th><th>BAT / BWL</th><th>Confidence</th><th>Form Meter</th><th>Skill Streak</th><th>Match +</th></tr></thead>'
       + '<tbody>' + squadMeterRows + '</tbody></table></div></div>';
 
     if (sessionActive) startTimingLoop();

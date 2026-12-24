@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v1.01.18 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
-  <link rel="stylesheet" href="./style.css?v=10118" />
+  <title>ABRISTAN Cricket HQ v1.01.20 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
+  <link rel="stylesheet" href="./style.css?v=10120" />
 </head>
 <body>
 
@@ -13,7 +13,7 @@
     <div class="brand-wrap">
       <div class="brand-logo-box" id="headerBoardLogo">ACB</div>
       <div class="brand">
-        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.18</span></h1>
+        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.20</span></h1>
         <p id="headerModeSub">Men's Cricket · Managing ABRISTAN · Milestones · Broadcast</p>
       </div>
     </div>
@@ -85,7 +85,8 @@
       <div class="hq-country-row">
         <label for="hqCountryControlSelect" class="muted" style="font-size:0.73rem;font-weight:700;">Play / Manage Any Country:</label>
         <select id="hqCountryControlSelect" style="flex:1;min-width:170px;background:#071222;color:#fff;border:1px solid var(--border);padding:6px 9px;border-radius:8px;font-size:0.76rem;"></select>
-        <button class="btn btn-gold btn-sm" id="btnSwitchQuickAbr" type="button">Reset to ABRISTAN</button>
+        <button class="btn btn-gold btn-sm" id="btnSwitchQuickAbr" type="button">Play ABRISTAN</button>
+        <button class="btn btn-danger btn-sm" id="btnOpenCareerReset" type="button">Reset Career</button>
       </div>
     </div>
 
@@ -518,6 +519,31 @@
   </div>
 </div>
 
+<!-- CAREER RESET MODAL (v1.01.20 — Clean Career Restart without Breaking Auto-Save!) -->
+<div class="modal-backdrop" id="careerResetModal">
+  <div class="dialog-modal" style="max-width:460px;">
+    <h3>Reset Career &amp; Start Fresh?</h3>
+    <p id="careerResetDesc">Isse aapka current career (saare matches, career stats, rankings, trophies, series, tournaments aur fund) 0 se bilkul naya shuru ho jayega.</p>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;font-size:0.78rem;background:#071325;border:1px solid var(--border);border-radius:9px;padding:10px;">
+      <label style="display:flex;align-items:flex-start;gap:7px;cursor:pointer;">
+        <input type="checkbox" id="chkResetSkillsDefault" checked style="margin-top:3px;" />
+        <span><b>Skills wapas Default ratings par layein</b> (Training se pehle badhi hui BAT/BWL skills reset ho jayengi; ab skills sirf lagatar match form se badhengi)</span>
+      </label>
+      <label style="display:flex;align-items:flex-start;gap:7px;cursor:pointer;">
+        <input type="checkbox" id="chkKeepCustomData" checked style="margin-top:3px;" />
+        <span><b>Custom Players, Batting Order, Stadium Names &amp; 7 Uploaded Kits/Flag safe rakhein</b> (sirf matches, stats, rankings &amp; trophies zero honge)</span>
+      </label>
+    </div>
+    <div class="dialog-actions" style="justify-content:space-between;">
+      <button class="btn" id="btnCareerResetCancel" type="button">Cancel</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-gold" id="btnConfirmCareerReset" type="button">Reset Career</button>
+        <button class="btn btn-danger btn-sm" id="btnConfirmFactoryReset" type="button" title="Wipe Men + Women + All Edits">Full Factory Reset</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- IN-APP CONFIRM MODAL (Works on all mobile browsers & WebViews without browser confirm() blocks) -->
 <div class="modal-backdrop" id="confirmModal">
   <div class="dialog-modal">
@@ -562,30 +588,30 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error (v1.01.18):</b> " + (e.message || "Script error") + " — verify all 16 files are uploaded in the same root folder.";
+      box.innerHTML = "<b>App Error (v1.01.20):</b> " + (e.message || "Script error") + " — verify all 16 files are uploaded in the same root folder.";
     }
   });
 </script>
-<script src="./flags.js?v=10118"></script>
-<script src="./abristan_data.js?v=10118"></script>
-<script src="./womens_data.js?v=10118"></script>
-<script src="./asset_db.js?v=10118"></script>
-<script src="./cloud_sync.js?v=10118"></script>
-<script src="./match_engine.js?v=10118"></script>
-<script src="./broadcast_ui.js?v=10118"></script>
-<script src="./acl_module.js?v=10118"></script>
-<script src="./pdf_export.js?v=10118"></script>
-<script src="./live_match_ui.js?v=10118"></script>
-<script src="./tournaments_series.js?v=10118"></script>
-<script src="./training_nets.js?v=10118"></script>
-<script src="./milestones.js?v=10118"></script>
-<script src="./app.js?v=10118"></script>
+<script src="./flags.js?v=10120"></script>
+<script src="./abristan_data.js?v=10120"></script>
+<script src="./womens_data.js?v=10120"></script>
+<script src="./asset_db.js?v=10120"></script>
+<script src="./cloud_sync.js?v=10120"></script>
+<script src="./match_engine.js?v=10120"></script>
+<script src="./broadcast_ui.js?v=10120"></script>
+<script src="./acl_module.js?v=10120"></script>
+<script src="./pdf_export.js?v=10120"></script>
+<script src="./live_match_ui.js?v=10120"></script>
+<script src="./tournaments_series.js?v=10120"></script>
+<script src="./training_nets.js?v=10120"></script>
+<script src="./milestones.js?v=10120"></script>
+<script src="./app.js?v=10120"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Cached Files (v1.01.18):</b> Upload all 16 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
+      box.innerHTML = "<b>Missing / Cached Files (v1.01.20):</b> Upload all 16 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
     }
   });
 </script>

@@ -1,4 +1,4 @@
-// File: asset_db.js (v1.01.18 — Lightweight 7-Slot Media Engine: 1 Flag, 1 Bat, 1 Ball, 1 Helmet, 3 Jerseys)
+// File: asset_db.js (v1.01.20 — Lightweight 7-Slot Media Engine: 1 Flag, 1 Bat, 1 Ball, 1 Helmet, 3 Jerseys)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {

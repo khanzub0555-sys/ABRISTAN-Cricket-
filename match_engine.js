@@ -1,4 +1,4 @@
-// File: match_engine.js (v1.01.17 — Real 5-Day Test, Lag-Free 100+ Overs, Extras/Maidens/FOW/Partnerships/Phases & Fielding/WK Stats)
+// File: match_engine.js (v1.01.19 — Real 5-Day Test, Lag-Free 100+ Overs, Extras/Maidens/FOW/Partnerships/Phases & Fielding/WK Stats)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -9,8 +9,27 @@ window.AbristanHQ = window.AbristanHQ || {};
   const TEST_DAY_BALLS = 540;      // 90 overs/day
   const TEST_SESSION_BALLS = 180;  // 30 overs/session
   const TEST_MATCH_BALLS = 2700;   // 450 overs total
-  const MAX_COMM_LOG = 55;         // Hard cap to guarantee zero lag even after 400+ overs
+  const MAX_COMM_LOG = 65;         // Hard cap to guarantee zero lag even after 400+ overs
   const MAX_SHOT_EVENTS = 45;      // Keep canvas redraw lightning-fast on 100+ overs
+  const MAX_TEAM_SCORE = { T10: 250, T20I: 500, ODI: 800, TEST: 1100 };
+  const SOFT_CAP_SCORE = { T10: 175, T20I: 360, ODI: 560, TEST: 820 };
+
+  const BATTING_PLANS = {
+    standard:       { label: "Normal Approach",         w: 0.000,  r: 0.00 },
+    anchor:         { label: "Tik Kar Khelo (Anchor)",  w: -0.011, r: -0.07 },
+    rotate:         { label: "Rotate Strike (Safe)",    w: -0.005, r: 0.02 },
+    counter_attack: { label: "Counter-Attack Bowler",   w: 0.008,  r: 0.09 },
+    power_surge:    { label: "All-Out Loft Surge",      w: 0.018,  r: 0.17 }
+  };
+
+  const BOWLING_PLANS = {
+    standard:           { label: "Standard (No Trap)",        desc: "Normal bowling — wickets jaldi nahi girenge" },
+    pitch_exploit:      { label: "Pitch Trap (Auto Exploit)", desc: "Pitch (Pace/Spin/Swing) ke hisaab se trap" },
+    off_stump_corridor: { label: "4th-Stump + Slips",         desc: "Seam/Swing + Good/Full + Attacking/Offside" },
+    short_ball_trap:    { label: "Short-Ball Bouncer Trap",   desc: "Fast + Short + Leg/Attacking Field" },
+    spin_choke:         { label: "Spin Choke & Close-In",     desc: "Spinner + Good/Full + Attacking Field" },
+    yorker_squeeze:     { label: "Death Yorker Squeeze",      desc: "Yorker + Boundary Riders vs Sloggers" }
+  };
 
   const FIELD_PRESETS = {
     balanced: {
@@ -90,6 +109,108 @@ window.AbristanHQ = window.AbristanHQ || {};
   function isWicketkeeper(player) {
     const r = (player && player.role ? player.role : "").toLowerCase();
     return r.includes("wicket") || r.includes("wk") || r.includes("keep");
+  }
+
+  function isSpinBowler(bowler) {
+    const s = (bowler && bowler.bowlingStyle ? bowler.bowlingStyle : "").toLowerCase();
+    return s.includes("spin") || s.includes("break") || s.includes("orthodox");
+  }
+
+  function getLivePitch(session) {
+    const basePitch = (session && session.stadium && session.stadium.pitch) ? session.stadium.pitch : { batting: 7, pace: 6, spin: 6, swing: 6, dew: 5 };
+    const isTest = session && session.format === "TEST";
+    const tm = isTest ? session.testMeta : null;
+    if (isTest && tm && tm.day >= 4) {
+      return {
+        batting: Math.max(3, basePitch.batting - (tm.day === 5 ? 1.5 : 0.8)),
+        pace: basePitch.pace,
+        spin: Math.min(10, basePitch.spin + (tm.day === 5 ? 2.5 : 1.5)),
+        swing: basePitch.swing,
+        dew: basePitch.dew
+      };
+    }
+    return basePitch;
+  }
+
+  function evaluateBowlingPlanSynergy(session, inn, bowler, planKey, lengthKey) {
+    const pk = BOWLING_PLANS[planKey] ? planKey : "standard";
+    const len = lengthKey || "good";
+    const pitch = getLivePitch(session);
+    const spinB = isSpinBowler(bowler);
+    const paceB = isGenuineBowler(bowler) && !spinB;
+    const activeFielders = (inn && inn.fieldPositions && inn.fieldPositions.length === 9) ? inn.fieldPositions : cloneFielders((inn && inn.fieldPreset) || "balanced");
+    const closeCatchers = activeFielders.filter((f) => Math.hypot(f.x - 180, f.y - 108) <= 68).length;
+    const circleCounts = countFieldersInsideCircle(activeFielders);
+    const preset = (inn && inn.fieldPreset) || "balanced";
+
+    if (pk === "standard") {
+      return {
+        synergy: 0.12,
+        tier: "WEAK",
+        label: "NO TRAP",
+        tip: "Pitch Pace " + pitch.pace + " · Spin " + pitch.spin + " · Swing " + pitch.swing + " — Wicket ke liye Plan chunein!"
+      };
+    }
+
+    let score = 0;
+    let tip = "";
+
+    if (pk === "pitch_exploit") {
+      const spinTrack = pitch.spin >= pitch.pace && pitch.spin >= pitch.swing;
+      if (spinTrack) {
+        if (spinB) {
+          score += 0.42;
+          if (pitch.spin >= 7) score += 0.23; else if (pitch.spin >= 5) score += 0.12;
+          if (len === "good" || len === "full") score += 0.18;
+          if (preset === "attacking" || closeCatchers >= 2) score += 0.17;
+          tip = score >= 0.75 ? ("Spin " + pitch.spin + "/10 + Spinner + Close Catchers = LETHAL!") : "Spin Track (" + pitch.spin + "/10) — Good/Full + Attacking Field lagayein!";
+        } else {
+          score = 0.14;
+          tip = "Spin Track (" + pitch.spin + "/10) hai — Spinner laakar pitch ka fayda uthayein!";
+        }
+      } else {
+        if (paceB) {
+          const dom = Math.max(pitch.pace, pitch.swing);
+          score += 0.42;
+          if (dom >= 7) score += 0.23; else if (dom >= 5) score += 0.12;
+          if (pitch.pace >= pitch.swing ? (len === "short" || len === "good") : (len === "full" || len === "good")) score += 0.18;
+          if (preset === "attacking" || preset === "offside" || closeCatchers >= 2) score += 0.17;
+          tip = score >= 0.75 ? ("Pace/Swing " + dom + "/10 + Fast Bowler + Slips = LETHAL!") : "Pace/Swing (" + dom + "/10) — Good/Full/Short + Attacking/Offside Field set karein!";
+        } else {
+          score = 0.14;
+          tip = "Pace/Swing Track (" + Math.max(pitch.pace, pitch.swing) + "/10) hai — Fast Bowler lagayein!";
+        }
+      }
+    } else if (pk === "off_stump_corridor") {
+      if (paceB) score += 0.35; else score += 0.10;
+      if (pitch.swing >= 7 || pitch.pace >= 7) score += 0.22; else score += 0.10;
+      if (len === "good" || len === "full") score += 0.20;
+      if (preset === "attacking" || preset === "offside" || closeCatchers >= 2) score += 0.23;
+      tip = !paceB ? "4th-Stump Plan ke liye Fast/Swing bowler behtar hai!" : (score >= 0.75 ? "Corridor + Slips Trap LOCKED! Edge lagne ke high chances!" : "Good/Full length + Attacking/Off-Side field set karein!");
+    } else if (pk === "short_ball_trap") {
+      if (paceB) score += 0.35; else score += 0.05;
+      if (pitch.pace >= 7) score += 0.25; else if (pitch.pace >= 5) score += 0.10;
+      if (len === "short") score += 0.22;
+      if (preset === "legside" || preset === "attacking") score += 0.18;
+      tip = !paceB ? "Short-Ball Trap sirf Fast Bowlers ke saath kaam karta hai!" : (len !== "short" ? "Length ko 'Short / Bouncer' set karein!" : (score >= 0.75 ? "Bouncer + Leg-Side Trap LETHAL!" : "Leg-Side ya Attacking field lagayein!"));
+    } else if (pk === "spin_choke") {
+      if (spinB) score += 0.40; else score += 0.06;
+      if (pitch.spin >= 7) score += 0.24; else if (pitch.spin >= 5) score += 0.12;
+      if (len === "good" || len === "full") score += 0.18;
+      if (preset === "attacking" || closeCatchers >= 2) score += 0.18;
+      tip = !spinB ? "Spin Choke ke liye Spinner bowl karein!" : (score >= 0.75 ? "Spin Choke + Close Fielders = Wicket Pressure!" : "Good/Full length + Attacking field se batter ko fasayein!");
+    } else if (pk === "yorker_squeeze") {
+      if (len === "yorker") score += 0.42; else score += 0.10;
+      if (preset === "defensive" || circleCounts.outside >= 4) score += 0.28; else score += 0.10;
+      if (paceB) score += 0.20; else score += 0.12;
+      if (session && session.format !== "TEST") score += 0.10;
+      tip = len !== "yorker" ? "Length ko 'Yorker' par set karein!" : (score >= 0.75 ? "Death Yorker + Boundary Riders = Sloggers Trapped!" : "Defensive / Boundary field lagayein!");
+    }
+
+    score = Math.max(0.08, Math.min(1.0, score));
+    const tier = score >= 0.75 ? "LETHAL" : score >= 0.45 ? "GOOD" : "WEAK";
+    const label = tier === "LETHAL" ? "LETHAL TRAP!" : tier === "GOOD" ? "GOOD PLAN" : "MISMATCH";
+    return { synergy: score, tier, label, tip };
   }
 
   function calcMentalBonus(player) {
@@ -244,6 +365,10 @@ window.AbristanHQ = window.AbristanHQ || {};
         shotSkills: p.shotSkills || {},
         runs: 0, balls: 0, fours: 0, sixes: 0, out: false, howOut: "NOT OUT",
         priorRuns, targetCareerM: nextMilestone(priorRuns, RUN_MILESTONES),
+        prior50Streak: (p.career && p.career[format]) ? (p.career[format].cur50Streak || 0) : 0,
+        prior100Streak: (p.career && p.career[format]) ? (p.career[format].cur100Streak || 0) : 0,
+        streak4s: 0, streak6s: 0,
+        htFours: 0, s6Fours: 0, htSixes: 0, s6Sixes: 0,
         nearCareerWarned: false, hitCareerDone: false,
         near50Warned: false, hit50: false, ballsTo50: 0, near100Warned: false, hit100: false, ballsTo100: 0
       };
@@ -268,6 +393,8 @@ window.AbristanHQ = window.AbristanHQ || {};
           bowlVariations: p.bowlVariations || {},
           varList: getBowlerVariations(p),
           balls: 0, runs: 0, wickets: 0, maidens: 0, overRuns: 0,
+          streakWkts: 0, streakMaidens: 0,
+          htWickets: 0, s6Wickets: 0, htMaidens: 0, s6Maidens: 0,
           priorW, targetWktM: nextMilestone(priorW, WKT_MILESTONES),
           nearWktWarned: false, hitWktDone: false, near5ferWarned: false, hit5fer: false
         };
@@ -305,6 +432,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       fow: [],
       partnerships: [{ wkt: 1, bat1: b1Name, bat2: b2Name, runs: 0, balls: 0, active: true }],
       phaseRuns: { pp: 0, mid: 0, death: 0 },
+      dotPressure: 0,
+      streakEvents: [],
       lastBalls: [],
       shotEvents: [],
       variationWickets: {},
@@ -670,6 +799,19 @@ window.AbristanHQ = window.AbristanHQ || {};
     return false;
   }
 
+  function pushStreakCelebration(session, inn, { tier, kind, playerName, title, detail }) {
+    const evObj = { tier, kind, playerName, title, detail, overs: inn.oversText };
+    if (!Array.isArray(inn.streakEvents)) inn.streakEvents = [];
+    inn.streakEvents.push(evObj);
+    session.latestStreakAlert = evObj;
+    const prefix = tier === "SUPER6" ? "[SUPER-6 RECORD!] " : "[HAT-TRICK!] ";
+    inn.commentary.unshift({
+      type: tier === "SUPER6" ? "milestone-hit" : "milestone-near",
+      text: prefix + title + " — " + playerName + " (" + detail + ") @ " + inn.oversText + " ov!"
+    });
+    return evObj;
+  }
+
   function playBall(session, opts) {
     if (!session || session.status !== "LIVE") return null;
     const o = opts || {};
@@ -678,6 +820,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const isTest = session.format === "TEST";
     const tm = isTest ? session.testMeta : null;
     if (tm) tm.breakBanner = null;
+    session.latestStreakAlert = null;
 
     if (inn.completed || inn.wickets >= 10 || (!isTest && inn.balls >= inn.maxBalls) || (isTest && tm.totalMatchBalls >= TEST_MATCH_BALLS) || (inn.target !== null && inn.runs >= inn.target)) {
       const adv = advanceToNextInningsOrFinish(session);
@@ -691,9 +834,11 @@ window.AbristanHQ = window.AbristanHQ || {};
     const bowler = inn.bowlers[inn.activeBowlerIdx] || inn.bowlers[0];
     const cur = inn.batters[inn.striker];
     const activePship = inn.partnerships[inn.partnerships.length - 1];
+    const hardCap = MAX_TEAM_SCORE[session.format] || 800;
+    const softZone = SOFT_CAP_SCORE[session.format] || 560;
 
-    // Rare realistic extra (wide / bye / leg-bye ~3% on legal-ish pacing)
-    if (Math.random() < 0.025) {
+    // Rare realistic extra (~2%) respecting hard ceiling
+    if (Math.random() < 0.02 && inn.runs < hardCap) {
       inn.extras = (inn.extras || 0) + 1;
       inn.runs += 1;
       bowler.runs += 1;
@@ -711,64 +856,102 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (isTest && tm) { tm.dayBalls++; tm.totalMatchBalls++; }
 
     const phaseKey = getPhaseBucket(session.format, inn.balls, tm ? tm.session : 1);
-
-    const basePitch = session.stadium.pitch;
-    const pitch = isTest && tm && tm.day >= 4
-      ? { batting: Math.max(3, basePitch.batting - (tm.day === 5 ? 1.5 : 0.8)), pace: basePitch.pace, spin: Math.min(10, basePitch.spin + (tm.day === 5 ? 2.5 : 1.5)), swing: basePitch.swing, dew: basePitch.dew }
-      : basePitch;
-
+    const pitch = getLivePitch(session);
     const isT20 = session.format === "T20I" || session.format === "T10";
     const isOldBall = isTest ? ((inn.balls % 480) > 240) : (inn.balls > inn.maxBalls * 0.55);
     const delivery = pickDelivery(bowler, pitch, isOldBall, o.variationNum);
     const varSkill = (bowler.bowlVariations && bowler.bowlVariations[String(delivery.num)]) || bowler.bowlSkill;
     const effectiveBowl = Math.round((bowler.bowlSkill * 0.65) + (varSkill * 0.35));
 
+    // Batter settledness ("eye-in"): new batter vulnerable, settled batter tough to remove without a real plan!
+    const bBalls = cur.balls;
+    const settleW = bBalls <= 8 ? (isTest ? 0.004 : 0.006) : bBalls <= 22 ? 0 : (isTest ? -0.0035 : -0.006);
+    const settleR = bBalls <= 8 ? -0.03 : bBalls <= 22 ? 0.01 : 0.025;
+
     let batRating = cur.batSkill;
     if (o.shotNum && cur.shotSkills && cur.shotSkills[String(o.shotNum)]) {
       batRating = Math.round(cur.batSkill * 0.6 + cur.shotSkills[String(o.shotNum)] * 0.4);
     }
-    const edge = (batRating - effectiveBowl) / 240;
+    const edge = Math.max(-0.16, Math.min(0.16, (batRating - effectiveBowl) / 240));
 
-    const aggMap = { defensive: { w: -0.015, r: -0.10 }, balanced: { w: 0, r: 0 }, attacking: { w: 0.016, r: 0.08 }, loft: { w: 0.038, r: 0.16 } };
-    const lenMap = { yorker: { w: 0.010, r: -0.06 }, full: { w: 0.004, r: 0.03 }, good: { w: 0.006, r: -0.02 }, short: { w: 0.008, r: 0.05 } };
-    const aggMod = aggMap[o.aggression] || aggMap.balanced;
-    const lenMod = lenMap[o.length] || { w: 0, r: 0 };
+    const aggKey = o.aggression || "balanced";
+    const aggMap = {
+      defensive: { w: -0.009, r: -0.14 },
+      balanced:  { w:  0.000, r:  0.00 },
+      attacking: { w:  0.010, r:  0.095 },
+      loft:      { w:  0.024, r:  0.23 }
+    };
+    const aggMod = aggMap[aggKey] || aggMap.balanced;
+
+    const batPlanKey = BATTING_PLANS[o.batPlan] ? o.batPlan : "standard";
+    const bpMod = BATTING_PLANS[batPlanKey];
+
+    // Evaluate Bowling Strategy + Pitch Synergy!
+    const userSideCode = session.userCode || (session.aclContext ? session.aclContext.userTeamId : "ABR");
+    const isUserBowlNow = inn.bowlTeamCode === userSideCode;
+    const chosenBowlPlan = isUserBowlNow ? (o.bowlPlan || "standard") : (o.bowlPlan || (Math.random() < 0.38 ? "pitch_exploit" : "standard"));
+    const chosenLength = o.length || "good";
+    const planEval = evaluateBowlingPlanSynergy(session, inn, bowler, chosenBowlPlan, chosenLength);
+    // Keep AI bowling synergy fair (~0.25-0.45) so user isn't cheaply rolled out unless user bats recklessly; user gets full 0.0-1.0 strategic power!
+    const planSynergy = isUserBowlNow ? planEval.synergy : Math.min(0.45, planEval.synergy * 0.65);
+
+    const lenMap = { yorker: { w: 0.006, r: -0.05 }, full: { w: 0.002, r: 0.02 }, good: { w: 0.004, r: -0.02 }, short: { w: 0.005, r: 0.04 } };
+    const lenMod = lenMap[chosenLength] || { w: 0, r: 0 };
 
     let timingRunBoost = 0, timingWktDelta = 0;
     if (o.timingQuality === "perfect") {
-      if (o.timingRole === "bowl") { timingWktDelta = 0.038; timingRunBoost = -0.14; }
-      else { timingWktDelta = -0.022; timingRunBoost = 0.16; }
+      if (o.timingRole === "bowl") { timingWktDelta = isTest ? 0.016 : 0.024; timingRunBoost = -0.09; }
+      else { timingWktDelta = -0.010; timingRunBoost = 0.14; }
     } else if (o.timingQuality === "good") {
-      if (o.timingRole === "bowl") { timingWktDelta = 0.012; timingRunBoost = -0.05; }
-      else { timingWktDelta = -0.006; timingRunBoost = 0.06; }
+      if (o.timingRole === "bowl") { timingWktDelta = 0.007; timingRunBoost = -0.04; }
+      else { timingWktDelta = -0.004; timingRunBoost = 0.05; }
     } else if (o.timingQuality === "poor") {
-      if (o.timingRole === "bowl") { timingWktDelta = -0.018; timingRunBoost = 0.14; }
-      else { timingWktDelta = 0.045; timingRunBoost = -0.14; }
+      if (o.timingRole === "bowl") { timingWktDelta = -0.012; timingRunBoost = 0.10; }
+      else { timingWktDelta = 0.030; timingRunBoost = -0.11; }
     }
 
     const activeFielders = (inn.fieldPositions && inn.fieldPositions.length === 9) ? inn.fieldPositions : cloneFielders(inn.fieldPreset || "balanced");
     const closeCatchers = activeFielders.filter((f) => Math.hypot(f.x - 180, f.y - 108) <= 68).length;
     const circleCounts = countFieldersInsideCircle(activeFielders);
-    const fieldWktBonus = (closeCatchers - 1) * 0.0055;
-    const fieldBoundaryMod = (circleCounts.outside >= 5 ? -0.045 : circleCounts.outside <= 2 ? 0.035 : 0);
+    const fieldWktBonus = (closeCatchers - 1) * 0.003;
+    const fieldBoundaryMod = (circleCounts.outside >= 5 ? -0.04 : circleCounts.outside <= 2 ? 0.03 : 0);
 
-    const pitchBatBoost = (pitch.batting - 6) * 0.012;
-    const pitchBowlBoost = ((pitch.pace + pitch.spin + pitch.swing) / 3 - 6) * 0.004;
-    const confRunBonus = ((typeof cur.confidence === "number" ? cur.confidence : 70) - 60) * 0.0014;
-    const confWktControl = ((typeof bowler.confidence === "number" ? bowler.confidence : 70) - 60) * 0.00042 - ((typeof cur.confidence === "number" ? cur.confidence : 70) - 60) * 0.00028;
+    const pitchBatBoost = (pitch.batting - 6) * 0.014;
+    const pitchDomBowl = isSpinBowler(bowler) ? pitch.spin : Math.max(pitch.pace, pitch.swing);
+    const pitchBowlBoost = (pitchDomBowl - 6) * (0.0015 + 0.0045 * planSynergy);
+    const confRunBonus = ((typeof cur.confidence === "number" ? cur.confidence : 70) - 60) * 0.0010;
+    const confWktControl = ((typeof bowler.confidence === "number" ? bowler.confidence : 70) - 60) * 0.00030 - ((typeof cur.confidence === "number" ? cur.confidence : 70) - 60) * 0.00022;
 
-    let wChance = (isTest ? 0.020 : isT20 ? 0.048 : 0.032) + pitchBowlBoost + aggMod.w + lenMod.w + timingWktDelta + fieldWktBonus + confWktControl - edge * 0.65;
-    wChance = Math.min(0.22, Math.max(0.008, wChance));
+    const planScale = session.format === "T10" ? 0.028 : session.format === "T20I" ? 0.025 : session.format === "ODI" ? 0.0125 : 0.0105;
+    const baseW = session.format === "T10" ? 0.030 : session.format === "T20I" ? 0.025 : session.format === "ODI" ? 0.014 : 0.0125;
+    const presScale = session.format === "T10" ? 0.016 : session.format === "T20I" ? 0.015 : session.format === "ODI" ? 0.009 : 0.007;
+    const dotPres = Number(inn.dotPressure) || 0;
+    const pressureW = (dotPres / 100) * (presScale * (0.35 + 0.90 * planSynergy));
+    const planW = (isTest ? -0.004 : -0.005) + (planScale * planSynergy);
+    const planR = -0.065 * planSynergy;
+
+    // Bonus wicket chance when a bowler is already on a Hat-Trick / active streak with a LETHAL plan!
+    const hatTrickAdrenaline = (bowler.streakWkts >= 2 && planSynergy >= 0.7) ? 0.018 : 0;
+
+    let wChance = baseW + settleW + aggMod.w + bpMod.w + lenMod.w + timingWktDelta + fieldWktBonus + planW + pressureW + pitchBowlBoost + confWktControl + hatTrickAdrenaline - edge * 0.30;
+    if (aggKey === "loft" && bBalls <= 6) wChance += 0.015;
+    if (batPlanKey === "anchor" && (aggKey === "defensive" || aggKey === "balanced") && planSynergy < 0.5) {
+      wChance *= 0.42;
+    }
+    wChance = Math.min(0.20, Math.max(0.0025, wChance));
 
     let runs = 0, isWicket = false, dismissalType = "", shot = null, commLine = "";
+    let streakTriggered = null;
 
     if (Math.random() < wChance) {
       isWicket = true;
       inn.wickets++;
       cur.out = true;
+      cur.streak4s = 0;
+      cur.streak6s = 0;
       if (activePship) activePship.active = false;
+      inn.dotPressure = Math.min(65, dotPres + (planSynergy >= 0.7 ? 16 : 5));
 
-      // Realistic dismissal with Fielder & WK credit!
       const fr = inn.fieldersRoster || [];
       const wkF = fr.find((f) => f.isWK) || fr[0];
       const outFielders = fr.filter((f) => !f.isWK);
@@ -776,23 +959,25 @@ window.AbristanHQ = window.AbristanHQ || {};
       const dRoll = Math.random();
       const isSpin = delivery.tag === "spin";
 
-      if (dRoll < 0.09) {
+      if (dRoll < 0.08) {
         dismissalType = "RUN OUT";
         cur.howOut = "RUN OUT (" + (randF ? randF.name : "Fielder") + ")";
         if (randF) randF.runOuts = (randF.runOuts || 0) + 1;
+        bowler.streakWkts = 0; // Run out does not count for bowler hat-trick
       } else {
         bowler.wickets++;
+        bowler.streakWkts = (bowler.streakWkts || 0) + 1;
         if (dRoll < 0.24) {
           dismissalType = "Bowled";
           cur.howOut = "b " + bowler.name;
         } else if (dRoll < 0.36) {
           dismissalType = "LBW";
           cur.howOut = "lbw b " + bowler.name;
-        } else if (dRoll < 0.44 && isSpin && wkF) {
+        } else if (dRoll < 0.45 && isSpin && wkF) {
           dismissalType = "Stumped";
           cur.howOut = "st " + wkF.name + " b " + bowler.name;
           wkF.stumpings = (wkF.stumpings || 0) + 1;
-        } else if (dRoll < 0.62 && wkF) {
+        } else if (dRoll < 0.63 && wkF) {
           dismissalType = "Caught behind";
           cur.howOut = "c " + wkF.name + " b " + bowler.name;
           wkF.wkCatches = (wkF.wkCatches || 0) + 1;
@@ -800,6 +985,23 @@ window.AbristanHQ = window.AbristanHQ || {};
           dismissalType = "Caught";
           cur.howOut = "c " + (randF ? randF.name : "Fielder") + " b " + bowler.name;
           if (randF) randF.catches = (randF.catches || 0) + 1;
+        }
+
+        // Check Wicket Hat-Trick (3 in 3) & Super-6 Wickets (6 in 6)!
+        if (bowler.streakWkts === 3 || (bowler.streakWkts > 3 && bowler.streakWkts % 3 === 0 && bowler.streakWkts % 6 !== 0)) {
+          bowler.htWickets = (bowler.htWickets || 0) + 1;
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "HATTRICK", kind: "WICKETS", playerName: bowler.name,
+            title: "WICKET HAT-TRICK! (3 Wickets in 3 Balls)",
+            detail: bowler.wickets + "/" + bowler.runs + " (" + delivery.name + ")"
+          });
+        } else if (bowler.streakWkts > 0 && bowler.streakWkts % 6 === 0) {
+          bowler.s6Wickets = (bowler.s6Wickets || 0) + 1;
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "SUPER6", kind: "WICKETS", playerName: bowler.name,
+            title: "SUPER-6 WICKETS! (6 Wickets in 6 Balls!)",
+            detail: bowler.wickets + "/" + bowler.runs + " — HISTORIC!"
+          });
         }
       }
 
@@ -810,7 +1012,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (inn.lastBalls.length > 12) inn.lastBalls.shift();
 
       if (!fast) {
-        commLine = inn.oversText + " ov — WICKET! " + cur.name + " " + cur.howOut + " (" + cur.runs + " off " + cur.balls + "). Score: " + inn.runs + "/" + inn.wickets;
+        const planTag = (isUserBowlNow && planEval.tier === "LETHAL") ? " [PLAN WORKED!]" : "";
+        commLine = inn.oversText + " ov — WICKET!" + planTag + " " + cur.name + " " + cur.howOut + " (" + cur.runs + " off " + cur.balls + "). Score: " + inn.runs + "/" + inn.wickets;
         inn.commentary.unshift({ type: "wicket", text: commLine });
         const totW = bowler.priorW + bowler.wickets;
         if (bowler.targetWktM && !bowler.hitWktDone && totW === bowler.targetWktM) {
@@ -831,31 +1034,64 @@ window.AbristanHQ = window.AbristanHQ || {};
         });
       }
     } else {
-      const roll = Math.random() + pitchBatBoost + edge + aggMod.r + lenMod.r + timingRunBoost + fieldBoundaryMod + confRunBonus;
+      bowler.streakWkts = 0;
+
+      // Soft-ceiling drag so scores stay naturally below format cap (T20I 500, ODI 800, TEST 1100)
+      let capDrag = 0;
+      if (inn.runs >= softZone) {
+        const frac = Math.min(1, (inn.runs - softZone) / Math.max(1, hardCap - softZone));
+        capDrag = -0.26 * frac;
+      }
+
+      let rawMod = pitchBatBoost + edge + aggMod.r + bpMod.r + lenMod.r + timingRunBoost + fieldBoundaryMod + settleR + planR + confRunBonus + capDrag;
+      if (rawMod > 0.24) rawMod = 0.24 + (rawMod - 0.24) * 0.45;
+      const roll = Math.random() + rawMod;
+
       if (isT20) {
-        if (roll > 0.90) runs = 6; else if (roll > 0.76) runs = 4; else if (roll > 0.72) runs = 3; else if (roll > 0.60) runs = 2; else if (roll > 0.34) runs = 1;
+        if (roll > 0.945) runs = 6;
+        else if (roll > 0.815) runs = 4;
+        else if (roll > 0.795) runs = 3;
+        else if (roll > 0.680) runs = 2;
+        else if (roll > 0.360) runs = 1;
+        if (aggKey === "loft" && runs === 4 && Math.random() < 0.48) runs = 6;
       } else if (isTest) {
-        if (roll > 0.975) runs = 6; else if (roll > 0.87) runs = 4; else if (roll > 0.83) runs = 3; else if (roll > 0.75) runs = 2; else if (roll > 0.54) runs = 1;
+        if (roll > 0.996) runs = 6;
+        else if (roll > 0.945) runs = 4;
+        else if (roll > 0.935) runs = 3;
+        else if (roll > 0.880) runs = 2;
+        else if (roll > 0.670) runs = 1;
+        if (aggKey === "loft" && runs === 4 && Math.random() < 0.28) runs = 6;
       } else {
-        if (roll > 0.94) runs = 6; else if (roll > 0.81) runs = 4; else if (roll > 0.77) runs = 3; else if (roll > 0.66) runs = 2; else if (roll > 0.40) runs = 1;
+        if (roll > 0.985) runs = 6;
+        else if (roll > 0.910) runs = 4;
+        else if (roll > 0.892) runs = 3;
+        else if (roll > 0.805) runs = 2;
+        else if (roll > 0.490) runs = 1;
+        if (aggKey === "loft" && runs === 4 && Math.random() < 0.42) runs = 6;
+        else if (aggKey === "loft" && runs === 2 && Math.random() < 0.32) runs = 4;
       }
 
       shot = pickBattingShot(cur, runs, o.shotNum);
       let fieldNote = "";
       if (shot && runs > 0 && runs < 6) {
         const sx = 20 + shot.x, sy = 10 + shot.y;
-        let nearestF = activeFielders[0], minDist = 1e9;
+        let minDist = 1e9;
         activeFielders.forEach((f) => {
           const d = Math.hypot(f.x - sx, f.y - sy);
-          if (d < minDist) { minDist = d; nearestF = f; }
+          if (d < minDist) minDist = d;
         });
-        if (runs === 4 && minDist <= 42 && Math.random() < 0.62) {
+        if (runs === 4 && minDist <= 42 && Math.random() < 0.58) {
           runs = minDist <= 24 ? 1 : 2;
           fieldNote = " [Field Save!]";
-        } else if (runs === 2 && minDist >= 82 && Math.random() < 0.38) {
+        } else if (runs === 2 && minDist >= 84 && Math.random() < 0.28) {
           runs = 4;
           fieldNote = " [Gap!]";
         }
+      }
+
+      // Hard format ceiling enforcement (T20I <= 500, ODI <= 800, TEST <= 1100, T10 <= 250)
+      if (inn.runs + runs > hardCap) {
+        runs = Math.max(0, hardCap - inn.runs);
       }
 
       inn.runs += runs;
@@ -865,8 +1101,54 @@ window.AbristanHQ = window.AbristanHQ || {};
       inn.phaseRuns[phaseKey] = (inn.phaseRuns[phaseKey] || 0) + runs;
       if (activePship) activePship.runs += runs;
 
-      if (runs === 6) cur.sixes++;
-      else if (runs === 4) cur.fours++;
+      // Update Dot Pressure
+      if (runs === 0) inn.dotPressure = Math.min(100, dotPres + (planSynergy >= 0.7 ? 15 : 8));
+      else if (runs >= 4) inn.dotPressure = Math.max(0, dotPres - 26);
+      else inn.dotPressure = Math.max(0, dotPres - 14);
+
+      // Update 4s & 6s Consecutive Streaks (Hat-Trick = 3 in a row, Super-6 = 6 in a row!)
+      if (runs === 6) {
+        cur.sixes++;
+        cur.streak6s = (cur.streak6s || 0) + 1;
+        cur.streak4s = 0;
+        if (cur.streak6s === 3 || (cur.streak6s > 3 && cur.streak6s % 3 === 0 && cur.streak6s % 6 !== 0)) {
+          cur.htSixes = (cur.htSixes || 0) + 1;
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "HATTRICK", kind: "SIXES", playerName: cur.name,
+            title: "6s HAT-TRICK! (3 Sixes in 3 Balls!)",
+            detail: cur.runs + "* (" + cur.balls + "b · " + cur.sixes + "x6)"
+          });
+        } else if (cur.streak6s > 0 && cur.streak6s % 6 === 0) {
+          cur.s6Sixes = (cur.s6Sixes || 0) + 1;
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "SUPER6", kind: "SIXES", playerName: cur.name,
+            title: "SUPER-6 SIXES! (6 Sixes in 6 Balls!)",
+            detail: cur.runs + "* (" + cur.balls + "b) — MAXIMUM CARNAGE!"
+          });
+        }
+      } else if (runs === 4) {
+        cur.fours++;
+        cur.streak4s = (cur.streak4s || 0) + 1;
+        cur.streak6s = 0;
+        if (cur.streak4s === 3 || (cur.streak4s > 3 && cur.streak4s % 3 === 0 && cur.streak4s % 6 !== 0)) {
+          cur.htFours = (cur.htFours || 0) + 1;
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "HATTRICK", kind: "FOURS", playerName: cur.name,
+            title: "4s HAT-TRICK! (3 Fours in 3 Balls!)",
+            detail: cur.runs + "* (" + cur.balls + "b · " + cur.fours + "x4)"
+          });
+        } else if (cur.streak4s > 0 && cur.streak4s % 6 === 0) {
+          cur.s6Fours = (cur.s6Fours || 0) + 1;
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "SUPER6", kind: "FOURS", playerName: cur.name,
+            title: "SUPER-6 FOURS! (6 Fours in 6 Balls!)",
+            detail: cur.runs + "* (" + cur.balls + "b) — BOUNDARY CLINIC!"
+          });
+        }
+      } else {
+        cur.streak4s = 0;
+        cur.streak6s = 0;
+      }
 
       const kind = runs === 6 ? "six" : runs === 4 ? "four" : runs === 0 ? "dot" : "run";
       inn.lastBalls.push({ label: String(runs), kind });
@@ -888,19 +1170,49 @@ window.AbristanHQ = window.AbristanHQ || {};
           commLine = inn.oversText + " ov — " + runs + " run" + (runs > 1 ? "s" : "") + " by " + cur.name + fieldNote;
           inn.commentary.unshift({ type: "", text: commLine });
         } else {
-          commLine = inn.oversText + " ov — Dot ball. " + bowler.name + " beats " + cur.name + ".";
+          commLine = inn.oversText + " ov — Dot ball. " + bowler.name + " builds pressure on " + cur.name + ".";
           inn.commentary.unshift({ type: "", text: commLine });
         }
       }
+
+      // Live 50 & 100 + Consecutive Innings 50s/100s Hat-Trick (3x) & Super-6 (6x)!
       if (!cur.hit50 && cur.runs >= 50) {
         cur.hit50 = true;
         cur.ballsTo50 = cur.balls;
         if (!fast) inn.commentary.unshift({ type: "milestone-hit", text: "[FIFTY] " + cur.name + " reaches 50 (" + cur.runs + " off " + cur.balls + "b)!" });
+        const s50 = (cur.prior50Streak || 0) + 1;
+        if (s50 === 3 || (s50 > 3 && s50 % 3 === 0 && s50 % 6 !== 0)) {
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "HATTRICK", kind: "FIFTIES", playerName: cur.name,
+            title: "50s HAT-TRICK! (" + s50 + " Consecutive 50+ Innings!)",
+            detail: cur.runs + "* (" + cur.balls + "b)"
+          });
+        } else if (s50 > 0 && s50 % 6 === 0) {
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "SUPER6", kind: "FIFTIES", playerName: cur.name,
+            title: "SUPER-6 FIFTIES! (" + s50 + " Consecutive 50+ Innings!)",
+            detail: cur.runs + "* (" + cur.balls + "b) — CONSISTENCY KING!"
+          });
+        }
       }
       if (!cur.hit100 && cur.runs >= 100) {
         cur.hit100 = true;
         cur.ballsTo100 = cur.balls;
         if (!fast) inn.commentary.unshift({ type: "milestone-hit", text: "[CENTURY] " + cur.name + " scores 100 (" + cur.runs + " off " + cur.balls + "b)!" });
+        const s100 = (cur.prior100Streak || 0) + 1;
+        if (s100 === 3 || (s100 > 3 && s100 % 3 === 0 && s100 % 6 !== 0)) {
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "HATTRICK", kind: "HUNDREDS", playerName: cur.name,
+            title: "100s HAT-TRICK! (" + s100 + " Consecutive Centuries!)",
+            detail: cur.runs + "* (" + cur.balls + "b)"
+          });
+        } else if (s100 > 0 && s100 % 6 === 0) {
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "SUPER6", kind: "HUNDREDS", playerName: cur.name,
+            title: "SUPER-6 CENTURIES! (" + s100 + " Consecutive Centuries!)",
+            detail: cur.runs + "* (" + cur.balls + "b) — ALL-TIME GREAT!"
+          });
+        }
       }
 
       if (runs % 2 === 1) [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
@@ -908,7 +1220,27 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     const overComplete = inn.balls % 6 === 0;
     if (overComplete) {
-      if ((bowler.overRuns || 0) === 0) bowler.maidens = (bowler.maidens || 0) + 1;
+      if ((bowler.overRuns || 0) === 0) {
+        bowler.maidens = (bowler.maidens || 0) + 1;
+        bowler.streakMaidens = (bowler.streakMaidens || 0) + 1;
+        if (bowler.streakMaidens === 3 || (bowler.streakMaidens > 3 && bowler.streakMaidens % 3 === 0 && bowler.streakMaidens % 6 !== 0)) {
+          bowler.htMaidens = (bowler.htMaidens || 0) + 1;
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "HATTRICK", kind: "MAIDENS", playerName: bowler.name,
+            title: "MAIDEN HAT-TRICK! (3 Maiden Overs in a Row!)",
+            detail: bowler.maidens + " Maidens (" + bowler.wickets + "/" + bowler.runs + ")"
+          });
+        } else if (bowler.streakMaidens > 0 && bowler.streakMaidens % 6 === 0) {
+          bowler.s6Maidens = (bowler.s6Maidens || 0) + 1;
+          streakTriggered = pushStreakCelebration(session, inn, {
+            tier: "SUPER6", kind: "MAIDENS", playerName: bowler.name,
+            title: "SUPER-6 MAIDENS! (6 Maiden Overs in a Row!)",
+            detail: bowler.maidens + " Maidens — TOTAL CHOKE!"
+          });
+        }
+      } else {
+        bowler.streakMaidens = 0;
+      }
       bowler.overRuns = 0;
       inn.lastOverBowlerIdx = inn.activeBowlerIdx;
       [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
@@ -964,6 +1296,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       scoreText: inn.runs + "/" + inn.wickets, oversText: inn.oversText,
       targetX: shot ? shot.x : 160, targetY: shot ? shot.y : 120,
       isBoundary: runs === 4 || runs === 6, isSix: runs === 6,
+      streakTriggered,
       overComplete, inningsComplete, matchComplete, testBreak, commentaryLine: commLine
     };
   }
@@ -1138,7 +1471,9 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   window.AbristanHQ.MatchEngine = {
-    fmtOvers, isGenuineBowler, isWicketkeeper, calcMentalBonus,
+    MAX_TEAM_SCORE, BATTING_PLANS, BOWLING_PLANS,
+    fmtOvers, isGenuineBowler, isWicketkeeper, isSpinBowler, calcMentalBonus,
+    getLivePitch, evaluateBowlingPlanSynergy,
     sortBattingOrder, batRoleRank,
     FIELD_PRESETS, applyFieldPreset, countFieldersInsideCircle, isInside30Yard,
     createLiveSession, proceedFromIntro, setTossDecision, confirmPlayingXIAndStart,

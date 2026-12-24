@@ -1,4 +1,4 @@
-// File: live_match_ui.js (v1.01.17 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
+// File: live_match_ui.js (v1.01.19 — Full-Screen Landscape Arena + Post-Toss Best XI / Bench Selector + Real 5-Day Test Cricket HUD)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -15,8 +15,10 @@ window.AbristanHQ = window.AbristanHQ || {};
   let selectedFielderIdx = -1;
 
   let selectedAgg = "balanced";
+  let selectedBatPlan = "standard";
   let selectedShot = "";
   let selectedBowlerId = "";
+  let selectedBowlPlan = "pitch_exploit";
   let selectedVarNum = "";
   let selectedLength = "good";
   let selectedSimMode = "1";
@@ -154,6 +156,15 @@ window.AbristanHQ = window.AbristanHQ || {};
       } else if (kind === "wicket") {
         tone(180, 60, 0.14, "sawtooth", 0.20, 0);
         tone(130, 50, 0.22, "square", 0.16, 0.08);
+      } else if (kind === "hattrick") {
+        tone(523, 659, 0.12, "triangle", 0.18, 0);
+        tone(659, 784, 0.14, "triangle", 0.18, 0.10);
+        tone(784, 1046, 0.28, "sine", 0.22, 0.22);
+      } else if (kind === "super6") {
+        tone(523, 659, 0.10, "square", 0.16, 0);
+        tone(659, 784, 0.10, "square", 0.16, 0.09);
+        tone(784, 1046, 0.14, "triangle", 0.20, 0.18);
+        tone(1046, 1318, 0.32, "sine", 0.24, 0.30);
       } else if (kind === "run") {
         tone(280, 150, 0.06, "triangle", 0.12, 0);
       } else {
@@ -496,17 +507,22 @@ window.AbristanHQ = window.AbristanHQ || {};
       ctx.stroke();
     }
 
+    if (anim && anim.ev && anim.ev.streakTriggered) {
+      const st = anim.ev.streakTriggered;
+      bannerText = (st.tier === "SUPER6" ? "SUPER-6! " : "HAT-TRICK! ") + st.kind;
+      bannerColor = st.tier === "SUPER6" ? "#e879f9" : "#facc15";
+    }
     if (bannerText) {
-      ctx.fillStyle = "rgba(6, 14, 26, 0.92)";
-      drawRoundedRectPath(ctx, 68, 246, 224, 24, 12);
+      ctx.fillStyle = "rgba(6, 14, 26, 0.94)";
+      drawRoundedRectPath(ctx, 56, 246, 248, 24, 12);
       ctx.fill();
       ctx.strokeStyle = bannerColor;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
       ctx.font = "bold 10.5px system-ui, sans-serif";
       ctx.fillStyle = bannerColor;
       ctx.textAlign = "center";
-      ctx.fillText(bannerText.slice(0, 34), 180, 262);
+      ctx.fillText(bannerText.slice(0, 38), 180, 262);
     }
 
     ctx.restore();
@@ -514,7 +530,8 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   function startGroundAnimation(inn, ev) {
     if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
-    if (ev.isWicket) playSfx("wicket");
+    if (ev.streakTriggered) playSfx(ev.streakTriggered.tier === "SUPER6" ? "super6" : "hattrick");
+    else if (ev.isWicket) playSfx("wicket");
     else if (ev.runs === 6) playSfx("six");
     else if (ev.runs === 4) playSfx("four");
     else if (ev.runs > 0) playSfx("run");
@@ -1071,7 +1088,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (!simList.some(([k]) => k === selectedSimMode)) selectedSimMode = "1";
     const simOpts = simList.map(([k, lbl]) => "<option value=\"" + k + "\"" + (selectedSimMode === k ? " selected" : "") + ">" + lbl + "</option>").join("");
 
-    // ---- LEFT COLUMN: BATSMAN SIDE (DROPDOWNS + DECLARE IN TEST) ----
+    // ---- LEFT COLUMN: BATSMAN SIDE (STRATEGY PLAN + AGGRESSION + SHOT + SETTLEDNESS) ----
     const hand = striker.battingHand === "LHB" ? "LHB" : "RHB";
     const shotOpts = HQ.BATTING_SHOT_MAPS[hand].shots.map((s) => {
       const sel = String(selectedShot) === String(s.num) ? " selected" : "";
@@ -1079,6 +1096,18 @@ window.AbristanHQ = window.AbristanHQ || {};
     }).join("");
     const aggOpts = [["defensive", "Defensive"], ["balanced", "Balanced"], ["attacking", "Attacking"], ["loft", "Loft / Slog"]]
       .map(([k, lbl]) => "<option value=\"" + k + "\"" + (selectedAgg === k ? " selected" : "") + ">" + lbl + "</option>").join("");
+    const batPlanOpts = Object.entries(HQ.MatchEngine.BATTING_PLANS || {}).map(([k, p]) => {
+      return "<option value=\"" + k + "\"" + (selectedBatPlan === k ? " selected" : "") + ">" + p.label + "</option>";
+    }).join("");
+
+    const settledLabel = striker.balls >= 22 ? "SETTLED ✓" : striker.balls >= 9 ? "EYE-IN" : "NEW BAT";
+    const settledCls = striker.balls >= 22 ? "green" : striker.balls >= 9 ? "gold" : "red";
+    const dotPres = Math.round(Number(inn.dotPressure) || 0);
+    const batStreakChip = (striker.streak6s >= 2)
+      ? ("<span class=\"lc-streak-pulse\">" + striker.streak6s + "×6s! " + (striker.streak6s === 2 ? "6s HT BALL!" : (striker.streak6s === 5 ? "SUPER-6 BALL!" : "ON FIRE!")) + "</span>")
+      : (striker.streak4s >= 2)
+      ? ("<span class=\"lc-streak-pulse\">" + striker.streak4s + "×4s! " + (striker.streak4s === 2 ? "4s HT BALL!" : (striker.streak4s === 5 ? "SUPER-6 BALL!" : "ON FIRE!")) + "</span>")
+      : "";
 
     const timingBarHtml = timingModeEnabled
       ? "<div class=\"lc-timing-wrap\">"
@@ -1093,11 +1122,13 @@ window.AbristanHQ = window.AbristanHQ || {};
       + "<div class=\"lc-col-head\"><span>BATSMAN</span><span class=\"lc-turn-tag " + (isUserBatting ? "gold" : "") + "\">" + (isUserBatting ? "YOUR TURN" : (isFinished ? "DONE" : "AI BAT")) + "</span></div>"
       + "<div class=\"lc-player-mini\">"
       + (strikerPhoto ? "<img class=\"lc-avatar\" src=\"" + strikerPhoto + "\" alt=\"\" />" : "<div class=\"lc-avatar-ph\">" + hand + "</div>")
-      + "<div class=\"lc-pinfo\"><div class=\"lc-pname\">" + striker.name + "*</div>"
+      + "<div class=\"lc-pinfo\"><div class=\"lc-pname\">" + striker.name + "* <span class=\"" + settledCls + "\" style=\"font-size:0.58rem;\">[" + settledLabel + "]</span></div>"
       + "<div class=\"lc-pstat\"><b>" + striker.runs + "</b> (" + striker.balls + ") · " + striker.fours + "x4 " + striker.sixes + "x6</div>"
       + "<div class=\"lc-pstat muted\">NS: " + nonStriker.name.split(" ")[0] + " " + nonStriker.runs + "(" + nonStriker.balls + ") · Pship: <b>" + ((inn.partnerships && inn.partnerships.length) ? inn.partnerships[inn.partnerships.length - 1].runs : 0) + "</b></div>"
-      + "<div class=\"lc-mental-row\"><span>Conf <b>" + (typeof striker.confidence === "number" ? striker.confidence : 70) + "%</b></span><span>Form <b>" + (typeof striker.formScore === "number" ? striker.formScore : 60) + "%</b></span><b class=\"" + ((striker.skillBonus || 0) >= 0 ? "green" : "red") + "\">" + ((striker.skillBonus || 0) >= 0 ? ("+" + (striker.skillBonus || 0)) : striker.skillBonus) + "</b></div></div></div>"
+      + "<div class=\"lc-mental-row\"><span>Conf <b>" + (typeof striker.confidence === "number" ? striker.confidence : 70) + "%</b></span><span>Pres <b class=\"" + (dotPres >= 60 ? "red" : "blue") + "\">" + dotPres + "%</b></span><b class=\"" + ((striker.skillBonus || 0) >= 0 ? "green" : "red") + "\">" + ((striker.skillBonus || 0) >= 0 ? ("+" + (striker.skillBonus || 0)) : striker.skillBonus) + "</b></div></div></div>"
+      + batStreakChip
 
+      + "<div class=\"lc-dd-group\"><label>Batting Plan</label><select id=\"lcBatPlanSelect\"" + (isUserBatting ? "" : " disabled") + ">" + batPlanOpts + "</select></div>"
       + "<div class=\"lc-dd-group\"><label>Aggression</label><select id=\"lcAggSelect\"" + (isUserBatting ? "" : " disabled") + ">" + aggOpts + "</select></div>"
       + "<div class=\"lc-dd-group\"><label>Shot (" + hand + " · ya Ground Tap)</label><select id=\"lcShotSelect\"" + (isUserBatting ? "" : " disabled") + "><option value=\"\">Auto (Best Shot)</option>" + shotOpts + "</select></div>"
 
@@ -1114,7 +1145,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           : "")
       + "</div>";
 
-    // ---- RIGHT COLUMN: BOWLER SIDE (DROPDOWNS + PLANNER) ----
+    // ---- RIGHT COLUMN: BOWLER SIDE (BOWLING STRATEGY PLAN + PITCH SYNERGY METER + DROPDOWNS) ----
     const overStart = inn.balls % 6 === 0;
     const cap = HQ.MatchEngine.getBowlerOverCap(session);
     if (!selectedBowlerId || !overStart || !isUserBowling) selectedBowlerId = activeBowler.id;
@@ -1129,6 +1160,10 @@ window.AbristanHQ = window.AbristanHQ || {};
       return "<option value=\"" + b.id + "\"" + sel + dis + ">" + b.name + " (" + ovInfo + ")</option>";
     }).join("");
 
+    const bowlPlanOpts = Object.entries(HQ.MatchEngine.BOWLING_PLANS || {}).map(([k, p]) => {
+      return "<option value=\"" + k + "\"" + (selectedBowlPlan === k ? " selected" : "") + ">" + p.label + "</option>";
+    }).join("");
+
     const varOpts = (curBowlObj.varList || []).map((v) => {
       const sel = String(selectedVarNum) === String(v.num) ? " selected" : "";
       return "<option value=\"" + v.num + "\"" + sel + ">#" + v.num + " " + v.name + "</option>";
@@ -1137,16 +1172,27 @@ window.AbristanHQ = window.AbristanHQ || {};
     const lenOpts = [["yorker", "Yorker"], ["full", "Full Length"], ["good", "Good Length"], ["short", "Short / Bouncer"]]
       .map(([k, lbl]) => "<option value=\"" + k + "\"" + (selectedLength === k ? " selected" : "") + ">" + lbl + "</option>").join("");
 
+    const planEval = HQ.MatchEngine.evaluateBowlingPlanSynergy(session, inn, curBowlObj, selectedBowlPlan, selectedLength);
+    const synCls = planEval.tier === "LETHAL" ? "lethal" : planEval.tier === "GOOD" ? "good" : "weak";
+    const bowlStreakChip = (curBowlObj.streakWkts >= 2)
+      ? ("<span class=\"lc-streak-pulse wkt\">" + (curBowlObj.streakWkts === 2 ? "ON HAT-TRICK! (2W)" : (curBowlObj.streakWkts === 5 ? "ON SUPER-6 WICKETS! (5W)" : (curBowlObj.streakWkts + " Wkts in a Row!"))) + "</span>")
+      : (curBowlObj.streakMaidens >= 2)
+      ? ("<span class=\"lc-streak-pulse\">" + curBowlObj.streakMaidens + " Maidens in a Row!</span>")
+      : "";
+
     const bowlColHtml = "<div class=\"lc-col lc-bowl-col " + (isUserBowling ? "active-turn" : "passive-turn") + "\">"
       + "<div class=\"lc-col-head\"><span>BOWLER</span><span class=\"lc-turn-tag " + (isUserBowling ? "cyan" : "") + "\">" + (isUserBowling ? "YOUR TURN" : (isFinished ? "DONE" : "AI BOWL")) + "</span></div>"
       + "<div class=\"lc-player-mini\">"
       + (bowlerPhoto ? "<img class=\"lc-avatar\" src=\"" + bowlerPhoto + "\" alt=\"\" />" : "<div class=\"lc-avatar-ph\">BWL</div>")
       + "<div class=\"lc-pinfo\"><div class=\"lc-pname\">" + curBowlObj.name + "</div>"
-      + "<div class=\"lc-pstat\"><b class=\"gold\">" + curBowlObj.wickets + "/" + curBowlObj.runs + "</b> (" + HQ.MatchEngine.fmtOvers(curBowlObj.balls) + " ov)</div>"
+      + "<div class=\"lc-pstat\"><b class=\"gold\">" + curBowlObj.wickets + "/" + curBowlObj.runs + "</b> (" + HQ.MatchEngine.fmtOvers(curBowlObj.balls) + " ov · " + (curBowlObj.maidens || 0) + "M)</div>"
       + "<div class=\"lc-pstat muted\">" + curBowlObj.bowlingStyle + "</div>"
       + "<div class=\"lc-mental-row\"><span>Conf <b>" + (typeof curBowlObj.confidence === "number" ? curBowlObj.confidence : 70) + "%</b></span><span>Form <b>" + (typeof curBowlObj.formScore === "number" ? curBowlObj.formScore : 60) + "%</b></span><b class=\"" + ((curBowlObj.skillBonus || 0) >= 0 ? "green" : "red") + "\">" + ((curBowlObj.skillBonus || 0) >= 0 ? ("+" + (curBowlObj.skillBonus || 0)) : curBowlObj.skillBonus) + "</b></div></div></div>"
+      + bowlStreakChip
 
-      + "<div class=\"lc-dd-group\"><label>Bowler " + (isUserBowling && overStart ? "(Pick Over · Only Bowlers)" : "(Active · No Non-Bowlers)") + "</label><select id=\"lcBowlerSelect\"" + (isUserBowling && overStart ? "" : " disabled") + ">" + bowlOpts + "</select></div>"
+      + (isUserBowling ? ("<div class=\"lc-synergy-box " + synCls + "\"><div class=\"lc-syn-head\"><span>PITCH PLAN</span><b>" + planEval.label + " (" + Math.round(planEval.synergy * 100) + "%)</b></div><div class=\"lc-syn-tip\">" + planEval.tip + "</div></div>") : "")
+      + "<div class=\"lc-dd-group\"><label>Bowling Plan (Wicket Strategy)</label><select id=\"lcBowlPlanSelect\"" + (isUserBowling ? "" : " disabled") + ">" + bowlPlanOpts + "</select></div>"
+      + "<div class=\"lc-dd-group\"><label>Bowler " + (isUserBowling && overStart ? "(Pick Over)" : "(Active)") + "</label><select id=\"lcBowlerSelect\"" + (isUserBowling && overStart ? "" : " disabled") + ">" + bowlOpts + "</select></div>"
       + "<div class=\"lc-dd-group\"><label>Variation</label><select id=\"lcVarSelect\"" + (isUserBowling ? "" : " disabled") + "><option value=\"\">Auto Variation</option>" + varOpts + "</select></div>"
       + "<div class=\"lc-dd-group\"><label>Pitch Length</label><select id=\"lcLenSelect\"" + (isUserBowling ? "" : " disabled") + ">" + lenOpts + "</select></div>"
 
@@ -1163,13 +1209,19 @@ window.AbristanHQ = window.AbristanHQ || {};
           : "")
       + "</div>";
 
-    // ---- CENTER COLUMN: LIVE GROUND + TEST LUNCH/TEA/STUMPS BREAK BANNER ----
+    // ---- CENTER COLUMN: LIVE GROUND + HAT-TRICK/SUPER-6 CELEBRATION + TEST BREAK BANNER ----
     const latestComm = inn.commentary[0] ? inn.commentary[0].text : "Ready! Ground par tap karke shot aim karein ya Play Ball dabayein.";
+    const stAlert = session.latestStreakAlert;
+    const streakBannerHtml = (!isFinished && stAlert)
+      ? ("<div class=\"lc-streak-banner " + (stAlert.tier === "SUPER6" ? "super6" : "hattrick") + "\"><b>" + stAlert.title + "</b> — " + stAlert.playerName + " (" + stAlert.detail + ")</div>")
+      : "";
     const finishBanner = isFinished
       ? "<div class=\"lc-finish-banner\"><b>" + session.summary + "</b> · POTM: <span class=\"gold\">" + session.motm + "</span> <button class=\"lc-mini-btn on\" id=\"btnOpenSummaryCard\" type=\"button\" style=\"margin-left:6px;\">Full Scorecard</button></div>"
-      : (isTest && tm && tm.breakBanner
-          ? "<div class=\"lc-break-banner\"><b>" + tm.breakBanner.title + "</b> — " + tm.breakBanner.sub + "</div>"
-          : testLeadBannerHtml);
+      : (streakBannerHtml
+          ? streakBannerHtml
+          : (isTest && tm && tm.breakBanner
+              ? "<div class=\"lc-break-banner\"><b>" + tm.breakBanner.title + "</b> — " + tm.breakBanner.sub + "</div>"
+              : testLeadBannerHtml));
 
     let fieldBarHtml = "";
     if (fieldSetupMode && isUserBowling) {
@@ -1346,6 +1398,14 @@ window.AbristanHQ = window.AbristanHQ || {};
     }
 
     // Batsman events
+    const batPlanSel = document.getElementById("lcBatPlanSelect");
+    if (batPlanSel) batPlanSel.onchange = (e) => {
+      selectedBatPlan = e.target.value;
+      if (selectedBatPlan === "power_surge") selectedAgg = "loft";
+      else if (selectedBatPlan === "anchor") selectedAgg = "defensive";
+      else if (selectedBatPlan === "counter_attack") selectedAgg = "attacking";
+      rerender();
+    };
     const aggSel = document.getElementById("lcAggSelect");
     if (aggSel) aggSel.onchange = (e) => { selectedAgg = e.target.value; };
     const shotSel = document.getElementById("lcShotSelect");
@@ -1357,6 +1417,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         lastTimingBadge = tRes.label;
         const ev = HQ.MatchEngine.playBall(session, {
           aggression: selectedAgg,
+          batPlan: selectedBatPlan,
           shotNum: selectedShot ? Number(selectedShot) : null,
           timingQuality: tRes.quality,
           timingRole: "bat"
@@ -1381,19 +1442,27 @@ window.AbristanHQ = window.AbristanHQ || {};
         const mode = selectedSimMode;
         const res = HQ.MatchEngine.simOvers(session, mode, {
           stopAtInningsEnd: mode !== "MATCH",
-          ballOpts: { aggression: selectedAgg }
+          ballOpts: { aggression: selectedAgg, batPlan: selectedBatPlan }
         });
         afterAction(res.lastEvent, mode === "1");
       };
     }
 
     // Bowler events
+    const bowlPlanSel = document.getElementById("lcBowlPlanSelect");
+    if (bowlPlanSel) bowlPlanSel.onchange = (e) => {
+      selectedBowlPlan = e.target.value;
+      if (selectedBowlPlan === "short_ball_trap") selectedLength = "short";
+      else if (selectedBowlPlan === "yorker_squeeze") selectedLength = "yorker";
+      else if (selectedBowlPlan === "off_stump_corridor" || selectedBowlPlan === "spin_choke") selectedLength = "good";
+      rerender();
+    };
     const bowlSel = document.getElementById("lcBowlerSelect");
     if (bowlSel) bowlSel.onchange = (e) => { selectedBowlerId = e.target.value; selectedVarNum = ""; rerender(); };
     const varSel = document.getElementById("lcVarSelect");
     if (varSel) varSel.onchange = (e) => { selectedVarNum = e.target.value; };
     const lenSel = document.getElementById("lcLenSelect");
-    if (lenSel) lenSel.onchange = (e) => { selectedLength = e.target.value; };
+    if (lenSel) lenSel.onchange = (e) => { selectedLength = e.target.value; rerender(); };
     const btnBowlBall = document.getElementById("btnBowlNextBall");
     if (btnBowlBall) {
       btnBowlBall.onclick = () => {
@@ -1401,6 +1470,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         lastTimingBadge = tRes.label;
         const ev = HQ.MatchEngine.playBall(session, {
           bowlerId: selectedBowlerId || null,
+          bowlPlan: selectedBowlPlan,
           variationNum: selectedVarNum ? Number(selectedVarNum) : null,
           length: selectedLength,
           timingQuality: tRes.quality,
@@ -1416,7 +1486,10 @@ window.AbristanHQ = window.AbristanHQ || {};
       btnBowlSim.onclick = () => {
         lastTimingBadge = "";
         const mode = selectedSimMode;
-        const res = HQ.MatchEngine.simOvers(session, mode, { stopAtInningsEnd: mode !== "MATCH" });
+        const res = HQ.MatchEngine.simOvers(session, mode, {
+          stopAtInningsEnd: mode !== "MATCH",
+          ballOpts: { bowlPlan: selectedBowlPlan, length: selectedLength }
+        });
         afterAction(res.lastEvent, mode === "1");
       };
     }

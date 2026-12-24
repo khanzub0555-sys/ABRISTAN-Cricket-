@@ -24,7 +24,7 @@
       const acl = HQ.ACLModule.makeSixTeamACL(teams || HQ.DEFAULT_ACL_TEAMS, stadiums || HQ.DEFAULT_STADIUMS);
       return acl;
     }
-    return { version: "1.01.18", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
+    return { version: "1.01.20", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
   }
 
   function buildAuctionPool(playersByCountry) {
@@ -48,7 +48,7 @@
       activeSquadCountry: "ABR",
       activeSquadFormat: "ODI",
       activeSquadXIView: "XI",
-      rosterSyncVersion: 10118,
+      rosterSyncVersion: 10120,
       activeCareerCat: "BAT",
       activeTeamRecFmt: "ODI",
       activeTeamRecCountry: "ABR",
@@ -134,6 +134,9 @@
     if (!p.form) p.form = p.formScore >= 85 ? "ON FIRE" : p.formScore >= 70 ? "HOT" : p.formScore < 35 ? "COLD" : "NORMAL";
     if (typeof p.fatigue !== "number") p.fatigue = 0;
     if (typeof p.trainingSessions !== "number") p.trainingSessions = 0;
+    if (typeof p.goodBatStreak !== "number") p.goodBatStreak = 0;
+    if (typeof p.goodBowlStreak !== "number") p.goodBowlStreak = 0;
+    if (typeof p.skillUpsEarned !== "number") p.skillUpsEarned = 0;
     ["TEST", "ODI", "T20I"].forEach((f) => {
       if (!p.career) p.career = {};
       const c = p.career[f] || (p.career[f] = {});
@@ -143,7 +146,10 @@
         catches: 0, runOuts: 0, wkCatches: 0, stumpings: 0,
         batRatingPts: 0, bowlRatingPts: 0, arRatingPts: 0,
         potmAwards: 0, pottAwards: 0,
-        fastest50Balls: 0, fastest100Balls: 0, innsTo1000: 0, matchesTo50W: 0
+        fastest50Balls: 0, fastest100Balls: 0, innsTo1000: 0, matchesTo50W: 0,
+        cur50Streak: 0, cur100Streak: 0,
+        htWickets: 0, htFours: 0, htSixes: 0, htMaidens: 0, htFifties: 0, htHundreds: 0,
+        s6Wickets: 0, s6Fours: 0, s6Sixes: 0, s6Maidens: 0, s6Fifties: 0, s6Hundreds: 0
       };
       Object.keys(defs).forEach((k) => { if (typeof c[k] !== "number") c[k] = defs[k]; });
     });
@@ -178,7 +184,7 @@
     };
   }
 
-  const ROSTER_SYNC_VER = 10118;
+  const ROSTER_SYNC_VER = 10120;
 
   // Measure how much real user progress a state contains (so an empty default state can NEVER overwrite saved records!)
   function computeRichness(st) {
@@ -749,6 +755,26 @@
           if (b.runs > st.hs) st.hs = b.runs;
           if (b.runs >= 100) st.hundreds += 1;
           else if (b.runs >= 50) st.fifties += 1;
+          // In-innings 4s & 6s Hat-Tricks (3x) and Super-6 (6x)
+          if (b.htFours) st.htFours = (st.htFours || 0) + b.htFours;
+          if (b.s6Fours) st.s6Fours = (st.s6Fours || 0) + b.s6Fours;
+          if (b.htSixes) st.htSixes = (st.htSixes || 0) + b.htSixes;
+          if (b.s6Sixes) st.s6Sixes = (st.s6Sixes || 0) + b.s6Sixes;
+          // Consecutive Innings 50+ & 100+ Streaks (3x Hat-Trick & 6x Super-6!)
+          if (b.runs >= 50) {
+            st.cur50Streak = (st.cur50Streak || 0) + 1;
+            if (st.cur50Streak === 3 || (st.cur50Streak > 3 && st.cur50Streak % 3 === 0 && st.cur50Streak % 6 !== 0)) st.htFifties = (st.htFifties || 0) + 1;
+            if (st.cur50Streak > 0 && st.cur50Streak % 6 === 0) st.s6Fifties = (st.s6Fifties || 0) + 1;
+          } else {
+            st.cur50Streak = 0;
+          }
+          if (b.runs >= 100) {
+            st.cur100Streak = (st.cur100Streak || 0) + 1;
+            if (st.cur100Streak === 3 || (st.cur100Streak > 3 && st.cur100Streak % 3 === 0 && st.cur100Streak % 6 !== 0)) st.htHundreds = (st.htHundreds || 0) + 1;
+            if (st.cur100Streak > 0 && st.cur100Streak % 6 === 0) st.s6Hundreds = (st.s6Hundreds || 0) + 1;
+          } else {
+            st.cur100Streak = 0;
+          }
           // Earn Batting Ranking points (ABRISTAN starts from 0 and climbs!)
           if (b.ballsTo50 > 0 && (!st.fastest50Balls || b.ballsTo50 < st.fastest50Balls)) st.fastest50Balls = b.ballsTo50;
           if (b.ballsTo100 > 0 && (!st.fastest100Balls || b.ballsTo100 < st.fastest100Balls)) st.fastest100Balls = b.ballsTo100;
@@ -772,6 +798,11 @@
           st.maidens += (bw.maidens || 0);
           st.runsConceded += bw.runs;
           st.wickets += bw.wickets;
+          // In-innings Wicket & Maiden Hat-Tricks (3x) and Super-6 (6x)
+          if (bw.htWickets) st.htWickets = (st.htWickets || 0) + bw.htWickets;
+          if (bw.s6Wickets) st.s6Wickets = (st.s6Wickets || 0) + bw.s6Wickets;
+          if (bw.htMaidens) st.htMaidens = (st.htMaidens || 0) + bw.htMaidens;
+          if (bw.s6Maidens) st.s6Maidens = (st.s6Maidens || 0) + bw.s6Maidens;
           if (bw.wickets >= 5) st.fiveW += 1;
           else if (bw.wickets === 4) st.fourW += 1;
           if (bw.wickets > st.bestW || (bw.wickets === st.bestW && (st.bestR === 0 || bw.runs < st.bestR))) {
@@ -927,30 +958,116 @@
     else if (res.winner.code === k1) state.h2h[hKey].w1 += 1;
     else state.h2h[hKey].w2 += 1;
 
-    // 5. Update ABRISTAN Player Confidence, Form & Fatigue
+    // 5. Update User Team Player Confidence, Form, Fatigue & Match-Streak Permanent Skill Growth!
+    const skillUpAlerts = [];
     const uC = getUserCode(); if (cA === uC || cB === uC) {
       const abrPlayedIds = new Set();
       const abrRunsById = {};
+      const abrBattedById = {};
+      const abrOutById = {};
       const abrWktsById = {};
+      const abrBowlBallsById = {};
+      const abrBowlRunsById = {};
       res.innings.forEach((inn) => {
-        if (inn.teamCode === uC) inn.batters.forEach((b) => { abrPlayedIds.add(b.id); abrRunsById[b.id] = (abrRunsById[b.id] || 0) + (b.runs || 0); });
-        if (inn.bowlTeamCode === uC) inn.bowlers.forEach((bw) => { abrPlayedIds.add(bw.id); abrWktsById[bw.id] = (abrWktsById[bw.id] || 0) + (bw.wickets || 0); });
+        if (inn.teamCode === uC) {
+          inn.batters.forEach((b) => {
+            abrPlayedIds.add(b.id);
+            abrRunsById[b.id] = (abrRunsById[b.id] || 0) + (b.runs || 0);
+            if (b.balls > 0 || b.out) abrBattedById[b.id] = true;
+            if (b.out) abrOutById[b.id] = true;
+          });
+        }
+        if (inn.bowlTeamCode === uC) {
+          inn.bowlers.forEach((bw) => {
+            abrPlayedIds.add(bw.id);
+            abrWktsById[bw.id] = (abrWktsById[bw.id] || 0) + (bw.wickets || 0);
+            abrBowlBallsById[bw.id] = (abrBowlBallsById[bw.id] || 0) + (bw.balls || 0);
+            abrBowlRunsById[bw.id] = (abrBowlRunsById[bw.id] || 0) + (bw.runs || 0);
+          });
+        }
       });
       const fatGain = fmt === "TEST" ? 28 : fmt === "ODI" ? 18 : 12;
       (state.playersByCountry[uC] || []).forEach((pl) => {
+        normalizePlayer(pl);
         if (abrPlayedIds.has(pl.id)) {
           pl.fatigue = Math.min(100, (pl.fatigue || 0) + fatGain);
-          const r = abrRunsById[pl.id] || 0, w = abrWktsById[pl.id] || 0;
+          const r = abrRunsById[pl.id] || 0;
+          const batted = !!abrBattedById[pl.id];
+          const wasOut = !!abrOutById[pl.id];
+          const w = abrWktsById[pl.id] || 0;
+          const bBalls = abrBowlBallsById[pl.id] || 0;
+          const bRuns = abrBowlRunsById[pl.id] || 0;
+          const bEcon = bBalls > 0 ? (bRuns / (bBalls / 6)) : 99;
+          const isGenBowl = Engine.isGenuineBowler(pl);
+
           const cNow = typeof pl.confidence === "number" ? pl.confidence : 70;
           const fNow = typeof pl.formScore === "number" ? pl.formScore : 60;
           let cd = 0, fd = 0;
           if (r >= 100 || w >= 5) { cd = 12; fd = 15; }
           else if (r >= 50 || w >= 3) { cd = 7; fd = 10; }
           else if (r >= 25 || w >= 1) { cd = 3; fd = 4; }
-          else if (r <= 8 && w === 0) { cd = -4; fd = -5; }
+          else if ((batted && wasOut && r <= 10) && w === 0) { cd = -4; fd = -5; }
           pl.confidence = Math.max(0, Math.min(100, cNow + cd));
           pl.formScore = Math.max(0, Math.min(100, fNow + fd));
           pl.form = pl.formScore >= 85 ? "ON FIRE" : pl.formScore >= 70 ? "HOT" : pl.formScore < 35 ? "COLD" : "NORMAL";
+
+          // Permanent Batting Skill Growth: ONLY from consecutive good match runs + good form!
+          const goodBat = (fmt === "T20I" && (r >= 35 || (r >= 25 && !wasOut)))
+            || (fmt === "ODI" && (r >= 50 || (r >= 40 && !wasOut)))
+            || (fmt === "TEST" && r >= 65);
+          const hugeBat = (fmt === "T20I" && r >= 75) || (fmt === "ODI" && r >= 100) || (fmt === "TEST" && r >= 120);
+          const batFail = batted && wasOut && ((fmt === "T20I" && r < 15) || (fmt === "ODI" && r < 20) || (fmt === "TEST" && r < 25));
+
+          if (goodBat) {
+            pl.goodBatStreak = (pl.goodBatStreak || 0) + (hugeBat && pl.formScore >= 75 ? 2 : 1);
+            if (pl.goodBatStreak >= 3 && pl.formScore >= 65) {
+              pl.goodBatStreak = 0;
+              if ((pl.batSkill || 70) < 99) {
+                pl.batSkill = Math.min(99, (pl.batSkill || 70) + 1);
+                pl.skillUpsEarned = (pl.skillUpsEarned || 0) + 1;
+                if (pl.shotSkills) {
+                  const sKeys = Object.keys(pl.shotSkills);
+                  for (let k = 0; k < 2 && sKeys.length; k++) {
+                    const rk = sKeys[Math.floor(Math.random() * sKeys.length)];
+                    pl.shotSkills[rk] = Math.min(99, (pl.shotSkills[rk] || pl.batSkill) + 1);
+                  }
+                }
+                skillUpAlerts.push(pl.fullName + " BAT +1 (" + pl.batSkill + ")");
+              }
+            }
+          } else if (batFail) {
+            pl.goodBatStreak = 0;
+          }
+
+          // Permanent Bowling Skill Growth: ONLY for genuine bowlers on consecutive wicket-taking/economical spells + good form!
+          const goodBowl = isGenBowl && (
+            (fmt === "T20I" && (w >= 2 || (bBalls >= 18 && w >= 1 && bEcon <= 6.5)))
+            || (fmt === "ODI" && (w >= 2 || (bBalls >= 42 && w >= 1 && bEcon <= 4.5)))
+            || (fmt === "TEST" && w >= 3)
+          );
+          const hugeBowl = isGenBowl && ((fmt === "T20I" && w >= 4) || (fmt === "ODI" && w >= 4) || (fmt === "TEST" && w >= 5));
+          const bowlFail = isGenBowl && bBalls >= 12 && w === 0 && ((fmt === "T20I" && bEcon > 9.0) || (fmt === "ODI" && bEcon > 6.5) || (fmt === "TEST" && bEcon > 4.2));
+
+          if (goodBowl) {
+            pl.goodBowlStreak = (pl.goodBowlStreak || 0) + (hugeBowl && pl.formScore >= 75 ? 2 : 1);
+            if (pl.goodBowlStreak >= 3 && pl.formScore >= 65) {
+              pl.goodBowlStreak = 0;
+              if ((pl.bowlSkill || 65) < 99) {
+                pl.bowlSkill = Math.min(99, (pl.bowlSkill || 65) + 1);
+                pl.skillUpsEarned = (pl.skillUpsEarned || 0) + 1;
+                if (pl.bowlVariations) {
+                  const vKeys = Object.keys(pl.bowlVariations);
+                  for (let k = 0; k < 2 && vKeys.length; k++) {
+                    const rk = vKeys[Math.floor(Math.random() * vKeys.length)];
+                    pl.bowlVariations[rk] = Math.min(99, (pl.bowlVariations[rk] || pl.bowlSkill) + 1);
+                  }
+                }
+                skillUpAlerts.push(pl.fullName + " BWL +1 (" + pl.bowlSkill + ")");
+              }
+            }
+          } else if (bowlFail) {
+            pl.goodBowlStreak = 0;
+          }
         } else {
           pl.fatigue = Math.max(0, (pl.fatigue || 0) - 35);
           if (pl.formScore < 40) pl.formScore = Math.min(50, (pl.formScore || 35) + 5);
@@ -958,6 +1075,7 @@
         }
       });
     }
+    res.skillUpAlerts = skillUpAlerts;
 
     // 6. Update International Team Ratings (ABRISTAN climbs from 0!)
     const teamAObj = state.countries.find((c) => c.code === cA);
@@ -1234,7 +1352,11 @@
           }
           saveState();
           renderAll();
-          showToast(res.summary);
+          if (res.skillUpAlerts && res.skillUpAlerts.length) {
+            showToast("MATCH FORM SKILL UP! " + res.skillUpAlerts.join(" · "));
+          } else {
+            showToast(res.summary);
+          }
           if (HQ.CloudSync) {
             const cfg = HQ.CloudSync.loadLocalConfig();
             if (cfg.autoSync && cfg.token) {
@@ -2072,7 +2194,7 @@
         <td><b class="gold">${p.batSkill}</b> / ${isBwl ? (`<b class="green">${p.bowlSkill}</b>`) : '<span class="muted">NB</span>'}</td>
         <td>
           <span class="form-badge ${(p.form || "NORMAL").replace(" ", "_")}">${p.form || "NORMAL"}</span>
-          <div class="muted" style="font-size:0.63rem;">Conf ${confV}% · Form ${formV}%</div>
+          <div class="muted" style="font-size:0.63rem;">Conf ${confV}% · Form ${formV}% · <span class="gold">Strk ${p.goodBatStreak || 0}/3${isBwl ? ("·" + (p.goodBowlStreak || 0) + "/3") : ""}</span></div>
         </td>
         <td>
           <div class="sq-act-grp">
@@ -2793,10 +2915,10 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = DB.getAllLightAssets ? await DB.getAllLightAssets() : await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: "1.01.18", state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: "1.01.20", state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.18_backup.json"; a.click();
-    showToast("Lightweight v1.01.18 backup downloaded!");
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.20_backup.json"; a.click();
+    showToast("Lightweight v1.01.20 backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
@@ -2816,10 +2938,144 @@
     }
   }
 
+  async function executeCareerReset({ factoryMode, resetSkillsToDefault, keepCustomData }) {
+    if (HQ.LiveMatchUI) HQ.LiveMatchUI.closeArena();
+    const curG = state.activeGender === "WOMEN" ? "WOMEN" : "MEN";
+
+    if (factoryMode) {
+      // Wipe Men + Women universes & safety backups completely (7 uploaded kits/flag remain safe in IndexedDB!)
+      try {
+        localStorage.removeItem(STATE_KEY);
+        localStorage.removeItem(SAFETY_BAK_KEY);
+        localStorage.removeItem(UNIV_KEY_PREFIX + "MEN");
+        localStorage.removeItem(UNIV_KEY_PREFIX + "WOMEN");
+      } catch {}
+      if (DB && typeof DB.remove === "function") {
+        try {
+          await DB.remove("app_state_master");
+          await DB.remove("app_state_safety_bak");
+          await DB.remove("universe_MEN");
+          await DB.remove("universe_WOMEN");
+        } catch {}
+      }
+      state = normalizeStatePlayers(getDefaultState());
+      if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
+      if (HQ.ACLModule) HQ.ACLModule.ensureSixTeamACL(state);
+    } else {
+      // Reset current universe (MEN or WOMEN) cleanly from 0!
+      const freshBase = curG === "WOMEN" ? createFreshWomensUniverse() : getDefaultState();
+      const oldStadiumsById = {};
+      (state.stadiums || []).forEach((s) => { oldStadiumsById[s.id] = s; });
+
+      // Preserve custom renamed stadium/city names if requested, while zeroing all stadium match records!
+      if (keepCustomData && Array.isArray(freshBase.stadiums)) {
+        freshBase.stadiums.forEach((s) => {
+          const prev = oldStadiumsById[s.id];
+          if (prev) { s.name = prev.name; s.city = prev.city; }
+          s.records = { matches: 0, highestTotal: "0/0", highestTeam: "-", topScorer: "-" };
+        });
+      }
+
+      // Preserve user's custom ABRISTAN players & locked batting order if requested, while resetting career stats & streaks to 0!
+      if (keepCustomData && state.playersByCountry && Array.isArray(state.playersByCountry["ABR"])) {
+        const defAbrMap = {};
+        (HQ.DEFAULT_PLAYERS_BY_COUNTRY["ABR"] || []).forEach((dp) => {
+          defAbrMap[dp.id] = dp;
+          if (dp.fullName) defAbrMap[dp.fullName.trim().toLowerCase()] = dp;
+        });
+
+        freshBase.playersByCountry["ABR"] = state.playersByCountry["ABR"].map((oldP) => {
+          const copy = clone(oldP);
+          copy.career = null;
+          copy.confidence = 70;
+          copy.formScore = 60;
+          copy.form = "NORMAL";
+          copy.fatigue = 0;
+          copy.trainingSessions = 0;
+          copy.goodBatStreak = 0;
+          copy.goodBowlStreak = 0;
+          copy.skillUpsEarned = 0;
+          if (resetSkillsToDefault && curG === "MEN") {
+            const defP = defAbrMap[copy.id] || defAbrMap[(copy.fullName || "").trim().toLowerCase()];
+            if (defP) {
+              copy.batSkill = defP.batSkill;
+              copy.bowlSkill = defP.bowlSkill;
+              copy.shotSkills = clone(defP.shotSkills || makeDefaultShots(defP.batSkill));
+              copy.bowlVariations = clone(defP.bowlVariations || makeDefaultBowlVars(copy.bowlingStyle, defP.bowlSkill));
+            }
+          }
+          return normalizePlayer(copy);
+        });
+      }
+
+      // Wipe saved keys & safety backups for this universe so reload NEVER brings old career back!
+      try {
+        localStorage.removeItem(STATE_KEY);
+        localStorage.removeItem(SAFETY_BAK_KEY);
+        localStorage.removeItem(UNIV_KEY_PREFIX + curG);
+      } catch {}
+      if (DB && typeof DB.remove === "function") {
+        try {
+          await DB.remove("app_state_master");
+          await DB.remove("app_state_safety_bak");
+          await DB.remove("universe_" + curG);
+        } catch {}
+      }
+
+      if (curG === "WOMEN") {
+        const nextSt = normalizeStatePlayers(getDefaultState());
+        UNIVERSE_FIELDS.forEach((k) => { if (freshBase[k] !== undefined) nextSt[k] = clone(freshBase[k]); });
+        nextSt.activeGender = "WOMEN";
+        state = nextSt;
+      } else {
+        state = normalizeStatePlayers(freshBase);
+      }
+      if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
+      if (HQ.ACLModule) HQ.ACLModule.ensureSixTeamACL(state);
+    }
+
+    ["matchOpponent", "squadCountrySelect", "venueCountrySelect", "wcHostSelect", "wcExcludeSelect", "hqCountryControlSelect"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = "";
+    });
+    storageHydrated = true;
+    flushSaveStateNow();
+    renderAll();
+    showToast(factoryMode ? "Full Factory Reset Done! Sab kuch bilkul fresh hai." : "Career Reset Complete! Naya career 0 se shuru karein!");
+  }
+
   document.getElementById("btnSwitchMens").onclick = () => switchGenderUniverse("MEN");
   document.getElementById("btnSwitchWomens").onclick = () => switchGenderUniverse("WOMEN");
   document.getElementById("hqCountryControlSelect").onchange = (e) => switchControlledCountry(e.target.value);
   document.getElementById("btnSwitchQuickAbr").onclick = () => switchControlledCountry("ABR");
+
+  document.getElementById("btnOpenCareerReset").onclick = () => {
+    const gTxt = state.activeGender === "WOMEN" ? "Women's Cricket" : "Men's Cricket";
+    const descEl = document.getElementById("careerResetDesc");
+    if (descEl) descEl.textContent = "Aapka " + gTxt + " career (saare matches, career stats, rankings, trophies, series, tournaments aur fund) 0 se bilkul naya shuru ho jayega.";
+    document.getElementById("careerResetModal").classList.add("open");
+  };
+  document.getElementById("btnCareerResetCancel").onclick = () => {
+    document.getElementById("careerResetModal").classList.remove("open");
+  };
+  document.getElementById("btnConfirmCareerReset").onclick = async () => {
+    const resetSkills = document.getElementById("chkResetSkillsDefault").checked;
+    const keepCustom = document.getElementById("chkKeepCustomData").checked;
+    document.getElementById("careerResetModal").classList.remove("open");
+    await executeCareerReset({ factoryMode: false, resetSkillsToDefault: resetSkills, keepCustomData: keepCustom });
+  };
+  document.getElementById("btnConfirmFactoryReset").onclick = () => {
+    document.getElementById("careerResetModal").classList.remove("open");
+    openConfirmDialog(
+      "Full Factory Reset (Men + Women)?",
+      "Isse Men's aur Women's dono universes ke saare career stats, custom edits, series aur trophies wipe hokar game bilkul factory fresh ho jayega. (Uploaded 7 kits/flag safe rahenge).",
+      "Yes, Full Reset",
+      "btn-danger",
+      async () => {
+        await executeCareerReset({ factoryMode: true, resetSkillsToDefault: true, keepCustomData: false });
+      }
+    );
+  };
 
   function safeRun(fn) {
     try { fn(); } catch (e) { console.error(e); }
@@ -2932,7 +3188,7 @@
       return;
     }
     // 2. Check any open in-app modal
-    const openModalIds = ["cloudSyncModal", "playerModal", "confirmModal", "renameVenueModal"];
+    const openModalIds = ["careerResetModal", "cloudSyncModal", "playerModal", "confirmModal", "renameVenueModal"];
     for (const mid of openModalIds) {
       const el = document.getElementById(mid);
       if (el && el.classList.contains("open")) {
