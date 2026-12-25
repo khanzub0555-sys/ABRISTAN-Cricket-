@@ -1,4 +1,4 @@
-// File: asset_db.js (v1.01.22 — Lightweight 7-Slot Media Engine: 1 Flag, 1 Bat, 1 Ball, 1 Helmet, 3 Jerseys)
+// File: asset_db.js (v1.01.23 — Lightweight 7-Slot Media Engine: 1 Flag, 1 Bat, 1 Ball, 1 Helmet, 3 Jerseys)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -122,7 +122,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     async saveAppState(stateObj) {
       try {
-        return await this.save("app_state_master", JSON.stringify(stateObj));
+        return await this.save("app_state_master", typeof stateObj === "string" ? stateObj : JSON.stringify(stateObj));
       } catch {
         return false;
       }
@@ -131,7 +131,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     async saveLiveMatch(sessionObj) {
       try {
         if (!sessionObj) return await this.remove("live_match_resume");
-        return await this.save("live_match_resume", JSON.stringify(sessionObj));
+        return await this.save("live_match_resume", typeof sessionObj === "string" ? sessionObj : JSON.stringify(sessionObj));
       } catch {
         return false;
       }
@@ -159,7 +159,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     async saveSafetyBackup(stateObj) {
       try {
-        return await this.save("app_state_safety_bak", JSON.stringify(stateObj));
+        return await this.save("app_state_safety_bak", typeof stateObj === "string" ? stateObj : JSON.stringify(stateObj));
       } catch {
         return false;
       }

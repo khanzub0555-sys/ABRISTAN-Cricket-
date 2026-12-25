@@ -25,7 +25,7 @@
       const acl = HQ.ACLModule.makeSixTeamACL(teams || HQ.DEFAULT_ACL_TEAMS, stadiums || HQ.DEFAULT_STADIUMS);
       return acl;
     }
-    return { version: "1.01.22", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
+    return { version: "1.01.23", userTeamId: "ACL1", teams: [], table: [], schedule: [], playoffs: {}, auctionPool: [], auctionIdx: 0, currentBid: 2, highestBidderId: null, bidLog: [], records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" } };
   }
 
   function buildAuctionPool(playersByCountry) {
@@ -49,7 +49,7 @@
       activeSquadCountry: "ABR",
       activeSquadFormat: "ODI",
       activeSquadXIView: "XI",
-      rosterSyncVersion: 10122,
+      rosterSyncVersion: 10123,
       activeCareerCat: "BAT",
       activeTeamRecFmt: "ODI",
       activeTeamRecCountry: "ABR",
@@ -57,6 +57,9 @@
       activeRecSubTab: "CAREER",
       activeRecFormat: "ODI",
       activeRecCountry: "ALL",
+      activeRecComp: "ALL",
+      activeRecVenueSplit: "ALL",
+      matchLedger: [],
       activeACLSubTab: "AUCTION",
       wcHostCode: "ABR",
       wcExcludedCode: "HKG",
@@ -89,7 +92,10 @@
     return out;
   }
 
+  const VALID_BOWLING_STYLES = new Set((HQ.BOWLING_SUBCATEGORIES || []).map((x) => x.id));
   function normalizePlayer(p) {
+    if (!p) return p;
+    if (p._nver === 10123 && p.career && p.career.TEST && p.career.ODI && p.career.T20I && p.formats && p.xiByFormat && p.orderByFormat) return p;
     if (!p.formats) p.formats = { TEST: true, ODI: true, T20I: true };
     if (!p.xiByFormat) p.xiByFormat = { TEST: !!p.inXI, ODI: !!p.inXI, T20I: !!p.inXI };
     if (!p.captainByFormat) p.captainByFormat = { TEST: !!p.isCaptain, ODI: !!p.isCaptain, T20I: !!p.isCaptain };
@@ -97,8 +103,7 @@
     if (!p.battingHand || (p.battingHand !== "RHB" && p.battingHand !== "LHB")) p.battingHand = "RHB";
     if (p.bowlingStyle === "RA Off Spinner") p.bowlingStyle = "Right Arm Off Break";
     if (p.bowlingStyle === "RA Leg Spinner") p.bowlingStyle = "Right Arm Leg Break";
-    const validStyles = HQ.BOWLING_SUBCATEGORIES.map((x) => x.id);
-    if (!p.bowlingStyle || !validStyles.includes(p.bowlingStyle)) {
+    if (!p.bowlingStyle || !VALID_BOWLING_STYLES.has(p.bowlingStyle)) {
       const r = (p.role || "").toLowerCase();
       if (r.includes("leg")) p.bowlingStyle = "Right Arm Leg Break";
       else if (r.includes("off")) p.bowlingStyle = "Right Arm Off Break";
@@ -155,6 +160,7 @@
       };
       Object.keys(defs).forEach((k) => { if (typeof c[k] !== "number") c[k] = defs[k]; });
     });
+    p._nver = 10123;
     return p;
   }
 
@@ -186,7 +192,7 @@
     };
   }
 
-  const ROSTER_SYNC_VER = 10122;
+  const ROSTER_SYNC_VER = 10123;
 
   // Measure how much real user progress a state contains (so an empty default state can NEVER overwrite saved records!)
   function computeRichness(st) {
@@ -266,13 +272,25 @@
       st.playersByCountry["ABR"] = curAbr.map(normalizePlayer);
     }
 
-    // 2. Ensure every country has teamRecords (add if missing, NEVER erase existing records or ratings!)
+    // 2. Ensure ALL 50 nations (15 TEST / 30 ODI / 50 T20I), their stadiums & eligibleFormats exist (NEVER erase existing records/ratings!)
     const defCountries = isWomen && HQ.WomensData ? HQ.WomensData.buildWomensCountryList() : (HQ.DEFAULT_COUNTRIES || []);
-    (st.countries || []).forEach((c) => {
-      const defC = defCountries.find((x) => x.code === c.code);
-      if (!defC) return;
-      if (!c.teamRecords) c.teamRecords = clone(defC.teamRecords);
+    if (!Array.isArray(st.countries)) st.countries = [];
+    defCountries.forEach((defC) => {
+      const existing = st.countries.find((x) => x.code === defC.code);
+      if (!existing) {
+        st.countries.push(clone(defC));
+      } else {
+        if (!existing.teamRecords) existing.teamRecords = clone(defC.teamRecords);
+        existing.eligibleFormats = clone(defC.eligibleFormats || { TEST: true, ODI: true, T20I: true });
+      }
     });
+    if (!Array.isArray(st.stadiums)) st.stadiums = [];
+    (HQ.DEFAULT_STADIUMS || []).forEach((defS) => {
+      if (!st.stadiums.some((x) => x.id === defS.id)) {
+        st.stadiums.push(clone(defS));
+      }
+    });
+    if (!Array.isArray(st.matchLedger)) st.matchLedger = [];
 
     // 3. Gently add missing fields to opponent squads without overwriting any played stats
     const defPbc = isWomen && HQ.WomensData ? HQ.WomensData.buildWomensPlayersByCountry() : (HQ.DEFAULT_PLAYERS_BY_COUNTRY || {});
@@ -386,15 +404,23 @@
     return copy;
   }
 
-  function persistLiveMatchDedicated(sess) {
+  let _liveSaveTimer = null;
+  function flushLiveMatchNow(sess) {
+    if (_liveSaveTimer) { clearTimeout(_liveSaveTimer); _liveSaveTimer = null; }
     const clean = trimLiveMatchForStorage(sess);
+    const payloadStr = clean ? JSON.stringify({ savedAt: Date.now(), gender: state ? state.activeGender : "MEN", session: clean }) : null;
     try {
-      if (clean) localStorage.setItem(LIVE_RESUME_KEY, JSON.stringify({ savedAt: Date.now(), gender: state ? state.activeGender : "MEN", session: clean }));
+      if (payloadStr) localStorage.setItem(LIVE_RESUME_KEY, payloadStr);
       else localStorage.removeItem(LIVE_RESUME_KEY);
     } catch {}
     if (DB && typeof DB.saveLiveMatch === "function") {
-      DB.saveLiveMatch(clean ? { savedAt: Date.now(), gender: state ? state.activeGender : "MEN", session: clean } : null).catch(() => {});
+      DB.saveLiveMatch(payloadStr).catch(() => {});
     }
+  }
+  function persistLiveMatchDedicated(sess, immediate) {
+    if (immediate) { flushLiveMatchNow(sess); return; }
+    if (_liveSaveTimer) clearTimeout(_liveSaveTimer);
+    _liveSaveTimer = setTimeout(() => flushLiveMatchNow(state ? state.activeLiveMatch : sess), 1200);
   }
 
   function buildLeanPersistPayload(st) {
@@ -413,10 +439,10 @@
   }
 
   let _saveTimer = null;
+  let _lastSafetyBakTs = 0;
 
-  function flushSaveStateNow() {
+  function flushSaveStateNow(forceSafety) {
     if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
-    // CRITICAL GUARD: Do not overwrite IndexedDB/localStorage with a blank default state while boot hydration is still checking IndexedDB!
     if (!storageHydrated && computeRichness(state) === 0) return;
 
     state._savedAt = Date.now();
@@ -424,14 +450,12 @@
     const jsonStr = JSON.stringify(lean);
     let lsOk = false;
 
-    // Always save active live match in its own dedicated LocalStorage + IndexedDB slot so mid-match cut NEVER loses progress!
-    persistLiveMatchDedicated(state.activeLiveMatch);
+    flushLiveMatchNow(state.activeLiveMatch);
 
     try {
       localStorage.setItem(STATE_KEY, jsonStr);
       lsOk = true;
     } catch (err) {
-      // Fallback: keep activeLiveMatch safe in LIVE_RESUME_KEY & IndexedDB, trim history in main key
       try {
         const superLean = { ...lean, activeLiveMatch: null };
         localStorage.setItem(STATE_KEY, JSON.stringify(superLean));
@@ -441,28 +465,29 @@
       }
     }
 
-    // Maintain rolling safety backup ONLY when state actually has user progress (never overwrite safety backup with empty state!)
-    if (computeRichness(state) > 0) {
+    const nowTs = Date.now();
+    if ((forceSafety || (nowTs - _lastSafetyBakTs > 15000)) && computeRichness(state) > 0) {
+      _lastSafetyBakTs = nowTs;
       try { localStorage.setItem(SAFETY_BAK_KEY, jsonStr); } catch {}
       if (DB && typeof DB.saveSafetyBackup === "function") {
-        DB.saveSafetyBackup(lean).catch(() => {});
+        DB.saveSafetyBackup(jsonStr).catch(() => {});
       }
     }
 
     if (DB && typeof DB.saveAppState === "function") {
-      DB.saveAppState(lean).catch(() => {});
+      DB.saveAppState(jsonStr).catch(() => {});
     }
     updateSaveBadge(true, lsOk ? "" : "IDB");
     updateHeader();
   }
 
   function saveState(immediate) {
-    if (immediate !== false) {
-      flushSaveStateNow();
+    if (immediate === true) {
+      flushSaveStateNow(true);
       return;
     }
     if (_saveTimer) clearTimeout(_saveTimer);
-    _saveTimer = setTimeout(flushSaveStateNow, 900);
+    _saveTimer = setTimeout(() => flushSaveStateNow(false), 650);
   }
 
   async function hydrateFromIndexedDB() {
@@ -530,11 +555,34 @@
     window._tt = setTimeout(() => { t.style.display = "none"; }, 2600);
   }
 
+  let activeTabId = "tab-hq";
+  const dirtyTabs = new Set(["tab-hq","tab-match","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums"]);
+
+  function renderSingleTab(tabId) {
+    dirtyTabs.delete(tabId);
+    if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
+    if (tabId === "tab-hq") safeRun(renderHQTab);
+    else if (tabId === "tab-match") safeRun(renderMatchCentreTab);
+    else if (tabId === "tab-series") safeRun(renderSeriesTabWrapper);
+    else if (tabId === "tab-worldcup") safeRun(renderWorldCupTab);
+    else if (tabId === "tab-acl") safeRun(renderACLTab);
+    else if (tabId === "tab-rankings") safeRun(renderRankingsTab);
+    else if (tabId === "tab-records") safeRun(renderRecordsTab);
+    else if (tabId === "tab-milestones") safeRun(renderMilestonesTab);
+    else if (tabId === "tab-players") safeRun(renderPlayersTab);
+    else if (tabId === "tab-kits") safeRun(renderKitsTab);
+    else if (tabId === "tab-stadiums") safeRun(renderStadiumsTab);
+  }
+
   function switchTab(tabId) {
     const target = document.getElementById(tabId);
     if (!target) return;
+    activeTabId = tabId;
     document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === tabId));
+    if (dirtyTabs.has(tabId)) {
+      renderSingleTab(tabId);
+    }
   }
 
   function getUserCode() {
@@ -545,7 +593,7 @@
     "fundMillions", "controlledCountry", "activeSquadCountry", "activeVenueCountry",
     "activeTeamRecCountry", "wcHostCode", "wcExcludedCode", "countries", "stadiums",
     "playersByCountry", "worldCup", "tournaments", "acl", "seriesList", "incomingOffers",
-    "seriesBuilder", "trophies", "financeLog", "seriesAwards", "streakLog", "h2h", "history",
+    "seriesBuilder", "trophies", "financeLog", "seriesAwards", "streakLog", "matchLedger", "h2h", "history",
     "lastMatch", "activeLiveMatch"
   ];
 
@@ -692,19 +740,31 @@
     modal.classList.add("open");
   }
 
-  async function updateHeader() {
+  let _cachedHeaderFlagLoaded = false;
+  let _cachedHeaderFlagVal = null;
+  let _lastHeaderFlagKey = "";
+
+  async function updateHeader(forceReloadFlag) {
     const uCode = getUserCode();
     const uName = (state.countries || []).find((c) => c.code === uCode)?.name || uCode;
     const gTxt = state.activeGender === "WOMEN" ? "Women's Cricket" : "Men's Cricket";
-    document.getElementById("headerFund").textContent = `${state.fundMillions}M Dinar`;
+    const fundEl = document.getElementById("headerFund");
+    if (fundEl) fundEl.textContent = `${state.fundMillions}M Dinar`;
     const subEl = document.getElementById("headerModeSub");
     if (subEl) subEl.textContent = `${gTxt} · Playing as ${uName} (${uCode}) · Milestones · Broadcast`;
-    const flagImg = await DB.get(DB.globalKey("flag"));
-    if (HQ.Flags) HQ.Flags.setUploadedAbrFlag(flagImg || null);
+    if (!_cachedHeaderFlagLoaded || forceReloadFlag) {
+      _cachedHeaderFlagVal = await DB.get(DB.globalKey("flag"));
+      _cachedHeaderFlagLoaded = true;
+      if (HQ.Flags) HQ.Flags.setUploadedAbrFlag(_cachedHeaderFlagVal || null);
+    }
     const box = document.getElementById("headerBoardLogo");
     if (box) {
-      const fUrl = HQ.Flags ? HQ.Flags.getFlagUrl(uCode) : (flagImg || "");
-      box.innerHTML = fUrl ? `<img src="${fUrl}" alt="${uCode} Flag" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" />` : uCode;
+      const fUrl = HQ.Flags ? HQ.Flags.getFlagUrl(uCode) : (_cachedHeaderFlagVal || "");
+      const hKey = uCode + "_" + (fUrl ? fUrl.length : 0);
+      if (hKey !== _lastHeaderFlagKey) {
+        _lastHeaderFlagKey = hKey;
+        box.innerHTML = fUrl ? `<img src="${fUrl}" alt="${uCode} Flag" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" />` : uCode;
+      }
     }
   }
 
@@ -783,7 +843,57 @@
     return true;
   }
 
-  function recordInternationalResult(res) {
+  function pushMatchToLedger(res, compMeta) {
+    if (!res) return;
+    if (!Array.isArray(state.matchLedger)) state.matchLedger = [];
+    const fmt = res.format || "ODI";
+    const meta = compMeta || res.compMeta || { compKey: "QUICK", compName: "Quick International" };
+    const hostCode = (res.stadium && res.stadium.countryCode) ? res.stadium.countryCode : "";
+    const entry = {
+      id: "ML_" + Date.now() + "_" + Math.floor(Math.random() * 9999),
+      date: new Date().toLocaleDateString(),
+      format: fmt,
+      compKey: meta.compKey || "QUICK",
+      compName: meta.compName || "Quick International",
+      teamA: res.teamA ? res.teamA.code : "",
+      teamB: res.teamB ? res.teamB.code : "",
+      winnerCode: res.winner ? res.winner.code : null,
+      hostCountry: hostCode,
+      stadiumId: res.stadium ? res.stadium.id : "",
+      stadiumName: res.stadium ? res.stadium.name : "",
+      stadiumCity: res.stadium ? res.stadium.city : "",
+      summary: res.summary || "",
+      motmPlayerName: res.motmPlayerName || "",
+      innings: (res.innings || []).map((inn) => ({
+        teamCode: inn.teamCode,
+        bowlTeamCode: inn.bowlTeamCode,
+        runs: inn.runs || 0,
+        wickets: inn.wickets || 0,
+        balls: inn.balls || 0,
+        declared: !!inn.declared,
+        target: inn.target !== undefined ? inn.target : null,
+        maxBalls: inn.maxBalls || 0,
+        phaseRuns: inn.phaseRuns || { pp: 0, mid: 0, death: 0 },
+        batters: (inn.batters || []).filter((b) => b.balls > 0 || b.out).map((b) => ({
+          id: b.id, name: b.name, r: b.runs || 0, b: b.balls || 0, f: b.fours || 0, s: b.sixes || 0,
+          out: !!b.out, b50: b.ballsTo50 || 0, b100: b.ballsTo100 || 0
+        })),
+        bowlers: (inn.bowlers || []).filter((bw) => bw.balls > 0).map((bw) => ({
+          id: bw.id, name: bw.name, bl: bw.balls || 0, m: bw.maidens || 0, r: bw.runs || 0, w: bw.wickets || 0
+        })),
+        fielders: (inn.fieldersRoster || []).filter((fr) => (fr.catches || 0) + (fr.runOuts || 0) + (fr.wkCatches || 0) + (fr.stumpings || 0) > 0).map((fr) => ({
+          id: fr.id, name: fr.name, ct: fr.catches || 0, ro: fr.runOuts || 0, wk: fr.wkCatches || 0, st: fr.stumpings || 0
+        })),
+        partnerships: (inn.partnerships || []).filter((ps) => (ps.runs || 0) > 0).map((ps) => ({
+          w: ps.wkt, r: ps.runs, p: ps.bat1 + " & " + ps.bat2
+        }))
+      }))
+    };
+    state.matchLedger.unshift(entry);
+    if (state.matchLedger.length > 250) state.matchLedger.length = 250;
+  }
+
+  function recordInternationalResult(res, compMeta) {
     const fmt = res.format;
     if (fmt === "T10") return;
     const cA = res.teamA.code, cB = res.teamB.code;
@@ -1180,18 +1290,28 @@
       }
     }
 
+    const cMeta = compMeta || res.compMeta || { compKey: "QUICK", compName: "Quick International" };
+    pushMatchToLedger(res, cMeta);
     state.history.unshift({
       format: fmt,
+      compKey: cMeta.compKey || "QUICK",
+      compName: cMeta.compName || "Quick International",
+      teamA: res.teamA.code,
+      teamB: res.teamB.code,
+      winnerCode: res.winner ? res.winner.code : null,
+      hostCountry: res.stadium ? res.stadium.countryCode : "",
       match: `${res.teamA.code} vs ${res.teamB.code}`,
       venue: `${res.stadium.name}, ${res.stadium.city}`,
       result: res.summary
     });
-    state.history = state.history.slice(0, 60);
+    state.history = state.history.slice(0, 120);
   }
 
   // ==================== TAB 1: HQ (BOARD OFFICE) & TAB 2: MATCH CENTRE ====================
   function getRank(code, fmt) {
-    return [...state.countries].sort((a, b) => b.ratings[fmt] - a.ratings[fmt]).findIndex((c) => c.code === code) + 1;
+    const pool = HQ.getCountriesForFormat ? HQ.getCountriesForFormat(state.countries, fmt) : state.countries;
+    const idx = [...pool].sort((a, b) => (b.ratings[fmt] || 0) - (a.ratings[fmt] || 0)).findIndex((c) => c.code === code);
+    return idx === -1 ? pool.length : (idx + 1);
   }
 
   function renderResumeLiveBanner() {
@@ -1285,7 +1405,6 @@
     }
     const goMatch = document.getElementById("btnHqGoMatch");
     if (goMatch) goMatch.onclick = () => switchTab("tab-match");
-    renderMatchCentreTab();
   }
 
   function renderMatchCentreTab() {
@@ -1293,12 +1412,16 @@
     const hostSel = document.getElementById("matchHostCountry");
     const venSel = document.getElementById("matchVenue");
 
-    if (oppSel && !oppSel.options.length) {
-      const uC = getUserCode(); state.countries.filter((c) => c.code !== uC).forEach((c) => {
-        const o = document.createElement("option");
-        o.value = c.code; o.textContent = `${c.name} (${c.code})`;
-        oppSel.appendChild(o);
-      });
+    const fmtSelEl = document.getElementById("matchFormat");
+    const chosenFmtMC = fmtSelEl ? fmtSelEl.value : "ODI";
+    if (oppSel) {
+      const uC = getUserCode();
+      const eligPool = (HQ.getCountriesForFormat ? HQ.getCountriesForFormat(state.countries, chosenFmtMC) : state.countries).filter((c) => c.code !== uC);
+      const prevOpp = oppSel.value;
+      oppSel.innerHTML = eligPool.map((c) => `<option value="${c.code}">${c.name} (${c.code})</option>`).join("");
+      if (eligPool.some((c) => c.code === prevOpp)) oppSel.value = prevOpp;
+      const lblOpp = document.getElementById("matchOppLabel");
+      if (lblOpp) lblOpp.textContent = `Opponent (${eligPool.length} ${chosenFmtMC} Teams)`;
     }
     if (hostSel && !hostSel.options.length) {
       state.countries.forEach((c) => {
@@ -1461,8 +1584,7 @@
         appState: state,
         DB,
         onStateChanged: (imm) => {
-          persistLiveMatchDedicated(state.activeLiveMatch);
-          saveState(imm !== false);
+          persistLiveMatchDedicated(state.activeLiveMatch, imm === true);
         },
         onStreakEvent: (ev, curSess, curInn) => {
           if (!ev || !curSess || !curInn) return;
@@ -1486,8 +1608,14 @@
             const ac = sess.aclContext;
             const mObj = ac.isPlayoff ? state.acl.playoffs[ac.roundKey] : state.acl.schedule[ac.matchIdx];
             if (mObj) HQ.ACLModule.recordACLMatchResult(state.acl, mObj, res, ac.isPlayoff, ac.roundKey, state);
+            pushMatchToLedger(res, { compKey: "ACL", compName: "ACL T10 League" });
           } else {
-            recordInternationalResult(res);
+            const liveMeta = (sess && sess.seriesContext)
+              ? { compKey: "SERIES", compName: sess.seriesContext.seriesName || "Series" }
+              : (sess && sess.tournamentContext)
+              ? { compKey: sess.tournamentContext.cupKey || "CUP", compName: sess.tournamentContext.cupName || sess.tournamentContext.badge || sess.tournamentContext.cupKey }
+              : { compKey: "QUICK", compName: "Quick International" };
+            recordInternationalResult(res, liveMeta);
           }
           const sc = sess && sess.seriesContext;
           if (sc && HQ.TournamentsSeries) {
@@ -1507,7 +1635,7 @@
               showToast("Is stage ke saare matches complete! Cups tab me Advance karein.");
             }
           }
-          saveState();
+          saveState(true);
           renderAll();
           if (res.skillUpAlerts && res.skillUpAlerts.length) {
             showToast("MATCH FORM SKILL UP! " + res.skillUpAlerts.join(" · "));
@@ -1600,11 +1728,11 @@
     showToast(`${ser.seriesName} — ${fm.koLabel || (fm.isFinal ? "GRAND FINAL" : ("Match " + fm.matchNo))} Live!`);
   }
 
-  function quickSimSeriesMatch(seriesId, matchIndex) {
+  function quickSimSeriesMatch(seriesId, matchIndex, silent) {
     const ser = (state.seriesList || []).find((s) => s.id === seriesId);
     if (!ser || !ser.matches[matchIndex] || ser.matches[matchIndex].played) return;
     const fm = ser.matches[matchIndex];
-    if (fm.teamA === "TBA" || fm.teamB === "TBA") return showToast("Pehle league/previous knockout matches poore karein — teams TBA hain!");
+    if (fm.teamA === "TBA" || fm.teamB === "TBA") return silent ? null : showToast("Pehle league/previous knockout matches poore karein — teams TBA hain!");
     const teamA = state.countries.find((c) => c.code === fm.teamA);
     const teamB = state.countries.find((c) => c.code === fm.teamB);
     const stadium = state.stadiums.find((s) => s.id === fm.venueId) || state.stadiums[0];
@@ -1615,13 +1743,15 @@
       squadB: getPlayingXI(fm.teamB, ser.format),
       stadium
     });
-    recordInternationalResult(res);
+    recordInternationalResult(res, { compKey: "SERIES", compName: ser.seriesName || "Series" });
     const out = HQ.TournamentsSeries ? HQ.TournamentsSeries.applyMatchResultToSeries(state, seriesId, matchIndex, res) : null;
-    saveState();
-    renderAll();
-    if (out && out.seriesCompleted) showToast(`SERIES COMPLETE! Winner: ${out.winnerName} · POTS: ${out.pots}`);
-    else if (out && (out.knockoutUnlocked || out.finalCreated)) showToast("Knockout Teams Decided! TBA slots auto-filled from Points Table!");
-    else showToast(res.summary);
+    if (!silent) {
+      saveState();
+      renderAll();
+      if (out && out.seriesCompleted) showToast(`SERIES COMPLETE! Winner: ${out.winnerName} · POTS: ${out.pots}`);
+      else if (out && (out.knockoutUnlocked || out.finalCreated)) showToast("Knockout Teams Decided! TBA slots auto-filled from Points Table!");
+      else showToast(res.summary);
+    }
   }
 
   function renderSeriesTabWrapper() {
@@ -1693,7 +1823,8 @@
       squadB: getPlayingXI(m.b, cup.format),
       stadium
     });
-    recordInternationalResult(res);
+    const cName = ctx.cupKey === "ODIWC" ? "ICC ODI World Cup" : (found.cup && found.cup.title ? found.cup.title : ctx.cupKey);
+    recordInternationalResult(res, { compKey: ctx.cupKey || "CUP", compName: cName });
     const out = HQ.TournamentsSeries ? HQ.TournamentsSeries.applyMatchResultToTournament(state, ctx, res) : null;
     saveState();
     renderAll();
@@ -1871,7 +2002,7 @@
         const tB = state.countries.find((c) => c.code === f.b);
         const res = Engine.simulateMatch({ format: fmt, teamA: tA, teamB: tB, squadA: getPlayingXI(f.a, fmt), squadB: getPlayingXI(f.b, fmt), stadium: st });
         f.played = true;
-        recordInternationalResult(res);
+        recordInternationalResult(res, { compKey: "ODIWC", compName: "ICC ODI World Cup" });
 
         const rA = g.table.find((x) => x.code === f.a);
         const rB = g.table.find((x) => x.code === f.b);
@@ -1943,7 +2074,7 @@
           teamB: state.countries.find((c) => c.code === m.b),
           squadA: getPlayingXI(m.a, wc.format), squadB: getPlayingXI(m.b, wc.format), stadium: st
         });
-        recordInternationalResult(res);
+        recordInternationalResult(res, { compKey: "ODIWC", compName: "ICC ODI World Cup" });
         m.winner = res.winner.code;
         m.summary = res.summary;
         return res.winner.code;
@@ -1964,7 +2095,7 @@
           teamB: state.countries.find((c) => c.code === m.b),
           squadA: getPlayingXI(m.a, wc.format), squadB: getPlayingXI(m.b, wc.format), stadium: st
         });
-        recordInternationalResult(res);
+        recordInternationalResult(res, { compKey: "ODIWC", compName: "ICC ODI World Cup" });
         m.winner = res.winner.code;
         m.summary = res.summary;
         return res.winner.code;
@@ -1983,7 +2114,7 @@
         teamB: state.countries.find((c) => c.code === f.b),
         squadA: getPlayingXI(f.a, wc.format), squadB: getPlayingXI(f.b, wc.format), stadium: st
       });
-      recordInternationalResult(res);
+      recordInternationalResult(res, { compKey: "ODIWC", compName: "ICC ODI World Cup" });
       f.winner = res.winner.code;
       wc.champion = res.winner.name;
       wc.stage = "COMPLETED";
@@ -2055,7 +2186,10 @@
     const fmt = state.activeRankFormat;
     const flagOf = (cc) => (HQ.Flags ? HQ.Flags.flagImgHTML(cc, 18) : "");
 
-    const sorted = [...state.countries].sort((a, b) => (b.ratings[fmt] || 0) - (a.ratings[fmt] || 0));
+    const eligForRank = HQ.getCountriesForFormat ? HQ.getCountriesForFormat(state.countries, fmt) : state.countries;
+    const rtTitle = document.getElementById("rankTabTitle");
+    if (rtTitle) rtTitle.textContent = `International Team Rankings (${eligForRank.length} ${fmt} Nations)`;
+    const sorted = [...eligForRank].sort((a, b) => (b.ratings[fmt] || 0) - (a.ratings[fmt] || 0));
     document.getElementById("rankingsBody").innerHTML = sorted.map((c, i) => `
       <tr class="${c.code === "ABR" ? "host-row" : ""}">
         <td><b>${(c.ratings[fmt] || 0) === 0 ? "Unranked" : ("#" + (i + 1))}</b></td>
@@ -2107,60 +2241,194 @@
     }
   }
 
-  // ==================== TAB 7: UNIVERSAL RECORD BOOK (4-PART CAREER + 14+ TEAM RECORDS & 10 PARTNERSHIPS) ====================
+  // ==================== TAB 7: UNIVERSAL RECORD BOOK (TOURNAMENT-BY-TOURNAMENT + HOME/AWAY FILTERS) ====================
+  function matchPassesGlobalFilters(m, compFilter, fmtFilter) {
+    if (!m) return false;
+    if (fmtFilter && fmtFilter !== "ALL" && m.format !== fmtFilter) return false;
+    if (compFilter && compFilter !== "ALL") {
+      if (compFilter.startsWith("SERNAME:")) {
+        const want = compFilter.slice(8);
+        if (m.compName !== want) return false;
+      } else if (m.compKey !== compFilter) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   function renderRecordsTab() {
     document.querySelectorAll("#recSubPills .pill").forEach((b) => {
       b.classList.toggle("active", b.dataset.sub === state.activeRecSubTab);
     });
     const box = document.getElementById("recordsContentBox");
     const flagOf = (cc) => (HQ.Flags ? HQ.Flags.flagImgHTML(cc, 16) : "");
+    const compFilter = state.activeRecComp || "ALL";
+    const venueSplit = state.activeRecVenueSplit || "ALL"; // "ALL" | "HOME" | "AWAY"
+    const ledger = Array.isArray(state.matchLedger) ? state.matchLedger : [];
+    const isFiltered = (compFilter !== "ALL" || venueSplit !== "ALL");
 
+    // Gather unique named Series present in ledger for granular tournament-by-tournament filtering!
+    const seriesNamesSet = new Set();
+    ledger.forEach((m) => { if (m.compKey === "SERIES" && m.compName) seriesNamesSet.add(m.compName); });
+    const compOptions = [
+      ["ALL", "All Tournaments & Series (Full Career)"],
+      ["ODIWC", "ICC ODI World Cup"],
+      ["T20WC", "ICC T20 World Cup"],
+      ["WTC", "World Test Championship (WTC)"],
+      ["CHAMPIONS", "ICC Champions Trophy"],
+      ["OLYMPICS", "Olympics Cricket Games"],
+      ["ASSOCIATE", "Associate Nations Cup"],
+      ["SERIES", "All Bilateral & Multi-Team Series"],
+      ["QUICK", "Quick International Matches"],
+      ["ACL", "ACL T10 League"],
+      ...[...seriesNamesSet].map((sn) => ["SERNAME:" + sn, "Series: " + sn])
+    ].map(([k, lbl]) => `<option value="${String(k).replace(/"/g, "&quot;")}" ${compFilter === k ? "selected" : ""}>${lbl}</option>`).join("");
+
+    const globalFilterHTML = `
+      <div class="rec-global-filters">
+        <div class="field" style="margin:0;">
+          <label>Tournament / Competition Filter (Har Tournament Alag Dekhein)</label>
+          <select id="recCompSel">${compOptions}</select>
+        </div>
+        <div class="field" style="margin:0;">
+          <label>Home / Away Venue Filter</label>
+          <select id="recVenueSplitSel">
+            <option value="ALL" ${venueSplit === "ALL" ? "selected" : ""}>All Venues (Home + Away)</option>
+            <option value="HOME" ${venueSplit === "HOME" ? "selected" : ""}>Home Matches Only</option>
+            <option value="AWAY" ${venueSplit === "AWAY" ? "selected" : ""}>Away / Foreign Matches Only</option>
+          </select>
+        </div>
+      </div>
+      ${isFiltered ? ("<div class=\"muted\" style=\"font-size:0.7rem;margin-bottom:8px;padding:5px 8px;background:rgba(234,179,8,0.10);border:1px solid rgba(234,179,8,0.35);border-radius:8px;\">Active Filter: <b class=\"gold\">" + (compFilter === "ALL" ? "All Tournaments" : compFilter.replace("SERNAME:", "")) + "</b> · <b class=\"blue\">" + (venueSplit === "ALL" ? "Home + Away" : (venueSplit + " Only")) + "</b> (Matches logged in ledger: <b>" + ledger.length + "</b>)</div>") : ""}
+    `;
+
+    const bindGlobalFilters = () => {
+      const cs = document.getElementById("recCompSel");
+      if (cs) cs.onchange = (e) => { state.activeRecComp = e.target.value; renderRecordsTab(); };
+      const vs = document.getElementById("recVenueSplitSel");
+      if (vs) vs.onchange = (e) => { state.activeRecVenueSplit = e.target.value; renderRecordsTab(); };
+    };
+
+    // -------------------- SUB-TAB 1: CAREER MODE (BAT / BOWL / FLD / WK) --------------------
     if (state.activeRecSubTab === "CAREER") {
       const fmt = state.activeRecFormat || "ODI";
       const cFilter = state.activeRecCountry || "ALL";
       const cat = state.activeCareerCat || "BAT";
-      const list = (cFilter === "ALL" ? Object.values(state.playersByCountry).flat() : (state.playersByCountry[cFilter] || [])).map(normalizePlayer);
+
+      let rowsList = [];
+      if (!isFiltered) {
+        const list = (cFilter === "ALL" ? Object.values(state.playersByCountry).flat() : (state.playersByCountry[cFilter] || [])).map(normalizePlayer);
+        rowsList = list.map((p) => {
+          const s = p.career[fmt];
+          return {
+            fullName: p.fullName, countryCode: p.countryCode, isBowler: Engine.isGenuineBowler(p), isWK: Engine.isWicketkeeper(p),
+            matches: Math.floor(s.matches || 0), innings: s.innings || 0, notOuts: s.notOuts || 0,
+            runs: s.runs || 0, hs: s.hs || 0, ballsFaced: s.ballsFaced || 0, fours: s.fours || 0, sixes: s.sixes || 0,
+            fifties: s.fifties || 0, hundreds: s.hundreds || 0,
+            bowlBalls: s.bowlBalls || 0, maidens: s.maidens || 0, runsConceded: s.runsConceded || 0, wickets: s.wickets || 0,
+            bestW: s.bestW || 0, bestR: s.bestR || 0, fourW: s.fourW || 0, fiveW: s.fiveW || 0,
+            catches: s.catches || 0, runOuts: s.runOuts || 0, wkCatches: s.wkCatches || 0, stumpings: s.stumpings || 0
+          };
+        });
+      } else {
+        // Dynamically aggregate exact Tournament + Home/Away stats from state.matchLedger!
+        const pMap = {};
+        const getP = (id, name, cc) => {
+          const k = (id || name) + "_" + cc;
+          if (!pMap[k]) {
+            pMap[k] = {
+              fullName: name, countryCode: cc, isBowler: false, isWK: false, _mSet: new Set(),
+              matches: 0, innings: 0, notOuts: 0, runs: 0, hs: 0, ballsFaced: 0, fours: 0, sixes: 0, fifties: 0, hundreds: 0,
+              bowlBalls: 0, maidens: 0, runsConceded: 0, wickets: 0, bestW: 0, bestR: 0, fourW: 0, fiveW: 0,
+              catches: 0, runOuts: 0, wkCatches: 0, stumpings: 0
+            };
+          }
+          return pMap[k];
+        };
+        const venueOk = (teamCode, hostCountry) => {
+          if (venueSplit === "ALL") return true;
+          if (venueSplit === "HOME") return teamCode === hostCountry;
+          return teamCode !== hostCountry;
+        };
+
+        ledger.forEach((m) => {
+          if (!matchPassesGlobalFilters(m, compFilter, compFilter === "ACL" ? "ALL" : fmt)) return;
+          (m.innings || []).forEach((inn) => {
+            if ((cFilter === "ALL" || inn.teamCode === cFilter) && venueOk(inn.teamCode, m.hostCountry)) {
+              (inn.batters || []).forEach((b) => {
+                const rec = getP(b.id, b.name, inn.teamCode);
+                rec._mSet.add(m.id);
+                rec.innings += 1;
+                if (!b.out) rec.notOuts += 1;
+                rec.runs += (b.r || 0);
+                rec.ballsFaced += (b.b || 0);
+                rec.fours += (b.f || 0);
+                rec.sixes += (b.s || 0);
+                if ((b.r || 0) > rec.hs) rec.hs = b.r || 0;
+                if ((b.r || 0) >= 100) rec.hundreds += 1;
+                else if ((b.r || 0) >= 50) rec.fifties += 1;
+              });
+            }
+            if ((cFilter === "ALL" || inn.bowlTeamCode === cFilter) && venueOk(inn.bowlTeamCode, m.hostCountry)) {
+              (inn.bowlers || []).forEach((bw) => {
+                const rec = getP(bw.id, bw.name, inn.bowlTeamCode);
+                rec._mSet.add(m.id);
+                rec.isBowler = true;
+                rec.bowlBalls += (bw.bl || 0);
+                rec.maidens += (bw.m || 0);
+                rec.runsConceded += (bw.r || 0);
+                rec.wickets += (bw.w || 0);
+                if ((bw.w || 0) >= 5) rec.fiveW += 1;
+                else if ((bw.w || 0) === 4) rec.fourW += 1;
+                if ((bw.w || 0) > rec.bestW || ((bw.w || 0) === rec.bestW && (rec.bestR === 0 || (bw.r || 0) < rec.bestR))) {
+                  rec.bestW = bw.w || 0; rec.bestR = bw.r || 0;
+                }
+              });
+              (inn.fielders || []).forEach((fr) => {
+                const rec = getP(fr.id, fr.name, inn.bowlTeamCode);
+                rec._mSet.add(m.id);
+                rec.catches += (fr.ct || 0);
+                rec.runOuts += (fr.ro || 0);
+                rec.wkCatches += (fr.wk || 0);
+                rec.stumpings += (fr.st || 0);
+                if ((fr.wk || 0) + (fr.st || 0) > 0) rec.isWK = true;
+              });
+            }
+          });
+        });
+        rowsList = Object.values(pMap).map((r) => { r.matches = r._mSet.size; return r; });
+      }
 
       let headHtml = "", rowsHtml = "";
       if (cat === "BAT") {
-        const sorted = [...list].sort((a, b) => b.career[fmt].runs - a.career[fmt].runs).slice(0, 60);
+        const sorted = [...rowsList].sort((a, b) => b.runs - a.runs).slice(0, 60);
         headHtml = "<tr><th>Player</th><th>Team</th><th>M</th><th>Inn</th><th>NO</th><th>Runs</th><th>HS</th><th>Avg</th><th>SR</th><th>50/100</th><th>4s/6s</th></tr>";
-        rowsHtml = sorted.map((p) => {
-          const s = p.career[fmt];
-          const outs = Math.max(0, (s.innings || 0) - (s.notOuts || 0));
+        rowsHtml = sorted.length ? sorted.map((s) => {
+          const outs = Math.max(0, s.innings - s.notOuts);
           const avg = outs > 0 ? (s.runs / outs).toFixed(2) : (s.runs > 0 ? s.runs.toFixed(2) : "0.00");
           const sr = s.ballsFaced > 0 ? ((s.runs / s.ballsFaced) * 100).toFixed(1) : "0.0";
-          return `<tr class="${p.countryCode === "ABR" ? "host-row" : ""}"><td><b>${p.fullName}</b></td><td>${flagOf(p.countryCode)} ${p.countryCode}</td><td>${Math.floor(s.matches)}</td><td>${s.innings}</td><td>${s.notOuts}</td><td><b class="gold">${s.runs}</b></td><td>${s.hs}</td><td><b>${avg}</b></td><td>${sr}</td><td>${s.fifties}/${s.hundreds}</td><td>${s.fours}/${s.sixes}</td></tr>`;
-        }).join("");
+          return `<tr class="${s.countryCode === getUserCode() ? "host-row" : ""}"><td><b>${s.fullName}</b></td><td>${flagOf(s.countryCode)} ${s.countryCode}</td><td>${s.matches}</td><td>${s.innings}</td><td>${s.notOuts}</td><td><b class="gold">${s.runs}</b></td><td>${s.hs}</td><td><b>${avg}</b></td><td>${sr}</td><td>${s.fifties}/${s.hundreds}</td><td>${s.fours}/${s.sixes}</td></tr>`;
+        }).join("") : '<tr><td colspan="11" class="muted" style="text-align:center;padding:12px;">Is Tournament / Home-Away filter me abhi koi match stats nahi hain — matches play/sim karein!</td></tr>';
       } else if (cat === "BOWL") {
-        const sorted = [...list].filter((p) => Engine.isGenuineBowler(p) || p.career[fmt].wickets > 0)
-          .sort((a, b) => b.career[fmt].wickets - a.career[fmt].wickets).slice(0, 60);
+        const sorted = [...rowsList].filter((p) => p.isBowler || p.wickets > 0).sort((a, b) => b.wickets - a.wickets).slice(0, 60);
         headHtml = "<tr><th>Player</th><th>Team</th><th>M</th><th>Overs</th><th>Mdn</th><th>Runs</th><th>Wkts</th><th>Best</th><th>Avg</th><th>Econ</th><th>SR</th><th>4W/5W</th></tr>";
-        rowsHtml = sorted.map((p) => {
-          const s = p.career[fmt];
+        rowsHtml = sorted.length ? sorted.map((s) => {
           const avg = s.wickets > 0 ? (s.runsConceded / s.wickets).toFixed(2) : "0.00";
           const econ = s.bowlBalls > 0 ? (s.runsConceded / (s.bowlBalls / 6)).toFixed(2) : "0.00";
           const sr = s.wickets > 0 ? (s.bowlBalls / s.wickets).toFixed(1) : "0.0";
-          return `<tr class="${p.countryCode === "ABR" ? "host-row" : ""}"><td><b>${p.fullName}</b></td><td>${flagOf(p.countryCode)} ${p.countryCode}</td><td>${Math.floor(s.matches)}</td><td>${Engine.fmtOvers(s.bowlBalls || 0)}</td><td>${s.maidens || 0}</td><td>${s.runsConceded || 0}</td><td><b class="gold">${s.wickets}</b></td><td>${s.bestW}/${s.bestR}</td><td><b>${avg}</b></td><td>${econ}</td><td>${sr}</td><td>${s.fourW || 0}/${s.fiveW || 0}</td></tr>`;
-        }).join("");
+          return `<tr class="${s.countryCode === getUserCode() ? "host-row" : ""}"><td><b>${s.fullName}</b></td><td>${flagOf(s.countryCode)} ${s.countryCode}</td><td>${s.matches}</td><td>${Engine.fmtOvers(s.bowlBalls)}</td><td>${s.maidens}</td><td>${s.runsConceded}</td><td><b class="gold">${s.wickets}</b></td><td>${s.bestW}/${s.bestR}</td><td><b>${avg}</b></td><td>${econ}</td><td>${sr}</td><td>${s.fourW}/${s.fiveW}</td></tr>`;
+        }).join("") : '<tr><td colspan="12" class="muted" style="text-align:center;padding:12px;">Is filter me koi bowling stats nahi hain.</td></tr>';
       } else if (cat === "FLD") {
-        const sorted = [...list].sort((a, b) => ((b.career[fmt].catches + b.career[fmt].runOuts * 2) - (a.career[fmt].catches + a.career[fmt].runOuts * 2))).slice(0, 60);
+        const sorted = [...rowsList].sort((a, b) => (b.catches + b.runOuts * 2) - (a.catches + a.runOuts * 2)).slice(0, 60);
         headHtml = "<tr><th>Player</th><th>Team</th><th>Matches</th><th>Most Catches</th><th>Most Run Outs</th><th>Total Fielding</th></tr>";
-        rowsHtml = sorted.map((p) => {
-          const s = p.career[fmt];
-          return `<tr class="${p.countryCode === "ABR" ? "host-row" : ""}"><td><b>${p.fullName}</b></td><td>${flagOf(p.countryCode)} ${p.countryCode}</td><td>${Math.floor(s.matches)}</td><td><b class="gold">${s.catches || 0}</b></td><td><b class="green">${s.runOuts || 0}</b></td><td><b>${(s.catches || 0) + (s.runOuts || 0)}</b></td></tr>`;
-        }).join("");
+        rowsHtml = sorted.length ? sorted.map((s) => `<tr class="${s.countryCode === getUserCode() ? "host-row" : ""}"><td><b>${s.fullName}</b></td><td>${flagOf(s.countryCode)} ${s.countryCode}</td><td>${s.matches}</td><td><b class="gold">${s.catches}</b></td><td><b class="green">${s.runOuts}</b></td><td><b>${s.catches + s.runOuts}</b></td></tr>`).join("") : '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px;">Is filter me koi fielding stats nahi hain.</td></tr>';
       } else {
-        const sorted = [...list].filter((p) => Engine.isWicketkeeper(p) || (p.career[fmt].wkCatches || 0) > 0 || (p.career[fmt].stumpings || 0) > 0)
-          .sort((a, b) => ((b.career[fmt].wkCatches + b.career[fmt].stumpings) - (a.career[fmt].wkCatches + a.career[fmt].stumpings))).slice(0, 40);
+        const sorted = [...rowsList].filter((p) => p.isWK || p.wkCatches > 0 || p.stumpings > 0).sort((a, b) => (b.wkCatches + b.stumpings) - (a.wkCatches + a.stumpings)).slice(0, 40);
         headHtml = "<tr><th>Wicketkeeper</th><th>Team</th><th>Matches</th><th>WK Catches</th><th>Stumpings</th><th>Total Dismissals</th></tr>";
-        rowsHtml = sorted.map((p) => {
-          const s = p.career[fmt];
-          return `<tr class="${p.countryCode === "ABR" ? "host-row" : ""}"><td><b>${p.fullName}</b></td><td>${flagOf(p.countryCode)} ${p.countryCode}</td><td>${Math.floor(s.matches)}</td><td><b class="gold">${s.wkCatches || 0}</b></td><td><b class="blue">${s.stumpings || 0}</b></td><td><b>${(s.wkCatches || 0) + (s.stumpings || 0)}</b></td></tr>`;
-        }).join("");
+        rowsHtml = sorted.length ? sorted.map((s) => `<tr class="${s.countryCode === getUserCode() ? "host-row" : ""}"><td><b>${s.fullName}</b></td><td>${flagOf(s.countryCode)} ${s.countryCode}</td><td>${s.matches}</td><td><b class="gold">${s.wkCatches}</b></td><td><b class="blue">${s.stumpings}</b></td><td><b>${s.wkCatches + s.stumpings}</b></td></tr>`).join("") : '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px;">Is filter me koi WK dismissals nahi hain.</td></tr>';
       }
 
-      box.innerHTML = `
+      box.innerHTML = globalFilterHTML + `
         <div class="pill-row" id="careerCatPills" style="margin-bottom:8px;">
           <button class="pill ${cat === "BAT" ? "active" : ""}" data-cat="BAT" type="button">Batting Stats</button>
           <button class="pill ${cat === "BOWL" ? "active" : ""}" data-cat="BOWL" type="button">Bowling Stats</button>
@@ -2171,21 +2439,22 @@
           <div class="field">
             <label>Format</label>
             <select id="recFmtSel">
-              <option value="TEST" ${fmt === "TEST" ? "selected" : ""}>TEST Career</option>
-              <option value="ODI" ${fmt === "ODI" ? "selected" : ""}>ODI Career</option>
-              <option value="T20I" ${fmt === "T20I" ? "selected" : ""}>T20I Career</option>
+              <option value="TEST" ${fmt === "TEST" ? "selected" : ""}>TEST (15 Nations)</option>
+              <option value="ODI" ${fmt === "ODI" ? "selected" : ""}>ODI (30 Nations)</option>
+              <option value="T20I" ${fmt === "T20I" ? "selected" : ""}>T20I (50 Nations)</option>
             </select>
           </div>
           <div class="field">
             <label>Country</label>
             <select id="recCountrySel">
-              <option value="ALL" ${cFilter === "ALL" ? "selected" : ""}>All 25 Countries</option>
+              <option value="ALL" ${cFilter === "ALL" ? "selected" : ""}>All ${state.countries.length} Countries</option>
               ${state.countries.map((c) => `<option value="${c.code}" ${cFilter === c.code ? "selected" : ""}>${c.name} (${c.code})</option>`).join("")}
             </select>
           </div>
         </div>
         <div class="table-wrap"><table><thead>${headHtml}</thead><tbody>${rowsHtml}</tbody></table></div>
       `;
+      bindGlobalFilters();
       box.querySelectorAll("#careerCatPills .pill").forEach((b) => {
         b.onclick = () => { state.activeCareerCat = b.dataset.cat; renderRecordsTab(); };
       });
@@ -2194,23 +2463,83 @@
       return;
     }
 
+    // -------------------- SUB-TAB 2: TEAM RECORDS (FILTERABLE BY TOURNAMENT & HOME/AWAY!) --------------------
     if (state.activeRecSubTab === "TEAMREC") {
       const fmt = state.activeTeamRecFmt || "ODI";
-      const cc = state.activeTeamRecCountry || "ABR";
+      const cc = state.activeTeamRecCountry || getUserCode();
       const cObj = state.countries.find((c) => c.code === cc) || state.countries[0];
-      const tr = ensureTeamRecordObj(cObj, fmt);
+      let tr;
+
+      if (!isFiltered) {
+        tr = ensureTeamRecordObj(cObj, fmt);
+      } else {
+        tr = {
+          highestTotal: "0/0", highestTotalVal: 0, highestTotalOpp: "-",
+          lowestTotal: "-", lowestTotalVal: 9999, lowestTotalOpp: "-",
+          highestChase: "-", highestChaseVal: 0, highestChaseOpp: "-",
+          lowestDefend: "-", lowestDefendVal: 9999, lowestDefendOpp: "-",
+          highPowerplay: 0, highMiddle: 0, highDeath: 0,
+          homeWins: 0, awayWins: 0,
+          hugeRunWin: "-", hugeRunWinVal: 0, hugeWktWin: "-", hugeWktWinVal: 0,
+          hugeBallsSpare: "-", hugeBallsSpareVal: 0, lowestMarginWin: "-", lowestMarginWinVal: 9999,
+          partnerships: { 1:{runs:0,pair:"-",opp:"-"},2:{runs:0,pair:"-",opp:"-"},3:{runs:0,pair:"-",opp:"-"},4:{runs:0,pair:"-",opp:"-"},5:{runs:0,pair:"-",opp:"-"},6:{runs:0,pair:"-",opp:"-"},7:{runs:0,pair:"-",opp:"-"},8:{runs:0,pair:"-",opp:"-"},9:{runs:0,pair:"-",opp:"-"},10:{runs:0,pair:"-",opp:"-"} }
+        };
+        ledger.forEach((m) => {
+          if (!matchPassesGlobalFilters(m, compFilter, compFilter === "ACL" ? "ALL" : fmt)) return;
+          if (m.teamA !== cc && m.teamB !== cc) return;
+          const isHome = m.hostCountry === cc;
+          if (venueSplit === "HOME" && !isHome) return;
+          if (venueSplit === "AWAY" && isHome) return;
+
+          (m.innings || []).forEach((inn) => {
+            if (inn.teamCode !== cc) return;
+            const opp = inn.bowlTeamCode || (m.teamA === cc ? m.teamB : m.teamA);
+            if (inn.runs > tr.highestTotalVal) { tr.highestTotalVal = inn.runs; tr.highestTotal = `${inn.runs}/${inn.wickets}${inn.declared ? "d" : ""}`; tr.highestTotalOpp = opp; }
+            if (inn.wickets >= 10 && inn.runs < tr.lowestTotalVal) { tr.lowestTotalVal = inn.runs; tr.lowestTotal = `${inn.runs}/${inn.wickets}`; tr.lowestTotalOpp = opp; }
+            const pr = inn.phaseRuns || {};
+            if ((pr.pp || 0) > tr.highPowerplay) tr.highPowerplay = pr.pp;
+            if ((pr.mid || 0) > tr.highMiddle) tr.highMiddle = pr.mid;
+            if ((pr.death || 0) > tr.highDeath) tr.highDeath = pr.death;
+            (inn.partnerships || []).forEach((ps) => {
+              const wk = String(ps.w);
+              if (tr.partnerships[wk] && ps.r > tr.partnerships[wk].runs) tr.partnerships[wk] = { runs: ps.r, pair: ps.p, opp };
+            });
+          });
+          if (m.winnerCode === cc) {
+            if (isHome) tr.homeWins++; else tr.awayWins++;
+            const lastI = m.innings[m.innings.length - 1];
+            const prevI = m.innings.length >= 2 ? m.innings[m.innings.length - 2] : null;
+            if (lastI && lastI.teamCode === cc && lastI.target !== null && lastI.runs >= lastI.target) {
+              if (lastI.runs > tr.highestChaseVal) { tr.highestChaseVal = lastI.runs; tr.highestChase = `${lastI.runs}/${lastI.wickets}`; tr.highestChaseOpp = lastI.bowlTeamCode; }
+              const wm = 10 - lastI.wickets;
+              if (wm > tr.hugeWktWinVal) { tr.hugeWktWinVal = wm; tr.hugeWktWin = `${wm} wkts vs ${lastI.bowlTeamCode}`; }
+              if (wm < tr.lowestMarginWinVal) { tr.lowestMarginWinVal = wm; tr.lowestMarginWin = `${wm} wkt${wm > 1 ? "s" : ""} vs ${lastI.bowlTeamCode}`; }
+              if (m.format !== "TEST") {
+                const bs = Math.max(0, (lastI.maxBalls || 0) - (lastI.balls || 0));
+                if (bs > tr.hugeBallsSpareVal) { tr.hugeBallsSpareVal = bs; tr.hugeBallsSpare = `${bs} balls vs ${lastI.bowlTeamCode}`; }
+              }
+            } else if (lastI && prevI) {
+              const defT = m.format === "TEST" ? (lastI.target ? lastI.target - 1 : prevI.runs) : prevI.runs;
+              if (defT > 0 && defT < tr.lowestDefendVal) { tr.lowestDefendVal = defT; tr.lowestDefend = String(defT); tr.lowestDefendOpp = lastI.teamCode; }
+              const rm = Math.max(1, defT - lastI.runs);
+              if (rm > tr.hugeRunWinVal) { tr.hugeRunWinVal = rm; tr.hugeRunWin = `${rm} runs vs ${lastI.teamCode}`; }
+              if (rm < tr.lowestMarginWinVal) { tr.lowestMarginWinVal = rm; tr.lowestMarginWin = `${rm} run${rm > 1 ? "s" : ""} vs ${lastI.teamCode}`; }
+            }
+          }
+        });
+      }
       const pOrd = (w) => w === 1 ? "1st" : w === 2 ? "2nd" : w === 3 ? "3rd" : (w + "th");
 
-      box.innerHTML = `
+      box.innerHTML = globalFilterHTML + `
         <div class="form-grid">
           <div class="field">
-            <label>Team (ABRISTAN starts at 0 · Opponents Real Baseline)</label>
+            <label>Team</label>
             <select id="trecCountrySel">
               ${state.countries.map((c) => `<option value="${c.code}" ${cc === c.code ? "selected" : ""}>${c.name} (${c.code})</option>`).join("")}
             </select>
           </div>
           <div class="field">
-            <label>Format (Separate Records per Format)</label>
+            <label>Format</label>
             <select id="trecFmtSel">
               <option value="TEST" ${fmt === "TEST" ? "selected" : ""}>TEST Team Records</option>
               <option value="ODI" ${fmt === "ODI" ? "selected" : ""}>ODI Team Records</option>
@@ -2219,17 +2548,16 @@
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-          ${flagOf(cObj.code)} <b style="font-size:0.95rem;">${cObj.name} — ${fmt} Official Team Records</b>
-          ${cObj.code === "ABR" ? '<span class="fmt-pill-tag T20I">Starts at 0 · Live Updated</span>' : (tr.isBaseline ? '<span class="muted" style="font-size:0.68rem;">(Historical Baseline + Live Matches)</span>' : '')}
+          ${flagOf(cObj.code)} <b style="font-size:0.95rem;">${cObj.name} — ${fmt} Team Records</b>
         </div>
         <div class="trec-grid">
           <div class="trec-box"><div class="trec-lbl">Highest Score</div><div class="trec-val">${tr.highestTotal}</div><div class="trec-sub">vs ${tr.highestTotalOpp}</div></div>
           <div class="trec-box"><div class="trec-lbl">Lowest Score</div><div class="trec-val">${tr.lowestTotal}</div><div class="trec-sub">vs ${tr.lowestTotalOpp}</div></div>
           <div class="trec-box"><div class="trec-lbl">Highest Run Chase</div><div class="trec-val">${tr.highestChase}</div><div class="trec-sub">vs ${tr.highestChaseOpp}</div></div>
           <div class="trec-box"><div class="trec-lbl">Lowest Score Defended</div><div class="trec-val">${tr.lowestDefend}</div><div class="trec-sub">vs ${tr.lowestDefendOpp}</div></div>
-          <div class="trec-box"><div class="trec-lbl">Highest Powerplay Runs</div><div class="trec-val">${tr.highPowerplay}</div><div class="trec-sub">${fmt === "TEST" ? "Session 1" : fmt === "T20I" ? "Overs 1-6" : "Overs 1-10"}</div></div>
-          <div class="trec-box"><div class="trec-lbl">Highest Middle Overs</div><div class="trec-val">${tr.highMiddle}</div><div class="trec-sub">${fmt === "TEST" ? "Session 2" : fmt === "T20I" ? "Overs 7-15" : "Overs 11-40"}</div></div>
-          <div class="trec-box"><div class="trec-lbl">Highest Death Overs</div><div class="trec-val">${tr.highDeath}</div><div class="trec-sub">${fmt === "TEST" ? "Session 3" : fmt === "T20I" ? "Overs 16-20" : "Overs 41-50"}</div></div>
+          <div class="trec-box"><div class="trec-lbl">Highest Powerplay</div><div class="trec-val">${tr.highPowerplay}</div><div class="trec-sub">${fmt === "TEST" ? "Session 1" : fmt === "T20I" ? "Ov 1-6" : "Ov 1-10"}</div></div>
+          <div class="trec-box"><div class="trec-lbl">Highest Middle Overs</div><div class="trec-val">${tr.highMiddle}</div><div class="trec-sub">${fmt === "TEST" ? "Session 2" : fmt === "T20I" ? "Ov 7-15" : "Ov 11-40"}</div></div>
+          <div class="trec-box"><div class="trec-lbl">Highest Death Overs</div><div class="trec-val">${tr.highDeath}</div><div class="trec-sub">${fmt === "TEST" ? "Session 3" : fmt === "T20I" ? "Ov 16-20" : "Ov 41-50"}</div></div>
           <div class="trec-box"><div class="trec-lbl">Most Wins (Home)</div><div class="trec-val green">${tr.homeWins}</div><div class="trec-sub">Home Venues</div></div>
           <div class="trec-box"><div class="trec-lbl">Most Wins (Away)</div><div class="trec-val blue">${tr.awayWins}</div><div class="trec-sub">Foreign Tours</div></div>
           <div class="trec-box"><div class="trec-lbl">Huge Win (By Runs)</div><div class="trec-val">${tr.hugeRunWin}</div><div class="trec-sub">Biggest Run Margin</div></div>
@@ -2250,20 +2578,90 @@
           </table>
         </div>
       `;
+      bindGlobalFilters();
       document.getElementById("trecCountrySel").onchange = (e) => { state.activeTeamRecCountry = e.target.value; renderRecordsTab(); };
       document.getElementById("trecFmtSel").onchange = (e) => { state.activeTeamRecFmt = e.target.value; renderRecordsTab(); };
       return;
     }
 
+    // -------------------- SUB-TAB 3: HEAD-TO-HEAD (FILTERABLE!) --------------------
     if (state.activeRecSubTab === "H2H") {
-      const entries = Object.values(state.h2h);
-      box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Format</th><th>Matchup</th><th>Played</th><th>Team 1 Wins</th><th>Team 2 Wins</th><th>Draw/Tie</th></tr></thead><tbody>${entries.length ? entries.map((h) => `<tr><td><b>${h.format}</b></td><td>${flagOf(h.team1)} ${h.team1} vs ${flagOf(h.team2)} ${h.team2}</td><td>${h.p}</td><td>${h.team1}: <b>${h.w1}</b></td><td>${h.team2}: <b>${h.w2}</b></td><td>${h.d}</td></tr>`).join("") : `<tr><td colspan="6" class="muted">Play international or tournament matches to build Head-to-Head records.</td></tr>`}</tbody></table></div>`;
-    } else if (state.activeRecSubTab === "STADIUMS") {
-      const played = [...state.stadiums].sort((a, b) => b.records.matches - a.records.matches);
-      box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Stadium</th><th>City</th><th>Country</th><th>Matches</th><th>Highest Total</th><th>Top Scorer</th></tr></thead><tbody>${played.slice(0, 40).map((s) => `<tr><td><b>${s.name}</b></td><td>${s.city}</td><td>${flagOf(s.countryCode)} ${s.countryCode}</td><td>${s.records.matches}</td><td>${s.records.highestTotal} (${s.records.highestTeam})</td><td>${s.records.topScorer}</td></tr>`).join("")}</tbody></table></div>`;
-    } else {
-      box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Format</th><th>Match</th><th>Venue</th><th>Result</th></tr></thead><tbody>${state.history.length ? state.history.map((h) => `<tr><td><b>${h.format}</b></td><td>${h.match}</td><td>${h.venue}</td><td>${h.result}</td></tr>`).join("") : `<tr><td colspan="4" class="muted">No international matches recorded yet.</td></tr>`}</tbody></table></div>`;
+      let entries = [];
+      if (!isFiltered) {
+        entries = Object.values(state.h2h);
+      } else {
+        const uCode = getUserCode();
+        const hMap = {};
+        ledger.forEach((m) => {
+          if (!matchPassesGlobalFilters(m, compFilter, "ALL")) return;
+          if (venueSplit === "HOME" && m.hostCountry !== uCode) return;
+          if (venueSplit === "AWAY" && m.hostCountry === uCode) return;
+          const [k1, k2] = [m.teamA, m.teamB].sort();
+          const hk = `${k1}_${k2}_${m.format}`;
+          if (!hMap[hk]) hMap[hk] = { team1: k1, team2: k2, format: m.format, p: 0, w1: 0, w2: 0, d: 0 };
+          hMap[hk].p++;
+          if (!m.winnerCode) hMap[hk].d++;
+          else if (m.winnerCode === k1) hMap[hk].w1++;
+          else hMap[hk].w2++;
+        });
+        entries = Object.values(hMap);
+      }
+      box.innerHTML = globalFilterHTML + `<div class="table-wrap"><table><thead><tr><th>Format</th><th>Matchup</th><th>Played</th><th>Team 1 Wins</th><th>Team 2 Wins</th><th>Draw/Tie</th></tr></thead><tbody>${entries.length ? entries.map((h) => `<tr><td><b>${h.format}</b></td><td>${flagOf(h.team1)} ${h.team1} vs ${flagOf(h.team2)} ${h.team2}</td><td>${h.p}</td><td>${h.team1}: <b>${h.w1}</b></td><td>${h.team2}: <b>${h.w2}</b></td><td>${h.d}</td></tr>`).join("") : `<tr><td colspan="6" class="muted">Is Tournament / Home-Away filter me koi Head-to-Head record nahi hai.</td></tr>`}</tbody></table></div>`;
+      bindGlobalFilters();
+      return;
     }
+
+    // -------------------- SUB-TAB 4: STADIUM RECORDS (FILTERABLE!) --------------------
+    if (state.activeRecSubTab === "STADIUMS") {
+      const uCode = getUserCode();
+      let list = [];
+      if (!isFiltered) {
+        list = [...state.stadiums].sort((a, b) => b.records.matches - a.records.matches).slice(0, 50);
+      } else {
+        const sMap = {};
+        ledger.forEach((m) => {
+          if (!matchPassesGlobalFilters(m, compFilter, "ALL")) return;
+          if (venueSplit === "HOME" && m.hostCountry !== uCode) return;
+          if (venueSplit === "AWAY" && m.hostCountry === uCode) return;
+          const sid = m.stadiumId || m.stadiumName;
+          if (!sMap[sid]) sMap[sid] = { name: m.stadiumName, city: m.stadiumCity, countryCode: m.hostCountry, records: { matches: 0, highestTotal: "0/0", highestTeam: "-", topScorer: "-" }, _hi: 0, _tb: 0 };
+          const sr = sMap[sid];
+          sr.records.matches++;
+          (m.innings || []).forEach((inn) => {
+            if (inn.runs > sr._hi) { sr._hi = inn.runs; sr.records.highestTotal = `${inn.runs}/${inn.wickets}`; sr.records.highestTeam = inn.teamCode; }
+            (inn.batters || []).forEach((b) => { if (b.r > sr._tb) { sr._tb = b.r; sr.records.topScorer = `${b.name} (${b.r})`; } });
+          });
+        });
+        list = Object.values(sMap).sort((a, b) => b.records.matches - a.records.matches);
+      }
+      box.innerHTML = globalFilterHTML + `<div class="table-wrap"><table><thead><tr><th>Stadium</th><th>City</th><th>Country</th><th>Matches</th><th>Highest Total</th><th>Top Scorer</th></tr></thead><tbody>${list.length ? list.map((s) => `<tr><td><b>${s.name}</b></td><td>${s.city}</td><td>${flagOf(s.countryCode)} ${s.countryCode}</td><td>${s.records.matches}</td><td>${s.records.highestTotal} (${s.records.highestTeam})</td><td>${s.records.topScorer}</td></tr>`).join("") : `<tr><td colspan="6" class="muted">Is filter me koi stadium records nahi hain.</td></tr>`}</tbody></table></div>`;
+      bindGlobalFilters();
+      return;
+    }
+
+    // -------------------- SUB-TAB 5: MATCH HISTORY (FILTERABLE!) --------------------
+    const uCode = getUserCode();
+    const filteredHist = (state.history || []).filter((h) => {
+      if (compFilter !== "ALL") {
+        if (compFilter.startsWith("SERNAME:")) {
+          if (h.compName !== compFilter.slice(8)) return false;
+        } else if ((h.compKey || "QUICK") !== compFilter) {
+          return false;
+        }
+      }
+      if (venueSplit !== "ALL") {
+        let hc = h.hostCountry || "";
+        if (!hc && h.venue) {
+          const foundSt = state.stadiums.find((s) => h.venue.includes(s.name));
+          if (foundSt) hc = foundSt.countryCode;
+        }
+        if (venueSplit === "HOME" && hc !== uCode) return false;
+        if (venueSplit === "AWAY" && hc === uCode) return false;
+      }
+      return true;
+    });
+    box.innerHTML = globalFilterHTML + `<div class="table-wrap"><table><thead><tr><th>Format</th><th>Tournament</th><th>Match</th><th>Venue</th><th>Result</th></tr></thead><tbody>${filteredHist.length ? filteredHist.map((h) => `<tr><td><b>${h.format}</b></td><td class="muted">${h.compName || "International"}</td><td>${h.match}</td><td>${h.venue}</td><td>${h.result}</td></tr>`).join("") : `<tr><td colspan="5" class="muted">Is Tournament / Home-Away filter me koi match history nahi hai.</td></tr>`}</tbody></table></div>`;
+    bindGlobalFilters();
   }
 
   // ==================== TAB 8: CLEAN SQUAD LIST (PERMANENT LOCKED BATTING ORDER + TEAM NET PRACTICE — ZERO PHOTOS) ====================
@@ -2607,10 +3005,10 @@
         const f = e.target.files[0]; if (!f) return;
         await DB.save(key, await DB.readFile(f));
         showToast(`${slot.label} saved!`);
-        renderKitsTab(); updateHeader();
+        renderKitsTab(); updateHeader(true);
       };
       const del = card.querySelector("[data-del]");
-      if (del) del.onclick = async () => { await DB.remove(key); renderKitsTab(); updateHeader(); };
+      if (del) del.onclick = async () => { await DB.remove(key); renderKitsTab(); updateHeader(true); };
       gGrid.appendChild(card);
     }
 
@@ -2689,14 +3087,10 @@
 
   // ==================== EVENT BINDINGS ====================
   document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.onclick = () => {
-      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById(btn.dataset.tab).classList.add("active");
-    };
+    btn.onclick = () => switchTab(btn.dataset.tab);
   });
 
+  document.getElementById("matchFormat").onchange = renderMatchCentreTab;
   document.getElementById("matchHostCountry").onchange = renderMatchCentreTab;
   document.querySelectorAll("#tournamentHubPills .pill").forEach((b) => {
     b.onclick = () => { state.activeTournamentTab = b.dataset.cup; saveState(); renderWorldCupTab(); };
@@ -2760,7 +3154,7 @@
     const venues = hostVenues.length ? hostVenues : state.stadiums.slice(0, 5);
     const list = wc.stage === "SUPER_12" ? wc.super12 : wc.groups;
     if (HQ.TournamentsSeries) {
-      const cnt = HQ.TournamentsSeries.simOtherMatchesOnly(list, wc.format, venues, state, getPlayingXI, recordInternationalResult);
+      const cnt = HQ.TournamentsSeries.simOtherMatchesOnly(list, wc.format, venues, state, getPlayingXI, recordInternationalResult, { compKey: "ODIWC", compName: "ICC ODI World Cup" });
       if (list.every((g) => g.fixtures.every((f) => f.played))) advanceWorldCup();
       else { saveState(); renderAll(); showToast(`${cnt} AI matches simulated! Ab apne ABRISTAN matches Play Live karein.`); }
     }
@@ -3072,17 +3466,17 @@
 
   document.getElementById("btnExportBackup").onclick = async () => {
     const assets = DB.getAllLightAssets ? await DB.getAllLightAssets() : await DB.getAll();
-    const blob = new Blob([JSON.stringify({ version: "1.01.22", state, assets })], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ version: "1.01.23", state, assets })], { type: "application/json" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.22_backup.json"; a.click();
-    showToast("Lightweight v1.01.22 backup downloaded!");
+    a.href = URL.createObjectURL(blob); a.download = "abristan_cricket_hq_v1.01.23_backup.json"; a.click();
+    showToast("Lightweight v1.01.23 backup downloaded!");
   };
   document.getElementById("importBackupInput").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const data = JSON.parse(await f.text());
     if (data.state) { state = applyRosterSync(normalizeStatePlayers({ ...getDefaultState(), ...data.state }), false); storageHydrated = true; saveState(true); }
     if (data.assets) { for (const [k, v] of Object.entries(data.assets)) await DB.save(k, v); }
-    renderAll(); showToast("Backup restored!");
+    updateHeader(true); renderAll(); showToast("Backup restored!");
   };
 
   function renderMilestonesTab() {
@@ -3245,16 +3639,8 @@
   function renderAll() {
     if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
     safeRun(updateHeader);
-    safeRun(renderHQTab);
-    safeRun(renderSeriesTabWrapper);
-    safeRun(renderWorldCupTab);
-    safeRun(renderACLTab);
-    safeRun(renderRankingsTab);
-    safeRun(renderRecordsTab);
-    safeRun(renderMilestonesTab);
-    safeRun(renderPlayersTab);
-    safeRun(renderKitsTab);
-    safeRun(renderStadiumsTab);
+    ["tab-hq","tab-match","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums"].forEach((id) => dirtyTabs.add(id));
+    renderSingleTab(activeTabId || "tab-hq");
   }
 
   // ==================== GITHUB CLOUD SYNC MODAL (v12) ====================

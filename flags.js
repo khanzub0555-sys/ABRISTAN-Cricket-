@@ -1,4 +1,4 @@
-// File: flags.js (v1.01.16 — Lightweight Offline SVG Flags & Broadcast Team Colors — No Emblems)
+// File: flags.js (v1.01.23 — Lightweight Offline SVG Flags & Broadcast Team Colors — No Emblems)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -33,7 +33,32 @@ window.AbristanHQ = window.AbristanHQ || {};
     ACL3: { primary: "#6d1424", secondary: "#9f1239", accent: "#fbbf24", text: "#ffffff" },
     ACL4: { primary: "#334155", secondary: "#475569", accent: "#38bdf8", text: "#ffffff" },
     ACL5: { primary: "#4c1d95", secondary: "#6d28d9", accent: "#facc15", text: "#ffffff" },
-    ACL6: { primary: "#0f766e", secondary: "#0d9488", accent: "#fef08a", text: "#ffffff" }
+    ACL6: { primary: "#0f766e", secondary: "#0d9488", accent: "#fef08a", text: "#ffffff" },
+    JER: { primary: "#b91c1c", secondary: "#dc2626", accent: "#facc15", text: "#ffffff" },
+    BER: { primary: "#991b1b", secondary: "#b91c1c", accent: "#38bdf8", text: "#ffffff" },
+    ITA: { primary: "#1d4ed8", secondary: "#1e40af", accent: "#16a34a", text: "#ffffff" },
+    MAS: { primary: "#1e3a8a", secondary: "#b91c1c", accent: "#facc15", text: "#ffffff" },
+    KUW: { primary: "#15803d", secondary: "#166534", accent: "#dc2626", text: "#ffffff" },
+    SGP: { primary: "#dc2626", secondary: "#b91c1c", accent: "#ffffff", text: "#ffffff" },
+    QAT: { primary: "#7f1d38", secondary: "#581c2e", accent: "#ffffff", text: "#ffffff" },
+    KSA: { primary: "#065f46", secondary: "#047857", accent: "#ffffff", text: "#ffffff" },
+    BAH: { primary: "#b91c1c", secondary: "#991b1b", accent: "#ffffff", text: "#ffffff" },
+    THA: { primary: "#1e3a8a", secondary: "#b91c1c", accent: "#ffffff", text: "#ffffff" },
+    JPN: { primary: "#1e3a8a", secondary: "#1e40af", accent: "#dc2626", text: "#ffffff" },
+    GER: { primary: "#1f2937", secondary: "#b91c1c", accent: "#facc15", text: "#ffffff" },
+    ESP: { primary: "#b91c1c", secondary: "#991b1b", accent: "#facc15", text: "#ffffff" },
+    DEN: { primary: "#b91c1c", secondary: "#991b1b", accent: "#ffffff", text: "#ffffff" },
+    AUT: { primary: "#b91c1c", secondary: "#991b1b", accent: "#ffffff", text: "#ffffff" },
+    NGA: { primary: "#15803d", secondary: "#166534", accent: "#ffffff", text: "#ffffff" },
+    TAN: { primary: "#0284c7", secondary: "#15803d", accent: "#facc15", text: "#ffffff" },
+    RWA: { primary: "#0284c7", secondary: "#15803d", accent: "#facc15", text: "#ffffff" },
+    GHA: { primary: "#b91c1c", secondary: "#15803d", accent: "#facc15", text: "#ffffff" },
+    BWA: { primary: "#0284c7", secondary: "#0369a1", accent: "#111827", text: "#ffffff" },
+    CAY: { primary: "#1e3a8a", secondary: "#1d4ed8", accent: "#dc2626", text: "#ffffff" },
+    ARG: { primary: "#0284c7", secondary: "#38bdf8", accent: "#facc15", text: "#ffffff" },
+    BRA: { primary: "#15803d", secondary: "#166534", accent: "#facc15", text: "#ffffff" },
+    VAN: { primary: "#15803d", secondary: "#b91c1c", accent: "#facc15", text: "#ffffff" },
+    FIJ: { primary: "#0284c7", secondary: "#0369a1", accent: "#dc2626", text: "#ffffff" }
   };
 
   function makeSvgDataUrl(body) {
@@ -72,7 +97,32 @@ window.AbristanHQ = window.AbristanHQ || {};
     ACL3: '<rect width="60" height="60" fill="#6d1424"/><rect y="24" width="60" height="12" fill="#fbbf24"/><text x="30" y="34" font-size="11" font-weight="bold" text-anchor="middle" fill="#09111d">PR</text>',
     ACL4: '<rect width="60" height="60" fill="#334155"/><rect y="24" width="60" height="12" fill="#38bdf8"/><text x="30" y="34" font-size="11" font-weight="bold" text-anchor="middle" fill="#09111d">KH</text>',
     ACL5: '<rect width="60" height="60" fill="#4c1d95"/><rect y="24" width="60" height="12" fill="#facc15"/><text x="30" y="34" font-size="11" font-weight="bold" text-anchor="middle" fill="#09111d">AN</text>',
-    ACL6: '<rect width="60" height="60" fill="#0f766e"/><rect y="24" width="60" height="12" fill="#fef08a"/><text x="30" y="34" font-size="11" font-weight="bold" text-anchor="middle" fill="#09111d">ZN</text>'
+    ACL6: '<rect width="60" height="60" fill="#0f766e"/><rect y="24" width="60" height="12" fill="#fef08a"/><text x="30" y="34" font-size="11" font-weight="bold" text-anchor="middle" fill="#09111d">ZN</text>',
+    JER: '<rect width="60" height="60" fill="#ffffff"/><path d="M0 0L60 60M60 0L0 60" stroke="#cf142b" stroke-width="10"/><circle cx="30" cy="14" r="5" fill="#facc15"/>',
+    BER: '<rect width="60" height="60" fill="#cf142b"/><rect width="28" height="24" fill="#012169"/><path d="M0 0L28 24M28 0L0 24" stroke="#fff" stroke-width="3.5"/><path d="M14 0V24M0 12H28" stroke="#cf142b" stroke-width="3"/><circle cx="44" cy="36" r="8" fill="#fff" stroke="#16a34a" stroke-width="2"/>',
+    ITA: '<rect width="20" height="60" fill="#009246"/><rect x="20" width="20" height="60" fill="#ffffff"/><rect x="40" width="20" height="60" fill="#ce2b37"/>',
+    MAS: '<rect width="60" height="60" fill="#fff"/><rect y="0" width="60" height="6" fill="#cc0001"/><rect y="12" width="60" height="6" fill="#cc0001"/><rect y="24" width="60" height="6" fill="#cc0001"/><rect y="36" width="60" height="6" fill="#cc0001"/><rect y="48" width="60" height="6" fill="#cc0001"/><rect width="30" height="30" fill="#010066"/><circle cx="14" cy="15" r="7" fill="#ffcc00"/><circle cx="17" cy="15" r="5.5" fill="#010066"/>',
+    KUW: '<rect width="60" height="20" fill="#007a3d"/><rect y="20" width="60" height="20" fill="#ffffff"/><rect y="40" width="60" height="20" fill="#ce1126"/><polygon points="0,0 18,18 18,42 0,60" fill="#000000"/>',
+    SGP: '<rect width="60" height="30" fill="#ef3340"/><rect y="30" width="60" height="30" fill="#ffffff"/><circle cx="18" cy="15" r="7" fill="#fff"/><circle cx="21" cy="15" r="6" fill="#ef3340"/><circle cx="26" cy="15" r="2" fill="#fff"/>',
+    QAT: '<rect width="60" height="60" fill="#8d1b3d"/><polygon points="0,0 20,0 26,6 20,12 26,18 20,24 26,30 20,36 26,42 20,48 26,54 20,60 0,60" fill="#ffffff"/>',
+    KSA: '<rect width="60" height="60" fill="#006c35"/><rect x="12" y="24" width="36" height="5" rx="2" fill="#ffffff"/><rect x="16" y="34" width="28" height="3" rx="1" fill="#ffffff"/>',
+    BAH: '<rect width="60" height="60" fill="#ce1126"/><polygon points="0,0 18,0 26,10 18,20 26,30 18,40 26,50 18,60 0,60" fill="#ffffff"/>',
+    THA: '<rect width="60" height="10" fill="#a51931"/><rect y="10" width="60" height="10" fill="#ffffff"/><rect y="20" width="60" height="20" fill="#2d2a4a"/><rect y="40" width="60" height="10" fill="#ffffff"/><rect y="50" width="60" height="10" fill="#a51931"/>',
+    JPN: '<rect width="60" height="60" fill="#ffffff"/><circle cx="30" cy="30" r="14" fill="#bc002d"/>',
+    GER: '<rect width="60" height="20" fill="#000000"/><rect y="20" width="60" height="20" fill="#dd0000"/><rect y="40" width="60" height="20" fill="#ffce00"/>',
+    ESP: '<rect width="60" height="15" fill="#aa151b"/><rect y="15" width="60" height="30" fill="#f1bf00"/><rect y="45" width="60" height="15" fill="#aa151b"/><circle cx="22" cy="30" r="5.5" fill="#aa151b"/>',
+    DEN: '<rect width="60" height="60" fill="#c60c30"/><path d="M22 0V60M0 30H60" stroke="#ffffff" stroke-width="9"/>',
+    AUT: '<rect width="60" height="20" fill="#ed2939"/><rect y="20" width="60" height="20" fill="#ffffff"/><rect y="40" width="60" height="20" fill="#ed2939"/>',
+    NGA: '<rect width="20" height="60" fill="#008751"/><rect x="20" width="20" height="60" fill="#ffffff"/><rect x="40" width="20" height="60" fill="#008751"/>',
+    TAN: '<polygon points="0,0 60,0 0,60" fill="#1eb53a"/><polygon points="60,0 60,60 0,60" fill="#00a3dd"/><path d="M0 60L60 0" stroke="#fcd116" stroke-width="15"/><path d="M0 60L60 0" stroke="#000000" stroke-width="9"/>',
+    RWA: '<rect width="60" height="30" fill="#00a1de"/><rect y="30" width="60" height="15" fill="#fad201"/><rect y="45" width="60" height="15" fill="#20603d"/><circle cx="44" cy="14" r="6" fill="#fad201"/>',
+    GHA: '<rect width="60" height="20" fill="#ce1126"/><rect y="20" width="60" height="20" fill="#fcd116"/><rect y="40" width="60" height="20" fill="#006b3f"/><polygon points="30,22 33,31 38,31 34,35 35,40 30,37 25,40 26,35 22,31 27,31" fill="#000000"/>',
+    BWA: '<rect width="60" height="60" fill="#75aadb"/><rect y="20" width="60" height="20" fill="#ffffff"/><rect y="23" width="60" height="14" fill="#000000"/>',
+    CAY: '<rect width="60" height="60" fill="#00247d"/><rect width="28" height="24" fill="#012169"/><path d="M0 0L28 24M28 0L0 24" stroke="#fff" stroke-width="3.5"/><path d="M14 0V24M0 12H28" stroke="#cf142b" stroke-width="3"/><circle cx="44" cy="36" r="7.5" fill="#facc15" stroke="#15803d" stroke-width="2"/>',
+    ARG: '<rect width="60" height="20" fill="#74acdf"/><rect y="20" width="60" height="20" fill="#ffffff"/><rect y="40" width="60" height="20" fill="#74acdf"/><circle cx="30" cy="30" r="6.5" fill="#f6b40e"/>',
+    BRA: '<rect width="60" height="60" fill="#009c3b"/><polygon points="30,8 54,30 30,52 6,30" fill="#ffdf00"/><circle cx="30" cy="30" r="10" fill="#002776"/>',
+    VAN: '<rect width="60" height="30" fill="#d21034"/><rect y="30" width="60" height="30" fill="#009543"/><polygon points="0,0 26,30 0,60" fill="#000000"/><path d="M0 0L26 30H60M0 60L26 30" fill="none" stroke="#fdce12" stroke-width="5"/>',
+    FIJ: '<rect width="60" height="60" fill="#68bfe5"/><rect width="28" height="24" fill="#012169"/><path d="M0 0L28 24M28 0L0 24" stroke="#fff" stroke-width="3.5"/><path d="M14 0V24M0 12H28" stroke="#cf142b" stroke-width="3"/><rect x="38" y="28" width="12" height="16" rx="3" fill="#ffffff" stroke="#cf142b" stroke-width="2"/>'
   };
 
   const CACHE = {};

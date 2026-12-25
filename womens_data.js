@@ -1,4 +1,4 @@
-// File: womens_data.js (v1.01.17 — Women's International Cricket Universe: ABRISTAN Women Starts Empty [0 Players, 0 Ratings], 24 Real Opponent Women's Squads)
+// File: womens_data.js (v1.01.23 — Women's International Cricket Universe: ABRISTAN Women Starts Empty [0 Players, 0 Ratings], 24 Real Opponent Women's Squads)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -86,7 +86,7 @@ window.AbristanHQ = window.AbristanHQ || {};
   function buildWomensCountryList() {
     const baseCountries = JSON.parse(JSON.stringify(HQ.DEFAULT_COUNTRIES || []));
     return baseCountries.map((c) => {
-      const wr = WOMENS_RATINGS[c.code] || { TEST: 35, ODI: 45, T20I: 175 };
+      const wr = WOMENS_RATINGS[c.code] || { TEST: (c.eligibleFormats && c.eligibleFormats.TEST ? 35 : 0), ODI: (c.eligibleFormats && c.eligibleFormats.ODI ? 45 : 0), T20I: (c.ratings && c.ratings.T20I ? Math.max(120, c.ratings.T20I - 8) : 145) };
       c.ratings = { ...wr };
       if (c.code === "ABR") {
         c.tier = "Women's Newcomer (Unranked)";

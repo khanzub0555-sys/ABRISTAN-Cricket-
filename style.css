@@ -21,7 +21,7 @@ header {
   border-bottom: 1px solid var(--border);
   padding: 11px 14px;
   position: sticky; top: 0; z-index: 50;
-  backdrop-filter: blur(10px);
+  /* removed blur for 60fps mobile */
 }
 .header-inner { max-width: 1180px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .brand-wrap { display: flex; align-items: center; gap: 10px; }
@@ -166,7 +166,7 @@ tr.elim-row { border-left: 3px solid var(--red); opacity: 0.72; }
 .bottom-nav {
   position: fixed; bottom: 0; left: 0; right: 0;
   background: rgba(8, 18, 34, 0.98); border-top: 1px solid var(--border);
-  display: flex; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; z-index: 60; backdrop-filter: blur(10px);
+  display: flex; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; z-index: 60; /* removed blur for 60fps mobile */
 }
 @media (min-width: 720px) { .bottom-nav { display: grid; grid-template-columns: repeat(11, 1fr); overflow-x: visible; } body { padding-bottom: 64px; } }
 .nav-btn {
@@ -2280,4 +2280,74 @@ body.match-arena-open {
   .brand p { display: none; }
   .bottom-nav .nav-btn { padding: 6px 5px; font-size: 0.64rem; }
   body { padding-bottom: 46px; }
+}
+
+
+/* v1.01.23: Zero-Scroll Bowling & Batting Pinned Action Dock + 2x2 Compact Dropdowns + Global Record Filters */
+.lc-col {
+  overflow: hidden !important;
+  padding: 5px 6px !important;
+  gap: 3px !important;
+}
+.lc-col-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+.lc-action-dock {
+  flex-shrink: 0;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  background: #081529;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.lc-dd-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.lc-dd-grid-2 .lc-dd-group { min-width: 0; }
+.lc-dd-grid-2 select { padding: 3px 4px !important; font-size: 0.65rem !important; }
+.lc-player-mini.compact { padding: 3px 5px !important; gap: 5px !important; }
+.lc-avatar.sm { width: 24px !important; height: 24px !important; border-radius: 50%; object-fit: cover; }
+.lc-synergy-box.compact { padding: 2px 6px !important; font-size: 0.60rem !important; cursor: pointer; }
+.lc-syn-info {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 13px; height: 13px; border-radius: 50%;
+  background: rgba(255,255,255,0.16); font-size: 0.56rem; font-weight: 900;
+}
+.lc-autosim-box { margin-top: 2px !important; padding: 3px 4px !important; }
+.lc-autosim-row { gap: 3px !important; }
+.lc-autosim-row select.lc-spd-sel { flex: 0 0 48px !important; }
+.lc-autosim-row .btn-sm { padding: 3px 6px !important; font-size: 0.66rem !important; }
+
+.rec-global-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 9px 10px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(15, 61, 122, 0.32), rgba(7, 19, 37, 0.95));
+  border: 1px solid rgba(234, 179, 8, 0.42);
+}
+@media (max-width: 540px) {
+  .rec-global-filters { grid-template-columns: 1fr; }
+}
+
+/* v1.01.23 Performance Optimizations: GPU Timing Cursor + Paint Containment */
+.lc-timing-cursor, .net-timing-cursor {
+  will-change: transform;
+}
+.card {
+  contain: layout style;
+}
+.lc-col, .lc-center-col {
+  contain: layout style;
 }

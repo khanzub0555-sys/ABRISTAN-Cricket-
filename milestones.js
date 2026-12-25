@@ -1,4 +1,4 @@
-// File: milestones.js (v1.01.21 — Dedicated Milestones Tab: Achievements, Fastest & Elite Clubs, Wins vs Teams, Most POTM & Most POTT)
+// File: milestones.js (v1.01.23 — Dedicated Milestones Tab: Achievements, Fastest & Elite Clubs, Wins vs Teams, Most POTM & Most POTT)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -8,7 +8,9 @@ window.AbristanHQ = window.AbristanHQ || {};
   let activeClubKey = "FASTEST";
   let activeStreakCat = "ALL";       // "ALL" | "WICKETS" | "FOURS" | "SIXES" | "MAIDENS" | "FIFTIES" | "HUNDREDS"      // "FASTEST" | "FOURS" | "SIXES" | "WICKETS" | "FIFTIES" | "HUNDREDS" | "WINS"
   let activeFmt = "ALL";             // "ALL" | "TEST" | "ODI" | "T20I"
-  let activeCountry = "USER";        // "USER" (Controlled Team) | "ALL" (All 25) | specific code
+  let activeCountry = "USER";        // "USER" (Controlled Team) | "ALL" (All 50) | specific code
+  let activeComp = "ALL";            // "ALL" | "ODIWC" | "T20WC" | "WTC" | "CHAMPIONS" | "OLYMPICS" | "ASSOCIATE" | "SERIES" | "QUICK" | "ACL"
+  let activeVenue = "ALL";           // "ALL" | "HOME" | "AWAY"
   let achFilter = "ALL";             // "ALL" | "UNLOCKED" | "LOCKED"
 
   function sumCareerField(p, fmt, field) {
@@ -41,7 +43,39 @@ window.AbristanHQ = window.AbristanHQ || {};
     return best;
   }
 
-  function computeTeamWinsMap(state, teamCode, fmtFilter) {
+  function ledgerMatchFilter(m, fmtFilter, compFilter) {
+    if (!m) return false;
+    if (fmtFilter && fmtFilter !== "ALL" && m.format !== fmtFilter) return false;
+    if (compFilter && compFilter !== "ALL") {
+      if (compFilter.startsWith("SERNAME:")) return m.compName === compFilter.slice(8);
+      return m.compKey === compFilter;
+    }
+    return true;
+  }
+
+  function computeTeamWinsMap(state, teamCode, fmtFilter, compFilter, venueSplit) {
+    const useLedger = (compFilter && compFilter !== "ALL") || (venueSplit && venueSplit !== "ALL");
+    if (useLedger) {
+      const map = {};
+      (state.countries || []).forEach((c) => {
+        if (c.code === teamCode) return;
+        map[c.code] = { code: c.code, name: c.name, p: 0, w: 0, l: 0, d: 0 };
+      });
+      (state.matchLedger || []).forEach((m) => {
+        if (!ledgerMatchFilter(m, fmtFilter, compFilter)) return;
+        if (m.teamA !== teamCode && m.teamB !== teamCode) return;
+        const isHome = m.hostCountry === teamCode;
+        if (venueSplit === "HOME" && !isHome) return;
+        if (venueSplit === "AWAY" && isHome) return;
+        const opp = m.teamA === teamCode ? m.teamB : m.teamA;
+        if (!map[opp]) map[opp] = { code: opp, name: opp, p: 0, w: 0, l: 0, d: 0 };
+        map[opp].p++;
+        if (!m.winnerCode) map[opp].d++;
+        else if (m.winnerCode === teamCode) map[opp].w++;
+        else map[opp].l++;
+      });
+      return Object.values(map).sort((a, b) => b.w - a.w || b.p - a.p || a.name.localeCompare(b.name));
+    }
     const map = {};
     (state.countries || []).forEach((c) => {
       if (c.code === teamCode) return;
@@ -211,20 +245,76 @@ window.AbristanHQ = window.AbristanHQ || {};
     // ==================== SUB-TAB 2: FASTEST & ELITE CLUBS ====================
     if (activeSubTab === "CLUBS") {
       const targetCC = activeCountry === "USER" ? userCode : activeCountry;
-      const allPlayers = targetCC === "ALL"
+      let allPlayers = targetCC === "ALL"
         ? Object.values(state.playersByCountry || {}).flat()
         : ((state.playersByCountry && state.playersByCountry[targetCC]) || []);
+      if (activeComp !== "ALL" || activeVenue !== "ALL") {
+        const pAgg = {};
+        const mkAgg = (id, name, cc) => {
+          const k = (id || name) + "_" + cc;
+          if (!pAgg[k]) {
+            pAgg[k] = {
+              id: id || name, fullName: name, countryCode: cc, _m: new Set(),
+              career: {
+                TEST: { matches: 0, runs: 0, fours: 0, sixes: 0, wickets: 0, fifties: 0, hundreds: 0, fastest50Balls: 0, fastest100Balls: 0, innsTo1000: 0, matchesTo50W: 0 },
+                ODI:  { matches: 0, runs: 0, fours: 0, sixes: 0, wickets: 0, fifties: 0, hundreds: 0, fastest50Balls: 0, fastest100Balls: 0, innsTo1000: 0, matchesTo50W: 0 },
+                T20I: { matches: 0, runs: 0, fours: 0, sixes: 0, wickets: 0, fifties: 0, hundreds: 0, fastest50Balls: 0, fastest100Balls: 0, innsTo1000: 0, matchesTo50W: 0 }
+              }
+            };
+          }
+          return pAgg[k];
+        };
+        const vOk = (cc, hc) => activeVenue === "ALL" ? true : (activeVenue === "HOME" ? cc === hc : cc !== hc);
+        (state.matchLedger || []).forEach((m) => {
+          if (!ledgerMatchFilter(m, activeFmt, activeComp)) return;
+          const fKey = (m.format === "TEST" || m.format === "ODI" || m.format === "T20I") ? m.format : "T20I";
+          (m.innings || []).forEach((inn) => {
+            if ((targetCC === "ALL" || inn.teamCode === targetCC) && vOk(inn.teamCode, m.hostCountry)) {
+              (inn.batters || []).forEach((b) => {
+                const pa = mkAgg(b.id, b.name, inn.teamCode);
+                const c = pa.career[fKey];
+                if (!pa._m.has(m.id + "_" + fKey)) { pa._m.add(m.id + "_" + fKey); c.matches++; }
+                c.runs += (b.r || 0); c.fours += (b.f || 0); c.sixes += (b.s || 0);
+                if ((b.r || 0) >= 100) c.hundreds++; else if ((b.r || 0) >= 50) c.fifties++;
+                if ((b.b50 || 0) > 0 && (!c.fastest50Balls || b.b50 < c.fastest50Balls)) c.fastest50Balls = b.b50;
+                if ((b.b100 || 0) > 0 && (!c.fastest100Balls || b.b100 < c.fastest100Balls)) c.fastest100Balls = b.b100;
+              });
+            }
+            if ((targetCC === "ALL" || inn.bowlTeamCode === targetCC) && vOk(inn.bowlTeamCode, m.hostCountry)) {
+              (inn.bowlers || []).forEach((bw) => {
+                const pa = mkAgg(bw.id, bw.name, inn.bowlTeamCode);
+                const c = pa.career[fKey];
+                if (!pa._m.has(m.id + "_" + fKey)) { pa._m.add(m.id + "_" + fKey); c.matches++; }
+                c.wickets += (bw.w || 0);
+              });
+            }
+          });
+        });
+        allPlayers = Object.values(pAgg);
+      }
 
+      const compOptsHtml = [
+        ["ALL", "All Tournaments & Series"],
+        ["ODIWC", "ODI World Cup"], ["T20WC", "T20 World Cup"], ["WTC", "World Test Championship"],
+        ["CHAMPIONS", "Champions Trophy"], ["OLYMPICS", "Olympics Games"], ["ASSOCIATE", "Associate Cup"],
+        ["SERIES", "Bilateral & Multi Series"], ["QUICK", "Quick International"], ["ACL", "ACL T10"]
+      ].map(([k, l]) => '<option value="' + k + '"' + (activeComp === k ? " selected" : "") + '>' + l + '</option>').join("");
       const filterBar = '<div class="form-grid">'
+        + '<div class="field"><label>Tournament</label><select id="msCompSel">' + compOptsHtml + '</select></div>'
+        + '<div class="field"><label>Home / Away</label><select id="msVenueSel">'
+        + '<option value="ALL"' + (activeVenue === "ALL" ? " selected" : "") + '>All (Home + Away)</option>'
+        + '<option value="HOME"' + (activeVenue === "HOME" ? " selected" : "") + '>Home Only</option>'
+        + '<option value="AWAY"' + (activeVenue === "AWAY" ? " selected" : "") + '>Away Only</option>'
+        + '</select></div>'
         + '<div class="field"><label>Format</label><select id="msFmtSel">'
-        + '<option value="ALL"' + (activeFmt === "ALL" ? " selected" : "") + '>All Formats Combined</option>'
+        + '<option value="ALL"' + (activeFmt === "ALL" ? " selected" : "") + '>All Formats</option>'
         + '<option value="TEST"' + (activeFmt === "TEST" ? " selected" : "") + '>TEST</option>'
         + '<option value="ODI"' + (activeFmt === "ODI" ? " selected" : "") + '>ODI</option>'
         + '<option value="T20I"' + (activeFmt === "T20I" ? " selected" : "") + '>T20I</option>'
         + '</select></div>'
         + '<div class="field"><label>Team Scope</label><select id="msCountrySel">'
         + '<option value="USER"' + (activeCountry === "USER" ? " selected" : "") + '>' + userCountry.name + ' Only</option>'
-        + '<option value="ALL"' + (activeCountry === "ALL" ? " selected" : "") + '>All 25 Countries</option>'
+        + '<option value="ALL"' + (activeCountry === "ALL" ? " selected" : "") + '>All ' + (state.countries || []).length + ' Countries</option>'
         + (state.countries || []).map((c) => '<option value="' + c.code + '"' + (activeCountry === c.code ? " selected" : "") + '>' + c.name + ' (' + c.code + ')</option>').join("")
         + '</select></div></div>';
 
@@ -301,7 +391,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (activeSubTab === "AWARDS") {
       const targetCC = activeCountry === "USER" || activeCountry === "ALL" ? userCode : activeCountry;
       const targetObj = (state.countries || []).find((c) => c.code === targetCC) || userCountry;
-      const oppBreakdown = computeTeamWinsMap(state, targetCC, activeFmt);
+      const oppBreakdown = computeTeamWinsMap(state, targetCC, activeFmt, activeComp, activeVenue);
       const totP = oppBreakdown.reduce((s, r) => s + r.p, 0);
       const totW = oppBreakdown.reduce((s, r) => s + r.w, 0);
       const totL = oppBreakdown.reduce((s, r) => s + r.l, 0);
@@ -315,6 +405,15 @@ window.AbristanHQ = window.AbristanHQ || {};
         + '<div class="section-title"><span>' + flagOf(targetCC) + ' ' + targetObj.name + ' — Wins Against Each Team (Kis Team ke Against Kitne Jeete)</span>'
         + '<span class="gold" style="font-size:0.74rem;">Total: ' + totP + 'P · <b class="green">' + totW + 'W</b> · ' + totL + 'L · ' + totD + 'D</span></div>'
         + '<div class="form-grid">'
+        + '<div class="field"><label>Tournament</label><select id="msCompSel">'
+        + [["ALL", "All Tournaments & Series"], ["ODIWC", "ODI World Cup"], ["T20WC", "T20 World Cup"], ["WTC", "World Test Championship"], ["CHAMPIONS", "Champions Trophy"], ["OLYMPICS", "Olympics Games"], ["ASSOCIATE", "Associate Cup"], ["SERIES", "Bilateral & Multi Series"], ["QUICK", "Quick International"]]
+          .map(([k, l]) => '<option value="' + k + '"' + (activeComp === k ? " selected" : "") + '>' + l + '</option>').join("")
+        + '</select></div>'
+        + '<div class="field"><label>Home / Away</label><select id="msVenueSel">'
+        + '<option value="ALL"' + (activeVenue === "ALL" ? " selected" : "") + '>All (Home + Away)</option>'
+        + '<option value="HOME"' + (activeVenue === "HOME" ? " selected" : "") + '>Home Only</option>'
+        + '<option value="AWAY"' + (activeVenue === "AWAY" ? " selected" : "") + '>Away Only</option>'
+        + '</select></div>'
         + '<div class="field"><label>Format</label><select id="msFmtSel">'
         + '<option value="ALL"' + (activeFmt === "ALL" ? " selected" : "") + '>All Formats Combined</option>'
         + '<option value="TEST"' + (activeFmt === "TEST" ? " selected" : "") + '>TEST</option>'
@@ -361,7 +460,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         + '</select></div>'
         + '<div class="field"><label>Team Scope</label><select id="msCountrySel">'
         + '<option value="USER"' + (activeCountry === "USER" ? " selected" : "") + '>' + userCountry.name + ' Only</option>'
-        + '<option value="ALL"' + (activeCountry === "ALL" ? " selected" : "") + '>All 25 Countries</option>'
+        + '<option value="ALL"' + (activeCountry === "ALL" ? " selected" : "") + '>All 50 Countries</option>'
         + (state.countries || []).map((c) => '<option value="' + c.code + '"' + (activeCountry === c.code ? " selected" : "") + '>' + c.name + ' (' + c.code + ')</option>').join("")
         + '</select></div></div>';
 
@@ -465,6 +564,10 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (fSel) fSel.onchange = (e) => { activeFmt = e.target.value; rerender(); };
     const cSel = document.getElementById("msCountrySel");
     if (cSel) cSel.onchange = (e) => { activeCountry = e.target.value; rerender(); };
+    const cmpSel = document.getElementById("msCompSel");
+    if (cmpSel) cmpSel.onchange = (e) => { activeComp = e.target.value; rerender(); };
+    const vSel = document.getElementById("msVenueSel");
+    if (vSel) vSel.onchange = (e) => { activeVenue = e.target.value; rerender(); };
   }
 
   window.AbristanHQ.Milestones = {

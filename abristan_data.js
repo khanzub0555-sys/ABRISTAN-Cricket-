@@ -1,6 +1,6 @@
-// File: abristan_data.js (v1.01.16 — 7 Lightweight Slots, Real Opponent Baselines, ABR=0, 6-Team ACL, Pre-Sorted 23 Squad)
+// File: abristan_data.js (v1.01.23 — 7 Lightweight Slots, Real Opponent Baselines, ABR=0, 6-Team ACL, Pre-Sorted 23 Squad)
 window.AbristanHQ = window.AbristanHQ || {};
-window.AbristanHQ.APP_VERSION = "1.01.16";
+window.AbristanHQ.APP_VERSION = "1.01.23";
 window.AbristanHQ.FORMATS = ["TEST", "ODI", "T20I"];
 window.AbristanHQ.GLOBAL_SLOTS = [
   { key: "flag", label: "National Flag (Used Everywhere)" },
@@ -24,3 +24,192 @@ window.AbristanHQ.getBowlingGroup = function (styleName) {
   const found = window.AbristanHQ.BOWLING_SUBCATEGORIES.find((x) => x.id === styleName);
   return found ? found.group : 'NONE';
 };
+
+// ==================== v1.01.23: 50-NATION FORMAT TIERS (15 TEST · 30 ODI · 50 T20I) ====================
+(function () {
+  const HQ = window.AbristanHQ;
+  const TEST_15_SET = new Set(["ABR", "IND", "AUS", "RSA", "ENG", "NZL", "PAK", "SRL", "WIN", "BAN", "AFG", "IRE", "ZIM", "NED", "SCO"]);
+  const ODI_30_EXTRA = [
+    { code: "JER", name: "Jersey",   odi: 50, t20: 175, cities: [["St Saviour", "Grainville Cricket Ground"], ["St Martin", "Farmers Field"], ["St Clement", "FB Fields"]], names: ["Charles Perchard", "Jonty Jenner", "Harrison Carlyon", "Nick Greenwood", "Asa Tribe", "Jake Dunford", "Julius Sumerauer", "Benjamin Ward", "Dominic Blampied", "Elliot Miles", "Rhys Palmer", "Zak Tribe", "Josh Lawrenson", "Patrick Gouge", "Toby Britton"] },
+    { code: "BER", name: "Bermuda",  odi: 48, t20: 173, cities: [["Hamilton", "National Sports Centre"], ["St George's", "Wellington Oval"], ["Somerset", "Somerset Cricket Club"]], names: ["Delray Rawlins", "Kamau Leverock", "Terryn Fray", "Tre Manders", "Onias Bascome", "Sinclair Smith", "Dominic Sabir", "Derrick Brangman", "Zeko Burgess", "Chare Smith", "Allan Douglas", "Jarryd Richardson", "Macai Simmons", "Cejay Outerbridge", "Jonte Smith"] },
+    { code: "ITA", name: "Italy",    odi: 47, t20: 172, cities: [["Rome", "Roma Capannelle Ground"], ["Milan", "Milan Cricket Club"], ["Bologna", "Rastignano Oval"]], names: ["Gareth Berg", "Marcus Campopiano", "Anthony Mosca", "Justin Mosca", "Wayne Madsen", "Harry Manenti", "Ben Manenti", "Gian-Piero Meade", "Grant Stewart", "Jaspreet Singh", "Crishan Kalugamage", "Stefano Di Bartolomeo", "Damith Kosala", "Emilio Gay", "Joe Burns"] },
+    { code: "MAS", name: "Malaysia", odi: 46, t20: 171, cities: [["Kuala Lumpur", "Bayuemas Oval"], ["Bangi", "UKM-YSD Cricket Oval"], ["Kuala Lumpur", "Kinrara Academy Oval"]], names: ["Ahmad Faiz", "Virandeep Singh", "Syed Aziz", "Zubaidi Zulkifle", "Muhamad Syahadat", "Sharvin Muniandy", "Ainool Hafizs", "Vijay Unni", "Pavandeep Singh", "Rizwan Haider", "Khizar Hayat", "Muhammad Amir", "Syazrul Idrus", "Fitri Sham", "Rajkumar Rajendran"] },
+    { code: "KUW", name: "Kuwait",   odi: 45, t20: 170, cities: [["Sulaibiya", "Sulaibiya Cricket Ground"], ["Kuwait City", "Al Jahra Oval"], ["Ahmadi", "KOC Cricket Ground"]], names: ["Mohammed Aslam", "Ravija Sandaruwan", "Meet Bhavsar", "Usman Patel", "Adnan Idrees", "Bilal Tahir", "Clinto Anto", "Shiraz Khan", "Yasin Patel", "Sayed Monib", "Mohamed Shafeeq", "Ilyas Ahmed", "Nimish Lathief", "Nawaf Ahmed", "Parvindar Kumar"] }
+  ];
+  const T20_ONLY_20 = [
+    { code: "SGP", name: "Singapore",      t20: 168, cities: [["Singapore", "Indian Association Ground"], ["Kallang", "National Stadium Oval"]], names: ["Manpreet Singh", "Aritra Dutta", "Surendran Chandramohan", "Rohan Rangarajan", "Janak Prakash", "Amartya Kaul", "Avi Dixit", "Vinoth Baskaran", "Anantha Krishna", "Akshay Puri", "Ramesh Kalimuthu", "Harsha Bharadwaj", "Pranav Sudarshan", "Raoul Sharma", "Sidhant Srikanth"] },
+    { code: "QAT", name: "Qatar",          t20: 166, cities: [["Doha", "West End Park Stadium"], ["Al Khor", "Asian Town Cricket Ground"]], names: ["Muhammad Tanveer", "Kamran Khan", "Imal Liyanage", "Saqlain Arshad", "Mohammed Rizlan", "Ikramullah Khan", "Muhammad Murad", "Amir Farooq", "Bukhar Illikkal", "Himanshu Rathod", "Mirza Mohammed Baig", "Shakkir Kassim", "Mohammed Nadeem", "Gayan Munaweera", "Owais Ahmed"] },
+    { code: "KSA", name: "Saudi Arabia",   t20: 164, cities: [["Riyadh", "Riyadh Cricket Complex"], ["Jeddah", "Jeddah Oval"]], names: ["Hisham Shaikh", "Abdul Waheed", "Faisal Khan", "Manan Ali", "Zain Ul Abidin", "Waji Ul Hassan", "Usman Najeeb", "Ishtiaq Ahmad", "Atif-Ur-Rehman", "Usman Khalid", "Saud Syed", "Zuhair Muhammad", "Kashif Abbas", "Ahmad Raza", "Sidharth Sankar"] },
+    { code: "BAH", name: "Bahrain",        t20: 162, cities: [["Isa Town", "Bahrain National Cricket Ground"], ["Manama", "Awali Oval"]], names: ["Haider Butt", "Sohail Ahmed", "Umer Toor", "Ahmer Bin Nasir", "Imran Ali", "Sathaiya Veerapathiran", "Sarfaraz Ali", "Rizwan Butt", "Ali Dawood", "Abdul Majid", "Junaid Aziz", "Shahbaz Badar", "Sachin Kumar", "Asif Ali", "Fiaz Ahmed"] },
+    { code: "THA", name: "Thailand",       t20: 160, cities: [["Bangkok", "Terdthai Cricket Ground"], ["Chiang Mai", "Gymkhana Club"]], names: ["Austin Lazarus", "Chaloemwong Chatphaisan", "Akshaykumar Yadav", "Jandre Coetzee", "Satarut Rungrueang", "Nopphon Senamontree", "Sorawat Desungnoen", "Kamron Senamontree", "Sarawut Maliwan", "Mukesh Thakur", "Narawit Nuntarach", "Yodsak Saranonnakkun", "Chanchai Pengkumta", "Phanuphong Thongsa", "Nitish Salekar"] },
+    { code: "JPN", name: "Japan",          t20: 158, cities: [["Sano", "Sano International Cricket Ground"], ["Tokyo", "Fuji Cricket Oval"]], names: ["Kendel Kadowaki-Fleming", "Lachlan Yamamoto-Lake", "Sabaorish Ravichandran", "Ibrahim Takahashi", "Declan Suzuki", "Koji Abe", "Wataru Miyauchi", "Makoto Taniyama", "Reo Sakurano-Thomas", "Charles Hinze", "Piyush Kumbhare", "Kazuma Kato-Stafford", "Shogo Kimura", "Ryan Drake", "Benjamin Ito-Davis"] },
+    { code: "GER", name: "Germany",        t20: 156, cities: [["Krefeld", "Bayer Uerdingen Ground"], ["Berlin", "Maifeld Cricket Oval"]], names: ["Venkatraman Ganesan", "Michael Richardson", "Harmanjot Singh", "Joshua van Heerden", "Faisal Mubashir", "Muslim Yar", "Dieter Klein", "Ghulam Ahmadi", "Elam Bharathi", "Sahir Naqash", "Sachin Mandy", "Dylan Blignaut", "Zahid Zadran", "Sajid Liaqat", "Mussadiq Ahmed"] },
+    { code: "ESP", name: "Spain",          t20: 155, cities: [["Cartagena", "La Manga Club Ground"], ["Barcelona", "Montjuic Oval"]], names: ["Christian Munoz-Mills", "Daniel Doyle-Calle", "Hamza Dar", "Muhammad Ihsan", "Yasir Ali", "Lorne Burns", "Awais Ahmed", "Atif Mehmood", "Raja Adeel", "Charlie Rumistrzewicz", "Muhammad Atif", "Shafat Ali Syed", "Alec Davidson-Soler", "Babar Khan", "Sebastian Hughes-Pinan"] },
+    { code: "DEN", name: "Denmark",        t20: 153, cities: [["Brondby", "Svanholm Park"], ["Aarhus", "Ishoj Cricket Ground"]], names: ["Hamid Shah", "Taranjit Bharaj", "Saif Ahmad", "Nicolaj Laegsgaard", "Surya Anand", "Shangeev Thanikaithasan", "Musa Shaheen", "Oliver Hald", "Saud Munir", "Abdullah Mahmood", "Eshan Karimi", "Toqeer Ahmad", "Delawar Khan", "Jonas Henriksen", "Magnus Kristensen"] },
+    { code: "AUT", name: "Austria",        t20: 151, cities: [["Lower Austria", "Seebarn Cricket Ground"], ["Vienna", "Velden Oval"]], names: ["Razmal Shigiwal", "Iqbal Hossain", "Mirza Ahsan", "Mark Simpson-Parker", "Aqib Iqbal", "Karanbir Singh", "Armaan Randhawa", "Mehar Cheema", "Abdullah Akbarjan", "Sahel Zadran", "Amit Nathwani", "Jaweed Sadran", "Umair Tariq", "Baseer Khan", "Imran Asif"] },
+    { code: "NGA", name: "Nigeria",        t20: 150, cities: [["Lagos", "Tafawa Balewa Square Oval"], ["Abuja", "Moshood Abiola Oval"]], names: ["Sylvester Okpe", "Sulaimon Runsewe", "Ashmit Shreshta", "Daniel Ajekun", "Isaac Danladi", "Ademola Onikoyi", "Sesan Adedeji", "Isaac Okpe", "Prosper Useni", "Peter Aho", "Ridwan Abdulkareem", "Chiemelie Udekwe", "Mohameed Taiwo", "Vincent Adewoye", "Joshua Asia"] },
+    { code: "TAN", name: "Tanzania",       t20: 148, cities: [["Dar es Salaam", "Gymkhana Club Ground"], ["Arusha", "TCA Oval"]], names: ["Abhik Patwa", "Ivan Selemani", "Amal Rajeevan", "Omary Kitunda", "Kassim Nassoro", "SanjayKumar Thakor", "Akhil Anil", "Salum Jumbe", "Yalinde Nkanya", "Ally Kimote", "Harsheed Chohan", "Mohamed Issa", "Jitin Singh", "Laksh Bakrania", "Khalidy Juma"] },
+    { code: "RWA", name: "Rwanda",         t20: 146, cities: [["Kigali", "Gahanga International Stadium"], ["Kigali", "IPRC Cricket Ground"]], names: ["Clinton Rubagumya", "Orchide Tuyisenge", "Didier Ndikubwimana", "Oscar Manishimwe", "Eric Dusingizimana", "Wilson Niyitanga", "Martin Akayezu", "Zappy Bimenyimana", "Kevin Irakoze", "Emile Rukiriza", "Muhammad Nadir", "Hamza Khan", "Ignace Ntirenganya", "Yves Cyusa", "Eric Kubwimana"] },
+    { code: "GHA", name: "Ghana",          t20: 144, cities: [["Accra", "Achimota Oval A"], ["Kumasi", "Achimota Oval B"]], names: ["Obed Harvey", "Rexford Bakum", "James Vifah", "Richmond Baaleri", "Samson Awiah", "Daniel Anefie", "Joseph Theodore", "Kofi Bagabena", "Godfred Bakiweyem", "Kelvin Awala", "Michael Aboagye", "Syed Aqeel Israr", "Lee Nyarko", "Vincent Ateak", "Aziz Sualley"] },
+    { code: "BWA", name: "Botswana",       t20: 142, cities: [["Gaborone", "BCA Oval 1"], ["Gaborone", "BCA Oval 2"]], names: ["Karabo Motlhanka", "Vinoo Balakrishnan", "Reginald Nehonde", "Tharindu Perera", "Thatayaone Tshose", "Valentine Mbazo", "Dhruv Maisuria", "Mmoloki Mooketsi", "Katlo Piet", "Boemo Kgosiemang", "Losika Makgale", "Michael Badenhorst", "Monroux Kasselman", "Ameer Saiyed", "Boteng Maphosa"] },
+    { code: "CAY", name: "Cayman Islands", t20: 140, cities: [["George Town", "Jimmy Powell Oval"], ["West Bay", "Smith Road Oval"]], names: ["Ramon Sealy", "Sacha De Alwis", "Akshay Naidoo", "Jermaine Baker", "Conroy Wright", "Troy Taylor", "Alistair Ifill", "Alessandro Morris", "Adrian Wright", "Sam Foster", "Brian Corbin", "Paul Manning", "Demar Johnson", "Romeo Dunka", "Kevon Bazil"] },
+    { code: "ARG", name: "Argentina",      t20: 138, cities: [["Buenos Aires", "St Albans Club"], ["Hurlingham", "Hurlingham Club Ground"]], names: ["Pedro Baron", "Alejandro Ferguson", "Ramiro Escobar", "Alan Kirschbaum", "Tomas Rossi", "Agustin Husain", "Hernan Fennell", "Santiago Duggan", "Lucas Rossi", "Manuel Iturbe", "Agustin Rivero", "Bruno Angeletti", "Guido Angeletti", "Lautaro Musiani", "Oliver Burton"] },
+    { code: "BRA", name: "Brazil",         t20: 136, cities: [["Pocos de Caldas", "Sao Fernando Polo Club"], ["Brasilia", "Brasilia Cricket Oval"]], names: ["Greigor Caisley", "Yasar Haroon", "Muhammad Saleem", "Kafeel Ahmad", "William Maximo", "Michel Assuncao", "Luiz Muller", "Lucas Maximo", "Gabriel Oliveira", "Richard Avery", "Chrystian Machado", "Iuri Simao", "Kauai Oliveira", "Nickolas Bertus", "Felipe Azevedo"] },
+    { code: "VAN", name: "Vanuatu",        t20: 134, cities: [["Port Vila", "Independence Park"], ["Port Vila", "Kazaa Field"]], names: ["Joshua Rasu", "Nalin Nipiko", "Andrew Mansale", "Junior Kaltapau", "Jarryd Allan", "Ronald Tari", "Clement Tommy", "Simpson Obed", "Apolinaire Stephen", "Darren Wotu", "Tim Cutler", "Williamsing Nalisa", "Womejo Wotu", "Obed Yosef", "Kenny Tari"] },
+    { code: "FIJ", name: "Fiji",           t20: 132, cities: [["Suva", "Albert Park Ground 1"], ["Lautoka", "Albert Park Ground 2"]], names: ["Peni Vuniwaqa", "Noa Acawei", "Metuisela Beitaki", "Josaia Baleicikobia", "Siteri Tabuisulu", "Peni Dakainivanua", "Peni Kotoisuva", "Tevita Waqavakatoga", "Delaimatuku Maraiwai", "Viliame Manakitoga", "Sekove Ravoka", "Joeli Moala", "Cakacaka Veretaki", "Apete Sokovagone", "Seru Tupou"] }
+  ];
+
+  function mkBaselineTR(code, rating, fmt, names) {
+    const isT = fmt === "TEST", isO = fmt === "ODI";
+    const hi = isT ? 360 + rating : isO ? 260 + rating : 175 + Math.round(rating * 0.25);
+    const ch = Math.round(hi * 0.72);
+    const pships = {};
+    for (let w = 1; w <= 10; w++) {
+      pships[String(w)] = {
+        runs: Math.max(12, Math.round((isT ? 140 : isO ? 105 : 68) - w * (isT ? 10 : isO ? 8 : 5))),
+        pair: (names[(w - 1) % names.length] || (code + " Bat")) + " & " + (names[w % names.length] || (code + " Bat")),
+        opp: "Baseline"
+      };
+    }
+    return {
+      isBaseline: true,
+      highestTotal: hi + "/7", highestTotalVal: hi, highestTotalOpp: "Assoc",
+      lowestTotal: (isT ? 88 : isO ? 78 : 65) + "/10", lowestTotalVal: isT ? 88 : isO ? 78 : 65, lowestTotalOpp: "Assoc",
+      highestChase: ch + "/5", highestChaseVal: ch, highestChaseOpp: "Assoc",
+      lowestDefend: String(isT ? 155 : isO ? 162 : 122), lowestDefendVal: isT ? 155 : isO ? 162 : 122, lowestDefendOpp: "Assoc",
+      highPowerplay: isT ? 88 : isO ? 74 : 62, highMiddle: isT ? 98 : isO ? 138 : 82, highDeath: isT ? 90 : isO ? 82 : 58,
+      homeWins: isT ? 0 : isO ? 14 : 24, awayWins: isT ? 0 : isO ? 10 : 18,
+      hugeRunWin: (isO ? 110 : 68) + " runs", hugeRunWinVal: isO ? 110 : 68,
+      hugeWktWin: "8 wkts", hugeWktWinVal: 8,
+      hugeBallsSpare: (isO ? 110 : 48) + " balls", hugeBallsSpareVal: isO ? 110 : 48,
+      lowestMarginWin: "2 runs", lowestMarginWinVal: 2,
+      partnerships: pships
+    };
+  }
+
+  function mkNewNationSquad(code, regionName, names, skillBase, elig) {
+    const roles = ["Opening Batter", "Opening Batter", "Batter", "Batter", "Batter", "Wicketkeeper", "All-Rounder", "All-Rounder", "All-Rounder", "Bowler", "Bowler", "Bowler", "Bowler", "Bowler", "Bowler"];
+    const bStyles = ["None (Non-Bowler)", "None (Non-Bowler)", "None (Non-Bowler)", "None (Non-Bowler)", "None (Non-Bowler)", "None (Non-Bowler)", "Right Arm Fast Medium", "Right Arm Off Break", "Left Arm Orthodox", "Right Arm Fast", "Right Arm Fast Medium", "Left Arm Fast Medium", "Right Arm Leg Break", "Left Arm Orthodox", "Right Arm Fast Medium"];
+    return names.slice(0, 15).map((fullName, idx) => {
+      const role = roles[idx] || "Bowler";
+      const isBat = idx < 6, isAR = idx >= 6 && idx <= 8, isBwl = idx > 8;
+      const batSk = Math.min(84, Math.max(36, skillBase + (isBat ? 6 : isAR ? 2 : -18) - (idx % 4)));
+      const bwlSk = Math.min(84, Math.max(24, isBat ? 26 : (skillBase + (isBwl ? 6 : 2) - (idx % 4))));
+      const style = bStyles[idx] || "Right Arm Fast Medium";
+      const shots = {};
+      for (let k = 1; k <= 12; k++) shots[String(k)] = Math.min(90, Math.max(35, batSk + ((k + idx) % 5) - 2));
+      const grp = HQ.getBowlingGroup ? HQ.getBowlingGroup(style) : "NONE";
+      const bVars = {};
+      if (grp !== "NONE" && HQ.BOWLING_VARIATION_CATALOG && HQ.BOWLING_VARIATION_CATALOG[grp]) {
+        HQ.BOWLING_VARIATION_CATALOG[grp].variations.forEach((v) => { bVars[String(v.num)] = Math.min(90, Math.max(35, bwlSk + (v.num % 4) - 1)); });
+      }
+      const mkC = (fmt) => {
+        const m = fmt === "TEST" ? 0 : (fmt === "ODI" ? (elig.ODI ? 18 + (idx % 9) : 0) : (26 + (idx % 14)));
+        const r = m > 0 ? Math.round(m * (isBat ? 24 : isAR ? 16 : 6)) : 0;
+        const w = (m > 0 && !isBat) ? Math.round(m * (isBwl ? 1.15 : 0.75)) : 0;
+        return {
+          matches: m, innings: Math.max(0, m - 1), notOuts: Math.floor(m / 6), runs: r, hs: m > 0 ? Math.min(118, Math.round(batSk * 0.95)) : 0,
+          ballsFaced: Math.round(r * (fmt === "T20I" ? 0.85 : 1.15)), fours: Math.round(r * 0.09), sixes: Math.round(r * (fmt === "T20I" ? 0.04 : 0.015)),
+          fifties: Math.floor(r / 240), hundreds: Math.floor(r / 850),
+          bowlBalls: !isBat ? m * (fmt === "T20I" ? 20 : 40) : 0, maidens: !isBat ? Math.floor(m / 5) : 0,
+          runsConceded: !isBat ? Math.round(w * 26) : 0, wickets: w, bestW: w > 0 ? 4 : 0, bestR: w > 0 ? 28 : 0,
+          fourW: Math.floor(w / 18), fiveW: Math.floor(w / 45),
+          catches: Math.floor(m * 0.35), runOuts: Math.floor(m * 0.08),
+          wkCatches: idx === 5 ? Math.floor(m * 0.7) : 0, stumpings: idx === 5 ? Math.floor(m * 0.2) : 0,
+          batRatingPts: m > 0 ? Math.round(batSk * 4.5) : 0, bowlRatingPts: (m > 0 && !isBat) ? Math.round(bwlSk * 4.5) : 0,
+          arRatingPts: (m > 0 && isAR) ? Math.round((batSk + bwlSk) * 1.4) : 0,
+          potmAwards: Math.floor(m / 14), pottAwards: 0,
+          fastest50Balls: r >= 240 ? (fmt === "T20I" ? 26 : 42) + (idx % 10) : 0,
+          fastest100Balls: r >= 850 ? (fmt === "T20I" ? 54 : 84) + (idx % 12) : 0,
+          innsTo1000: r >= 1000 ? 34 + (idx % 10) : 0, matchesTo50W: w >= 50 ? 32 + (idx % 8) : 0
+        };
+      };
+      const parts = fullName.split(" ");
+      return {
+        id: code + String(idx + 1).padStart(2, "0"),
+        countryCode: code, fullName, age: 21 + (idx % 9),
+        jerseyName: parts[parts.length - 1].toUpperCase().slice(0, 14),
+        jerseyNumber: (idx * 5 + 3) % 98 + 1,
+        role, city: "", region: regionName,
+        battingHand: idx % 3 === 1 ? "LHB" : "RHB",
+        bowlingStyle: style, batSkill: batSk, bowlSkill: bwlSk,
+        confidence: 65, formScore: 55, form: "NORMAL", fatigue: 0, trainingSessions: 0,
+        shotSkills: shots, bowlVariations: bVars,
+        formats: { TEST: !!elig.TEST, ODI: !!elig.ODI, T20I: true },
+        xiByFormat: { TEST: !!elig.TEST && idx < 11, ODI: !!elig.ODI && idx < 11, T20I: idx < 11 },
+        captainByFormat: { TEST: idx === 0, ODI: idx === 0, T20I: idx === 0 },
+        vcByFormat: { TEST: idx === 1, ODI: idx === 1, T20I: idx === 1 },
+        orderByFormat: { TEST: idx + 1, ODI: idx + 1, T20I: idx + 1 },
+        inXI: idx < 11, isCaptain: idx === 0, isVC: idx === 1,
+        career: { TEST: mkC("TEST"), ODI: mkC("ODI"), T20I: mkC("T20I") }
+      };
+    });
+  }
+
+  // 1. Tag eligibleFormats on original 25 nations (15 TEST, 25 ODI, 25 T20I)
+  (HQ.DEFAULT_COUNTRIES || []).forEach((c) => {
+    c.eligibleFormats = { TEST: TEST_15_SET.has(c.code), ODI: true, T20I: true };
+  });
+
+  // 2. Append 5 ODI+T20I nations (#26-#30) -> brings ODI to 30
+  ODI_30_EXTRA.forEach((n) => {
+    const elig = { TEST: false, ODI: true, T20I: true };
+    HQ.DEFAULT_COUNTRIES.push({
+      code: n.code, name: n.name, isUserCountry: false, tier: "Associate (ODI)",
+      eligibleFormats: elig,
+      ratings: { TEST: 0, ODI: n.odi, T20I: n.t20 },
+      teamRecords: {
+        TEST: mkBaselineTR(n.code, 25, "TEST", n.names),
+        ODI: mkBaselineTR(n.code, n.odi, "ODI", n.names),
+        T20I: mkBaselineTR(n.code, n.t20, "T20I", n.names)
+      }
+    });
+    n.cities.forEach(([city, sName], si) => {
+      HQ.DEFAULT_STADIUMS.push({
+        id: "ST_" + n.code + "_0" + (si + 1), countryCode: n.code, region: n.name,
+        city, name: sName, rank: si === 0 ? 1 : null, capacity: si === 0 ? "25,000" : "15,000",
+        pitchSummary: "BAT 7 · PACE 6 · SPIN 6 · SWING 7",
+        pitch: { batting: 7, pace: 6, spin: 6, swing: 7, dew: 5 },
+        records: { matches: 0, highestTotal: "0/0", highestTeam: "-", topScorer: "-" }
+      });
+    });
+    HQ.DEFAULT_PLAYERS_BY_COUNTRY[n.code] = mkNewNationSquad(n.code, n.name, n.names, 66, elig);
+  });
+
+  // 3. Append 20 T20I-only nations (#31-#50) -> brings T20I to 50
+  T20_ONLY_20.forEach((n, ni) => {
+    const elig = { TEST: false, ODI: false, T20I: true };
+    HQ.DEFAULT_COUNTRIES.push({
+      code: n.code, name: n.name, isUserCountry: false, tier: "Associate (T20I)",
+      eligibleFormats: elig,
+      ratings: { TEST: 0, ODI: 0, T20I: n.t20 },
+      teamRecords: {
+        TEST: mkBaselineTR(n.code, 20, "TEST", n.names),
+        ODI: mkBaselineTR(n.code, 30, "ODI", n.names),
+        T20I: mkBaselineTR(n.code, n.t20, "T20I", n.names)
+      }
+    });
+    n.cities.forEach(([city, sName], si) => {
+      HQ.DEFAULT_STADIUMS.push({
+        id: "ST_" + n.code + "_0" + (si + 1), countryCode: n.code, region: n.name,
+        city, name: sName, rank: si === 0 ? 1 : null, capacity: si === 0 ? "18,000" : "10,000",
+        pitchSummary: "BAT 7 · PACE 6 · SPIN 6 · SWING 6",
+        pitch: { batting: 7, pace: 6, spin: 6, swing: 6, dew: 5 },
+        records: { matches: 0, highestTotal: "0/0", highestTeam: "-", topScorer: "-" }
+      });
+    });
+    HQ.DEFAULT_PLAYERS_BY_COUNTRY[n.code] = mkNewNationSquad(n.code, n.name, n.names, Math.max(58, 65 - Math.floor(ni / 4)), elig);
+  });
+
+  HQ.getCountriesForFormat = function (countries, fmt) {
+    const list = Array.isArray(countries) ? countries : (HQ.DEFAULT_COUNTRIES || []);
+    if (!fmt || fmt === "ALL" || fmt === "T20I") return list;
+    if (fmt === "TEST") {
+      return list.filter((c) => (c.eligibleFormats ? !!c.eligibleFormats.TEST : TEST_15_SET.has(c.code)));
+    }
+    if (fmt === "ODI") {
+      return list.filter((c) => (c.eligibleFormats ? !!c.eligibleFormats.ODI : true));
+    }
+    return list;
+  };
+})();

@@ -1,4 +1,4 @@
-// File: tournaments_series.js (v1.01.17 — HQ Board Office, 5-Tournament Hub, Series & Foreign Tour Offer Pact Studio)
+// File: tournaments_series.js (v1.01.23 — HQ Board Office, 5-Tournament Hub, Series & Foreign Tour Offer Pact Studio)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -55,6 +55,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       format: "ODI",
       prize1: 25,
       prize2: 10,
+      rrMode: "DOUBLE_RR_HA",
+      showAllBuilderRows: false,
       knockoutMode: "FINAL_ONLY",
       knockoutMatches: [],
       pactOpen: false,
@@ -284,6 +286,49 @@ window.AbristanHQ = window.AbristanHQ || {};
       };
     }
 
+    if (type === "WTC") {
+      const uCode = opts.userCode || "ABR";
+      const testEligible = HQ.getCountriesForFormat ? HQ.getCountriesForFormat(countries, "TEST") : countries.slice(0, 15);
+      const uObj = countries.find((c) => c.code === uCode);
+      const pool = [];
+      if (uObj) pool.push(uObj);
+      testEligible.forEach((c) => {
+        if (pool.length < 15 && !pool.some((x) => x.code === c.code)) pool.push(c);
+      });
+      const n = pool.length;
+      const table = pool.map((t) => ({
+        code: t.code, name: t.name, isUser: t.code === uCode,
+        p: 0, w: 0, l: 0, d: 0, pts: 0, maxPts: 0, pct: 0,
+        rf: 0, of: 0, ra: 0, oa: 0, nrr: 0
+      }));
+      const fixtures = [];
+      const offsets = [1, 2, 3];
+      offsets.forEach((off, legIdx) => {
+        for (let i = 0; i < n; i++) {
+          const homeT = pool[i];
+          const awayT = pool[(i + off) % n];
+          if (homeT.code === awayT.code) continue;
+          fixtures.push({
+            a: homeT.code, b: awayT.code,
+            homeCode: homeT.code,
+            round: "Cycle Round " + (legIdx + 1),
+            played: false, summary: "", winner: null, isDraw: false
+          });
+        }
+      });
+      return {
+        cupType: "WTC",
+        title: "ICC World Test Championship (15 Test Nations)",
+        format: "TEST",
+        hostCode: safeHost,
+        stage: "LEAGUE",
+        groups: [{ name: "WTC League Table (15 Teams · 6 Tests Each · Top 2 -> Final)", table, fixtures }],
+        knockouts: { final: null },
+        champion: null, runnerUp: null,
+        prize1: 75, prize2: 30
+      };
+    }
+
     const includeAbr = opts.includeAbr !== false;
     const sortedOdi = [...countries].sort((a, b) => b.ratings.ODI - a.ratings.ODI);
     const pool = [];
@@ -318,11 +363,14 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (!state.seriesBuilder) state.seriesBuilder = createDefaultBuilder(state);
     if (!state.tournaments) {
       state.tournaments = {
+        WTC: createCupState("WTC", state.countries, "ENG", { userCode: getUserCode(state) }),
         T20WC: createCupState("T20WC", state.countries, "ABR", {}),
         OLYMPICS: createCupState("OLYMPICS", state.countries, "ABR", {}),
         ASSOCIATE: createCupState("ASSOCIATE", state.countries, "ABR", { format: "ODI" }),
         CHAMPIONS: createCupState("CHAMPIONS", state.countries, "ABR", { includeAbr: true })
       };
+    } else if (!state.tournaments.WTC) {
+      state.tournaments.WTC = createCupState("WTC", state.countries, "ENG", { userCode: getUserCode(state) });
     }
     if (!Array.isArray(state.seriesAwards)) state.seriesAwards = [];
   }
@@ -674,7 +722,10 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     const validVenueIds = new Set(fallbackVenues.map((v) => v.id));
     b.matches.forEach((m, idx) => {
-      if (!validVenueIds.has(m.venueId)) {
+      if (b.opponents.length >= 2 && b.rrMode !== "SINGLE_RR") {
+        const hv = state.stadiums.filter((s) => s.countryCode === m.teamA);
+        if (hv.length && !hv.some((v) => v.id === m.venueId)) m.venueId = hv[idx % hv.length].id;
+      } else if (!validVenueIds.has(m.venueId)) {
         m.venueId = fallbackVenues[idx % fallbackVenues.length].id;
       }
     });
@@ -707,7 +758,9 @@ window.AbristanHQ = window.AbristanHQ || {};
     const hostName = state.countries.find((c) => c.code === hostCountryCode)?.name || hostCountryCode;
     const flagOf = (cc) => (HQ.Flags && cc && cc !== "TBA" ? HQ.Flags.flagImgHTML(cc, 15) : "");
 
-    const foreignOptions = state.countries.filter((c) => c.code !== uCode).map((c) => {
+    const fmtEligibleCountries = HQ.getCountriesForFormat ? HQ.getCountriesForFormat(state.countries, b.format) : state.countries;
+    const foreignEligible = fmtEligibleCountries.filter((c) => c.code !== uCode);
+    const foreignOptions = foreignEligible.map((c) => {
       return "<option value=\"" + c.code + "\">" + c.name + " (" + c.code + ")</option>";
     }).join("");
 
@@ -726,15 +779,26 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "</span>";
     }).join("");
 
-    const matchRowsHtml = b.matches.map((m, idx) => {
-      const venOpts = fallbackVenues.map((v) => {
+    const isDoubleHA = isMultiTeam && b.rrMode !== "SINGLE_RR";
+    const getVenuesForMatch = (m) => {
+      if (isDoubleHA && m && m.teamA) {
+        const hv = state.stadiums.filter((s) => s.countryCode === m.teamA);
+        if (hv.length) return hv;
+      }
+      return fallbackVenues;
+    };
+    const visibleLimit = b.showAllBuilderRows ? b.matches.length : Math.min(b.matches.length, 24);
+    const matchRowsHtml = b.matches.slice(0, visibleLimit).map((m, idx) => {
+      const rowVenues = getVenuesForMatch(m);
+      if (!rowVenues.some((v) => v.id === m.venueId)) m.venueId = rowVenues[0] ? rowVenues[0].id : m.venueId;
+      const venOpts = rowVenues.map((v) => {
         return "<option value=\"" + v.id + "\"" + (v.id === m.venueId ? " selected" : "") + ">" + v.name + " — " + v.city + "</option>";
       }).join("");
 
       let fixtureCell = "";
       if (isMultiTeam) {
-        const tOptsA = teamsPool.map((tc) => "<option value=\"" + tc + "\"" + (m.teamA === tc ? " selected" : "") + ">" + tc + "</option>").join("");
-        const tOptsB = teamsPool.map((tc) => "<option value=\"" + tc + "\"" + (m.teamB === tc ? " selected" : "") + ">" + tc + "</option>").join("");
+        const tOptsA = teamsPool.map((tc) => "<option value=\"" + tc + "\"" + (m.teamA === tc ? " selected" : "") + ">" + tc + (isDoubleHA ? " (H)" : "") + "</option>").join("");
+        const tOptsB = teamsPool.map((tc) => "<option value=\"" + tc + "\"" + (m.teamB === tc ? " selected" : "") + ">" + tc + (isDoubleHA ? " (A)" : "") + "</option>").join("");
         fixtureCell = "<div class=\"ser-pair-sel\"><select class=\"ser-ta\" data-idx=\"" + idx + "\">" + tOptsA + "</select>"
           + "<span class=\"muted\">vs</span><select class=\"ser-tb\" data-idx=\"" + idx + "\">" + tOptsB + "</select></div>";
       } else {
@@ -749,7 +813,12 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "<button class=\"btn btn-gold btn-sm ser-add-after\" data-idx=\"" + idx + "\" type=\"button\" title=\"Add Next Match\">+</button>"
         + (b.matches.length > 2 ? "<button class=\"btn btn-danger btn-sm ser-rem-row\" data-idx=\"" + idx + "\" type=\"button\" title=\"Remove Match\">-</button>" : "")
         + "</div></div>";
-    }).join("");
+    }).join("")
+    + (b.matches.length > 24
+        ? ("<div style=\"text-align:center;margin-top:6px;\"><button class=\"btn btn-sm\" id=\"btnSerToggleShowAll\" type=\"button\">"
+          + (b.showAllBuilderRows ? ("Collapse List (First 24 of " + b.matches.length + ")") : ("Show All " + b.matches.length + " Scheduled Matches"))
+          + "</button></div>")
+        : "");
 
     // Dynamic Knockout Stage Builder (Add 1, 2, 3, 4+ Knockouts with TBA vs TBA, Seed A/B, & Venue Dropdown!)
     let knockoutBuilderHtml = "";
@@ -900,12 +969,25 @@ window.AbristanHQ = window.AbristanHQ || {};
               + "</div>";
           };
 
-          const leagueItems = [];
+          const leagueRaw = [];
           const koItems = [];
           ser.matches.forEach((m, mi) => {
             if (m.isKnockout || m.isFinal) koItems.push(renderMatchRow(m, mi));
-            else leagueItems.push(renderMatchRow(m, mi));
+            else leagueRaw.push({ m, mi });
           });
+          const showAllActive = !!ser._showAllLeague;
+          let visibleLeague = leagueRaw;
+          if (!showAllActive && leagueRaw.length > 24) {
+            const userPending = leagueRaw.filter((x) => !x.m.played && (x.m.teamA === uCode || x.m.teamB === uCode));
+            const rest = leagueRaw.filter((x) => !userPending.includes(x));
+            visibleLeague = [...userPending.slice(0, 16), ...rest.slice(0, Math.max(8, 24 - Math.min(16, userPending.length)))];
+          }
+          const leagueItems = visibleLeague.map((x) => renderMatchRow(x.m, x.mi));
+          if (leagueRaw.length > 24) {
+            leagueItems.push("<div style=\"text-align:center;margin-top:6px;\"><button class=\"btn btn-sm ser-toggle-active-all\" data-sid=\"" + ser.id + "\" type=\"button\">"
+              + (showAllActive ? ("Collapse Matches (Show Top 24 of " + leagueRaw.length + ")") : ("Show All " + leagueRaw.length + " League Matches"))
+              + "</button></div>");
+          }
 
           const koSectionHtml = koItems.length
             ? "<div class=\"ser-pt-head\" style=\"margin-top:10px;\"><b class=\"gold\">KNOCKOUT STAGE (TBA -> AUTO QUALIFIED)</b><span class=\"muted\" style=\"font-size:0.67rem;\">Venue dropdown se match se pehle venue badal sakte hain</span></div>"
@@ -922,7 +1004,11 @@ window.AbristanHQ = window.AbristanHQ || {};
             + (ser.completed ? (" · POTS: <b class=\"green\">" + ser.pots + "</b>") : "")
             + "</div>"
             + pointsTableHtml
-            + (isM ? "<div class=\"ser-pt-head\"><b class=\"blue\">LEAGUE STAGE MATCHES</b><span class=\"muted\" style=\"font-size:0.67rem;\">" + ser.matches.filter((x) => !x.isKnockout && !x.isFinal && x.played).length + "/" + leagueItems.length + " Played</span></div>" : "")
+            + (isM ? "<div class=\"ser-pt-head\"><b class=\"blue\">LEAGUE STAGE (" + ser.matches.filter((x) => !x.isKnockout && !x.isFinal && x.played).length + "/" + leagueRaw.length + ")</b>"
+              + (!ser.completed && ser.matches.some((x) => !x.played && !x.isKnockout && !x.isFinal && x.teamA !== uCode && x.teamB !== uCode)
+                  ? "<button class=\"btn btn-primary btn-sm ser-sim-ai-all\" data-sid=\"" + ser.id + "\" type=\"button\">Sim All AI Matches</button>"
+                  : "<span class=\"muted\" style=\"font-size:0.67rem;\">AI Done</span>")
+              + "</div>" : "")
             + "<div class=\"ser-fix-list\">" + leagueItems.join("") + "</div>"
             + koSectionHtml
             + (ser.completed ? "<div style=\"text-align:right;margin-top:8px;\"><button class=\"btn btn-danger btn-sm ser-del-done\" data-sid=\"" + ser.id + "\" type=\"button\">Remove from List</button></div>" : "")
@@ -950,18 +1036,27 @@ window.AbristanHQ = window.AbristanHQ || {};
       + "<option value=\"TEST\"" + (b.format === "TEST" ? " selected" : "") + ">TEST (5 Days · 450 Overs)</option>"
       + "</select></div></div>"
 
-      + "<div class=\"field\" style=\"margin-top:4px;\"><label>Opponent Team(s) — Select 1 for Bilateral, 2+ for Multi-Team Series (Auto Unlocks Points Table &amp; Knockouts)</label>"
+      + "<div class=\"field\" style=\"margin-top:4px;\"><label>Opponent Team(s) — " + b.format + " Pool: <b>" + fmtEligibleCountries.length + " Nations</b> (1 = Bilateral, 2+ = Multi-Team League &amp; Knockouts)</label>"
       + "<div style=\"display:flex;gap:6px;flex-wrap:wrap;\">"
-      + "<select id=\"serAddTeamSelect\" style=\"flex:1;min-width:170px;\">" + foreignOptions + "</select>"
+      + "<select id=\"serAddTeamSelect\" style=\"flex:1;min-width:155px;\">" + foreignOptions + "</select>"
       + "<button class=\"btn btn-primary btn-sm\" id=\"btnSerAddTeam\" type=\"button\">+ Add Team</button>"
+      + "<button class=\"btn btn-gold btn-sm\" id=\"btnSerFillAll\" type=\"button\">Fill All " + fmtEligibleCountries.length + " " + b.format + " Countries</button>"
+      + (b.opponents.length > 1 ? "<button class=\"btn btn-danger btn-sm\" id=\"btnSerClearOpps\" type=\"button\">Clear</button>" : "")
       + "</div>"
-      + "<div class=\"team-chips-wrap\"><span class=\"team-chip abr\">" + flagOf(uCode) + " <b>" + uName + " (" + uCode + ")</b></span>" + oppChips + "</div></div>"
+      + "<div class=\"team-chips-wrap\" style=\"max-height:92px;overflow-y:auto;\"><span class=\"team-chip abr\">" + flagOf(uCode) + " <b>" + uName + " (" + uCode + ")</b></span>" + oppChips + "</div></div>"
 
-      + "<div class=\"section-title\" style=\"margin-top:10px;margin-bottom:6px;\">"
-      + "<span>" + (isMultiTeam ? "League Stage Schedule" : "Match Schedule") + " &amp; Venues (" + b.matches.length + " Matches · Min 2 to Unlimited)</span>"
+      + (isMultiTeam
+          ? ("<div class=\"pill-row\" id=\"serRRModePills\" style=\"margin-top:8px;margin-bottom:4px;\">"
+            + "<button class=\"pill " + (b.rrMode === "SINGLE_RR" ? "active" : "") + "\" data-rrm=\"SINGLE_RR\" type=\"button\">Single Round-Robin</button>"
+            + "<button class=\"pill " + (b.rrMode !== "SINGLE_RR" ? "active" : "") + "\" data-rrm=\"DOUBLE_RR_HA\" type=\"button\">Double Round-Robin (1 Home + 1 Away)</button>"
+            + "</div>")
+          : "")
+
+      + "<div class=\"section-title\" style=\"margin-top:8px;margin-bottom:6px;\">"
+      + "<span>" + (isMultiTeam ? (isDoubleHA ? "Home &amp; Away Double Round-Robin" : "League Stage Schedule") : "Match Schedule") + " (" + b.matches.length + " Matches)</span>"
       + "<div style=\"display:flex;gap:6px;align-items:center;flex-wrap:wrap;\">"
-      + (isMultiTeam ? "<button class=\"btn btn-primary btn-sm\" id=\"btnSerAutoRR\" type=\"button\">Auto Round-Robin</button>" : "")
-      + "<span class=\"muted\" style=\"font-size:0.7rem;\">Host: " + hostName + "</span></div></div>"
+      + (isMultiTeam ? "<button class=\"btn btn-primary btn-sm\" id=\"btnSerAutoRR\" type=\"button\">" + (isDoubleHA ? "Auto Double RR (Home &amp; Away)" : "Auto Single RR") + "</button>" : "")
+      + "<span class=\"muted\" style=\"font-size:0.7rem;\">" + (isDoubleHA ? "Venues: Home Team Grounds" : ("Host: " + hostName)) + "</span></div></div>"
       + "<div class=\"ser-matches-builder\">" + matchRowsHtml + "</div>"
 
       + knockoutBuilderHtml
@@ -1000,14 +1095,113 @@ window.AbristanHQ = window.AbristanHQ || {};
       saveState(); rerender();
     };
     const fmtSel = document.getElementById("serFormatSelect");
-    if (fmtSel) fmtSel.onchange = (e) => { b.format = e.target.value; saveState(); rerender(); };
+    if (fmtSel) fmtSel.onchange = (e) => {
+      b.format = e.target.value;
+      const eligList = HQ.getCountriesForFormat ? HQ.getCountriesForFormat(state.countries, b.format) : state.countries;
+      const eligCodes = new Set(eligList.map((c) => c.code));
+      b.opponents = (b.opponents || []).filter((c) => c !== uCode && eligCodes.has(c));
+      if (!b.opponents.length) b.opponents = [eligList.find((c) => c.code !== uCode)?.code || "IND"];
+      if (b.opponents.length >= 2) generateRoundRobinIntoBuilder();
+      b.pactOpen = false;
+      saveState(); rerender();
+    };
+
+    const btnFillAll = document.getElementById("btnSerFillAll");
+    if (btnFillAll) {
+      btnFillAll.onclick = () => {
+        b.opponents = foreignEligible.map((c) => c.code);
+        if (!b.rrMode) b.rrMode = "DOUBLE_RR_HA";
+        if (!b.knockoutMode || b.knockoutMode === "NONE" || b.knockoutMode === "FINAL_ONLY") b.knockoutMode = "SF_FINAL";
+        b.knockoutMatches = buildDefaultKnockouts(b.knockoutMode, fallbackVenues, b.knockoutMatches);
+        generateRoundRobinIntoBuilder();
+        b.showAllBuilderRows = false;
+        b.pactOpen = false;
+        saveState(); rerender();
+        showToast("All " + fmtEligibleCountries.length + " " + b.format + " Countries filled! (" + b.matches.length + " matches ready)");
+      };
+    }
+
+    const btnClearOpps = document.getElementById("btnSerClearOpps");
+    if (btnClearOpps) {
+      btnClearOpps.onclick = () => {
+        const firstOpp = foreignEligible[0] ? foreignEligible[0].code : "IND";
+        b.opponents = [firstOpp];
+        b.matches = [
+          { teamA: uCode, teamB: firstOpp, venueId: fallbackVenues[0].id },
+          { teamA: uCode, teamB: firstOpp, venueId: fallbackVenues[1 % fallbackVenues.length].id }
+        ];
+        b.knockoutMatches = [];
+        b.pactOpen = false;
+        saveState(); rerender();
+      };
+    }
+
+    container.querySelectorAll("#serRRModePills .pill").forEach((pill) => {
+      pill.onclick = () => {
+        b.rrMode = pill.dataset.rrm;
+        generateRoundRobinIntoBuilder();
+        b.pactOpen = false;
+        saveState(); rerender();
+        showToast(b.rrMode === "DOUBLE_RR_HA" ? "Double Round-Robin (1 Home + 1 Away) generated!" : "Single Round-Robin generated!");
+      };
+    });
+
+    const btnShowAll = document.getElementById("btnSerToggleShowAll");
+    if (btnShowAll) {
+      btnShowAll.onclick = () => { b.showAllBuilderRows = !b.showAllBuilderRows; rerender(); };
+    }
+
+    const getHomeVenueId = (code, salt) => {
+      const hv = state.stadiums.filter((s) => s.countryCode === code);
+      const pool = hv.length ? hv : fallbackVenues;
+      return pool[(salt || 0) % Math.max(1, pool.length)] ? pool[(salt || 0) % Math.max(1, pool.length)].id : "";
+    };
 
     const generateRoundRobinIntoBuilder = () => {
       const allT = [uCode, ...b.opponents];
+      const n = allT.length;
+      const doubleHA = b.rrMode !== "SINGLE_RR";
       const rr = [];
-      for (let i = 0; i < allT.length; i++) {
-        for (let j = i + 1; j < allT.length; j++) {
-          rr.push({ teamA: allT[i], teamB: allT[j], venueId: fallbackVenues[rr.length % fallbackVenues.length].id });
+
+      if (doubleHA) {
+        if (n <= 8) {
+          for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) {
+              rr.push({ teamA: allT[i], teamB: allT[j], leg: "Home", venueId: getHomeVenueId(allT[i], rr.length) });
+            }
+          }
+          for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) {
+              rr.push({ teamA: allT[j], teamB: allT[i], leg: "Away", venueId: getHomeVenueId(allT[j], rr.length) });
+            }
+          }
+        } else {
+          for (let j = 1; j < n; j++) {
+            rr.push({ teamA: allT[0], teamB: allT[j], leg: "Home", venueId: getHomeVenueId(allT[0], j) });
+            rr.push({ teamA: allT[j], teamB: allT[0], leg: "Away", venueId: getHomeVenueId(allT[j], j) });
+          }
+          for (let i = 1; i < n; i++) {
+            const nxt = (i % (n - 1)) + 1;
+            if (nxt !== i) {
+              rr.push({ teamA: allT[i], teamB: allT[nxt], leg: "Home", venueId: getHomeVenueId(allT[i], i) });
+              rr.push({ teamA: allT[nxt], teamB: allT[i], leg: "Away", venueId: getHomeVenueId(allT[nxt], i) });
+            }
+          }
+        }
+      } else {
+        if (n <= 10) {
+          for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) {
+              rr.push({ teamA: allT[i], teamB: allT[j], venueId: fallbackVenues[rr.length % fallbackVenues.length].id });
+            }
+          }
+        } else {
+          for (let j = 1; j < n; j++) {
+            rr.push({ teamA: allT[0], teamB: allT[j], venueId: fallbackVenues[rr.length % fallbackVenues.length].id });
+          }
+          for (let i = 1; i < n; i += 2) {
+            if (i + 1 < n) rr.push({ teamA: allT[i], teamB: allT[i + 1], venueId: fallbackVenues[rr.length % fallbackVenues.length].id });
+          }
         }
       }
       if (rr.length >= 2) b.matches = rr;
@@ -1284,6 +1478,27 @@ window.AbristanHQ = window.AbristanHQ || {};
     container.querySelectorAll(".ser-quick-sim").forEach((btn) => {
       btn.onclick = () => quickSimSeriesMatch(btn.dataset.sid, Number(btn.dataset.midx));
     });
+    container.querySelectorAll(".ser-sim-ai-all").forEach((btn) => {
+      btn.onclick = () => {
+        const ser = (state.seriesList || []).find((s) => s.id === btn.dataset.sid);
+        if (!ser) return;
+        let cnt = 0;
+        ser.matches.forEach((m, mi) => {
+          if (!m.played && !m.isKnockout && !m.isFinal && m.teamA !== uCode && m.teamB !== uCode && m.teamA !== "TBA" && m.teamB !== "TBA") {
+            quickSimSeriesMatch(ser.id, mi, true);
+            cnt++;
+          }
+        });
+        saveState(true); renderAll();
+        showToast(cnt + " AI league matches simulated!");
+      };
+    });
+    container.querySelectorAll(".ser-toggle-active-all").forEach((btn) => {
+      btn.onclick = () => {
+        const ser = (state.seriesList || []).find((s) => s.id === btn.dataset.sid);
+        if (ser) { ser._showAllLeague = !ser._showAllLeague; rerender(); }
+      };
+    });
     container.querySelectorAll(".ser-del-done").forEach((btn) => {
       btn.onclick = () => {
         state.seriesList = state.seriesList.filter((s) => s.id !== btn.dataset.sid);
@@ -1293,11 +1508,14 @@ window.AbristanHQ = window.AbristanHQ || {};
     });
   }
 
-  function simCupGroupFixtures(groups, format, hostVenues, state, getPlayingXI, recordInternationalResult) {
+  function simCupGroupFixtures(groups, format, hostVenues, state, getPlayingXI, recordInternationalResult, compMeta) {
+    const isWTC = !!(compMeta && compMeta.compKey === "WTC");
     groups.forEach((g) => {
       g.fixtures.forEach((f, idx) => {
         if (f.played) return;
-        const st = hostVenues[idx % Math.max(1, hostVenues.length)] || state.stadiums[0];
+        const homeVs = isWTC && f.homeCode ? state.stadiums.filter((s) => s.countryCode === f.homeCode) : hostVenues;
+        const vPool = homeVs.length ? homeVs : hostVenues;
+        const st = vPool[idx % Math.max(1, vPool.length)] || state.stadiums[0];
         const res = HQ.MatchEngine.simulateMatch({
           format,
           teamA: state.countries.find((c) => c.code === f.a),
@@ -1306,25 +1524,12 @@ window.AbristanHQ = window.AbristanHQ || {};
           squadB: getPlayingXI(f.b, format),
           stadium: st
         });
-        recordInternationalResult(res);
+        recordInternationalResult(res, compMeta || { compKey: "CUP", compName: "Tournament" });
         f.played = true;
         f.summary = res.summary;
         f.winner = res.winner ? res.winner.code : null;
-
-        const rA = g.table.find((x) => x.code === f.a);
-        const rB = g.table.find((x) => x.code === f.b);
-        if (rA && rB) {
-          rA.p++; rB.p++;
-          const i1 = res.innings[0], i2 = res.innings[1];
-          const aInn = i1.teamCode === f.a ? i1 : i2;
-          const bInn = i1.teamCode === f.b ? i1 : i2;
-          rA.rf += aInn.runs; rA.of += Math.max(1, aInn.balls / 6); rA.ra += bInn.runs; rA.oa += Math.max(1, bInn.balls / 6);
-          rB.rf += bInn.runs; rB.of += Math.max(1, bInn.balls / 6); rB.ra += aInn.runs; rB.oa += Math.max(1, aInn.balls / 6);
-          if (f.winner === f.a) { rA.w++; rA.pts += 2; rB.l++; }
-          else { rB.w++; rB.pts += 2; rA.l++; }
-          rA.nrr = Number(((rA.rf / rA.of) - (rA.ra / rA.oa)).toFixed(2));
-          rB.nrr = Number(((rB.rf / rB.of) - (rB.ra / rB.oa)).toFixed(2));
-        }
+        f.isDraw = !res.winner;
+        updateGroupRowStats(g, f, res, isWTC);
       });
     });
   }
@@ -1335,9 +1540,56 @@ window.AbristanHQ = window.AbristanHQ || {};
     const hostVenues = state.stadiums.filter((s) => s.countryCode === cup.hostCode);
     const venues = hostVenues.length ? hostVenues : state.stadiums.slice(0, 5);
 
+    const compMeta = { compKey: cupKey, compName: cup.title || cupKey };
+    if (cupKey === "WTC") {
+      if (cup.stage === "LEAGUE") {
+        simCupGroupFixtures(cup.groups, "TEST", venues, state, getPlayingXI, recordInternationalResult, compMeta);
+        const sorted = [...cup.groups[0].table].sort((a, b) => (b.pct - a.pct) || (b.pts - a.pts) || (b.w - a.w));
+        const finalSt = venues[0] || state.stadiums[0];
+        cup.knockouts.final = { a: sorted[0].code, b: sorted[1].code, stadiumId: finalSt.id, venue: finalSt.name + ", " + finalSt.city, winner: null };
+        cup.stage = "FINAL";
+        showToast("WTC Cycle Complete! Finalists: " + sorted[0].code + " vs " + sorted[1].code + "!");
+      } else if (cup.stage === "FINAL") {
+        const f = cup.knockouts.final;
+        if (f.winner) { cup.stage = "COMPLETED"; return; }
+        const st = state.stadiums.find((s) => s.id === f.stadiumId) || venues[0];
+        const res = HQ.MatchEngine.simulateMatch({
+          format: "TEST",
+          teamA: state.countries.find((c) => c.code === f.a),
+          teamB: state.countries.find((c) => c.code === f.b),
+          squadA: getPlayingXI(f.a, "TEST"),
+          squadB: getPlayingXI(f.b, "TEST"),
+          stadium: st
+        });
+        recordInternationalResult(res, compMeta);
+        const winCode = res.winner ? res.winner.code : f.a;
+        const winName = state.countries.find((c) => c.code === winCode)?.name || winCode;
+        const runnerCode = winCode === f.a ? f.b : f.a;
+        const runnerName = state.countries.find((c) => c.code === runnerCode)?.name || runnerCode;
+        f.winner = winCode;
+        f.summary = res.summary;
+        cup.champion = res.winner ? winName : (winName + " & " + runnerName + " (Shared)");
+        cup.runnerUp = runnerName;
+        cup.stage = "COMPLETED";
+        awardTrophy(state, {
+          title: "ICC World Test Championship Mace",
+          category: "World Test Championship",
+          format: "TEST",
+          medal: "TROPHY",
+          winnerCode: winCode,
+          winnerName: winName,
+          prizeMillions: cup.prize1 || 75,
+          details: "WTC Final at " + st.name + " · " + res.summary
+        });
+        if (runnerCode === getUserCode(state) && cup.prize2) addFinanceEntry(state, "WTC Runner-up Prize", cup.prize2);
+        showToast("WTC CHAMPION: " + cup.champion + "!");
+      }
+      return;
+    }
+
     if (cupKey === "T20WC") {
       if (cup.stage === "GROUP_STAGE") {
-        simCupGroupFixtures(cup.groups, "T20I", venues, state, getPlayingXI, recordInternationalResult);
+        simCupGroupFixtures(cup.groups, "T20I", venues, state, getPlayingXI, recordInternationalResult, compMeta);
         const q12 = [];
         cup.groups.forEach((g) => {
           const s = [...g.table].sort((a, b) => b.pts - a.pts || b.nrr - a.nrr);
@@ -1350,7 +1602,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         cup.stage = "SUPER_12";
         showToast("T20 WC Groups done! Top 12 reach Super 12.");
       } else if (cup.stage === "SUPER_12") {
-        simCupGroupFixtures(cup.super12, "T20I", venues, state, getPlayingXI, recordInternationalResult);
+        simCupGroupFixtures(cup.super12, "T20I", venues, state, getPlayingXI, recordInternationalResult, compMeta);
         const top2 = cup.super12.map((g) => [...g.table].sort((a, b) => b.pts - a.pts || b.nrr - a.nrr).slice(0, 2));
         const pairs = [[top2[0][0].code, top2[1][1].code], [top2[1][0].code, top2[0][1].code], [top2[2][0].code, top2[3][1].code], [top2[3][0].code, top2[2][1].code]];
         cup.knockouts.qf = pairs.map(([a, b], i) => {
@@ -1364,7 +1616,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           if (m.winner) return m.winner;
           const st = state.stadiums.find((s) => s.id === m.stadiumId) || venues[0];
           const res = HQ.MatchEngine.simulateMatch({ format: "T20I", teamA: state.countries.find((c) => c.code === m.a), teamB: state.countries.find((c) => c.code === m.b), squadA: getPlayingXI(m.a, "T20I"), squadB: getPlayingXI(m.b, "T20I"), stadium: st });
-          recordInternationalResult(res);
+          recordInternationalResult(res, compMeta);
           m.winner = res.winner.code;
           return res.winner.code;
         });
@@ -1379,7 +1631,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           if (m.winner) return m.winner;
           const st = state.stadiums.find((s) => s.id === m.stadiumId) || venues[0];
           const res = HQ.MatchEngine.simulateMatch({ format: "T20I", teamA: state.countries.find((c) => c.code === m.a), teamB: state.countries.find((c) => c.code === m.b), squadA: getPlayingXI(m.a, "T20I"), squadB: getPlayingXI(m.b, "T20I"), stadium: st });
-          recordInternationalResult(res);
+          recordInternationalResult(res, compMeta);
           m.winner = res.winner.code;
           return res.winner.code;
         });
@@ -1391,7 +1643,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         if (f.winner) { cup.stage = "COMPLETED"; return; }
         const st = state.stadiums.find((s) => s.id === f.stadiumId) || venues[0];
         const res = HQ.MatchEngine.simulateMatch({ format: "T20I", teamA: state.countries.find((c) => c.code === f.a), teamB: state.countries.find((c) => c.code === f.b), squadA: getPlayingXI(f.a, "T20I"), squadB: getPlayingXI(f.b, "T20I"), stadium: st });
-        recordInternationalResult(res);
+        recordInternationalResult(res, compMeta);
         f.winner = res.winner.code;
         cup.champion = res.winner.name;
         cup.stage = "COMPLETED";
@@ -1402,7 +1654,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     }
 
     if (cup.stage === "GROUPS") {
-      simCupGroupFixtures(cup.groups, cup.format, venues, state, getPlayingXI, recordInternationalResult);
+      simCupGroupFixtures(cup.groups, cup.format, venues, state, getPlayingXI, recordInternationalResult, compMeta);
       const topA = [...cup.groups[0].table].sort((a, b) => b.pts - a.pts || b.nrr - a.nrr);
       const topB = [...cup.groups[1].table].sort((a, b) => b.pts - a.pts || b.nrr - a.nrr);
       cup.knockouts.sf = [
@@ -1417,7 +1669,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         if (m.winner) { winners.push(m.winner); losers.push(m.loser || (m.winner === m.a ? m.b : m.a)); return; }
         const st = state.stadiums.find((s) => s.id === m.stadiumId) || venues[0];
         const res = HQ.MatchEngine.simulateMatch({ format: cup.format, teamA: state.countries.find((c) => c.code === m.a), teamB: state.countries.find((c) => c.code === m.b), squadA: getPlayingXI(m.a, cup.format), squadB: getPlayingXI(m.b, cup.format), stadium: st });
-        recordInternationalResult(res);
+        recordInternationalResult(res, compMeta);
         m.winner = res.winner.code;
         m.loser = res.winner.code === m.a ? m.b : m.a;
         winners.push(m.winner);
@@ -1434,7 +1686,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         const bm = cup.knockouts.bronze;
         const bst = state.stadiums.find((s) => s.id === bm.stadiumId) || venues[0];
         const bRes = HQ.MatchEngine.simulateMatch({ format: "T20I", teamA: state.countries.find((c) => c.code === bm.a), teamB: state.countries.find((c) => c.code === bm.b), squadA: getPlayingXI(bm.a, "T20I"), squadB: getPlayingXI(bm.b, "T20I"), stadium: bst });
-        recordInternationalResult(bRes);
+        recordInternationalResult(bRes, compMeta);
         bm.winner = bRes.winner.code;
         cup.medals.bronze = bRes.winner.name;
         if (bRes.winner.code === "ABR") {
@@ -1446,7 +1698,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (f.winner) { cup.stage = "COMPLETED"; return; }
       const st = state.stadiums.find((s) => s.id === f.stadiumId) || venues[0];
       const res = HQ.MatchEngine.simulateMatch({ format: cup.format, teamA: state.countries.find((c) => c.code === f.a), teamB: state.countries.find((c) => c.code === f.b), squadA: getPlayingXI(f.a, cup.format), squadB: getPlayingXI(f.b, cup.format), stadium: st });
-      recordInternationalResult(res);
+      recordInternationalResult(res, compMeta);
       f.winner = res.winner.code;
       const runnerCode = res.winner.code === f.a ? f.b : f.a;
       const runnerName = state.countries.find((c) => c.code === runnerCode)?.name || runnerCode;
@@ -1471,20 +1723,40 @@ window.AbristanHQ = window.AbristanHQ || {};
     }
   }
 
-  function updateGroupRowStats(g, f, res) {
+  function updateGroupRowStats(g, f, res, isWTC) {
     const rA = g.table.find((x) => x.code === f.a);
     const rB = g.table.find((x) => x.code === f.b);
     if (!rA || !rB) return;
     rA.p++; rB.p++;
+    if (isWTC) {
+      rA.maxPts = (rA.maxPts || 0) + 12;
+      rB.maxPts = (rB.maxPts || 0) + 12;
+      if (!res.winner) {
+        const isTie = String(res.summary || "").toUpperCase().includes("TIED");
+        const addP = isTie ? 6 : 4;
+        rA.d = (rA.d || 0) + 1; rB.d = (rB.d || 0) + 1;
+        rA.pts += addP; rB.pts += addP;
+      } else if (res.winner.code === f.a) {
+        rA.w++; rA.pts += 12; rB.l++;
+      } else {
+        rB.w++; rB.pts += 12; rA.l++;
+      }
+      rA.pct = rA.maxPts > 0 ? Number(((rA.pts / rA.maxPts) * 100).toFixed(2)) : 0;
+      rB.pct = rB.maxPts > 0 ? Number(((rB.pts / rB.maxPts) * 100).toFixed(2)) : 0;
+      return;
+    }
     const i1 = res.innings[0], i2 = res.innings[1];
-    const aInn = i1.teamCode === f.a ? i1 : i2;
-    const bInn = i1.teamCode === f.b ? i1 : i2;
-    rA.rf += aInn.runs; rA.of += Math.max(1, aInn.balls / 6); rA.ra += bInn.runs; rA.oa += Math.max(1, bInn.balls / 6);
-    rB.rf += bInn.runs; rB.of += Math.max(1, bInn.balls / 6); rB.ra += aInn.runs; rB.oa += Math.max(1, aInn.balls / 6);
+    if (i1 && i2) {
+      const aInn = i1.teamCode === f.a ? i1 : i2;
+      const bInn = i1.teamCode === f.b ? i1 : i2;
+      rA.rf += aInn.runs; rA.of += Math.max(1, aInn.balls / 6); rA.ra += bInn.runs; rA.oa += Math.max(1, bInn.balls / 6);
+      rB.rf += bInn.runs; rB.of += Math.max(1, bInn.balls / 6); rB.ra += aInn.runs; rB.oa += Math.max(1, aInn.balls / 6);
+    }
     if (res.winner && res.winner.code === f.a) { rA.w++; rA.pts += 2; rB.l++; }
-    else { rB.w++; rB.pts += 2; rA.l++; }
-    rA.nrr = Number(((rA.rf / rA.of) - (rA.ra / rA.oa)).toFixed(2));
-    rB.nrr = Number(((rB.rf / rB.of) - (rB.ra / rB.oa)).toFixed(2));
+    else if (res.winner && res.winner.code === f.b) { rB.w++; rB.pts += 2; rA.l++; }
+    else { rA.pts += 1; rB.pts += 1; }
+    rA.nrr = rA.of > 0 && rA.oa > 0 ? Number(((rA.rf / rA.of) - (rA.ra / rA.oa)).toFixed(2)) : 0;
+    rB.nrr = rB.of > 0 && rB.oa > 0 ? Number(((rB.rf / rB.of) - (rB.ra / rB.oa)).toFixed(2)) : 0;
   }
 
   function applyMatchResultToTournament(state, ctx, res) {
@@ -1501,7 +1773,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         f.played = true;
         f.summary = res.summary;
         f.winner = res.winner ? res.winner.code : null;
-        updateGroupRowStats(g, f, res);
+        updateGroupRowStats(g, f, res, ctx.cupKey === "WTC");
       }
       return { stageReady: list.every((gr) => gr.fixtures.every((fx) => fx.played)) };
     }
@@ -1558,12 +1830,15 @@ window.AbristanHQ = window.AbristanHQ || {};
     return null;
   }
 
-  function simOtherMatchesOnly(groups, format, hostVenues, state, getPlayingXI, recordInternationalResult) {
+  function simOtherMatchesOnly(groups, format, hostVenues, state, getPlayingXI, recordInternationalResult, compMeta) {
+    const isWTC = !!(compMeta && compMeta.compKey === "WTC");
     let cnt = 0;
     groups.forEach((g) => {
       g.fixtures.forEach((f, idx) => {
         const uC = getUserCode(state); if (f.played || f.a === uC || f.b === uC) return;
-        const st = hostVenues[idx % Math.max(1, hostVenues.length)] || state.stadiums[0];
+        const homeVs = isWTC && f.homeCode ? state.stadiums.filter((s) => s.countryCode === f.homeCode) : hostVenues;
+        const vPool = homeVs.length ? homeVs : hostVenues;
+        const st = vPool[idx % Math.max(1, vPool.length)] || state.stadiums[0];
         const res = HQ.MatchEngine.simulateMatch({
           format,
           teamA: state.countries.find((c) => c.code === f.a),
@@ -1572,11 +1847,12 @@ window.AbristanHQ = window.AbristanHQ || {};
           squadB: getPlayingXI(f.b, format),
           stadium: st
         });
-        recordInternationalResult(res);
+        recordInternationalResult(res, compMeta || { compKey: "CUP", compName: "Tournament" });
         f.played = true;
         f.summary = res.summary;
         f.winner = res.winner ? res.winner.code : null;
-        updateGroupRowStats(g, f, res);
+        f.isDraw = !res.winner;
+        updateGroupRowStats(g, f, res, isWTC);
         cnt++;
       });
     });
@@ -1584,6 +1860,17 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   function promoteStageIfAllPlayed(cupKey, cup, venues, state, showToast) {
+    if (cupKey === "WTC") {
+      if (cup.stage === "LEAGUE" && cup.groups[0].fixtures.every((f) => f.played)) {
+        const sorted = [...cup.groups[0].table].sort((a, b) => (b.pct - a.pct) || (b.pts - a.pts) || (b.w - a.w));
+        const finalSt = venues[0] || state.stadiums[0];
+        cup.knockouts.final = { a: sorted[0].code, b: sorted[1].code, stadiumId: finalSt.id, venue: finalSt.name + ", " + finalSt.city, winner: null };
+        cup.stage = "FINAL";
+        showToast("WTC Grand Final unlocked: " + sorted[0].code + " vs " + sorted[1].code + "!");
+        return true;
+      }
+      return false;
+    }
     if (cupKey === "T20WC") {
       if (cup.stage === "GROUP_STAGE" && cup.groups.every((g) => g.fixtures.every((f) => f.played))) {
         const q12 = [];
@@ -1653,7 +1940,7 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   function buildAbrFixtureRowsHTML({ cupKey, cup, venues, state }) {
-    const stageType = (cup.stage === "SUPER_12") ? "SUPER12" : ((cup.stage === "GROUP_STAGE" || cup.stage === "GROUPS") ? "GROUP" : "KO");
+    const stageType = (cup.stage === "SUPER_12") ? "SUPER12" : ((cup.stage === "GROUP_STAGE" || cup.stage === "GROUPS" || cup.stage === "LEAGUE") ? "GROUP" : "KO");
     if (stageType === "GROUP" || stageType === "SUPER12") {
       const list = stageType === "SUPER12" ? cup.super12 : cup.groups;
       const rows = [];
@@ -1665,7 +1952,8 @@ window.AbristanHQ = window.AbristanHQ || {};
           if (!f.played && isAbr) pendingAbr++;
           if (!f.played && !isAbr) pendingAI++;
           if (!isAbr) return;
-          const st = venues[fIdx % Math.max(1, venues.length)] || state.stadiums[0];
+          const hVs = (cupKey === "WTC" && f.homeCode) ? state.stadiums.filter((s) => s.countryCode === f.homeCode) : venues;
+          const st = (hVs.length ? hVs : venues)[fIdx % Math.max(1, (hVs.length ? hVs : venues).length)] || state.stadiums[0];
           rows.push(
             "<div class=\"ser-fix-row " + (f.played ? "done" : "next") + "\">"
             + "<div><span class=\"gold\" style=\"font-size:0.71rem;font-weight:800;\">" + g.name + "</span> · <b>" + f.a + " vs " + f.b + "</b>"
@@ -1741,12 +2029,21 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "<option value=\"NO\"" + (cup.includeAbr === false ? " selected" : "") + ">Strict Top 8 ODI Only</option></select></div>";
     }
 
-    const renderGroupCards = (groups, qualCount) => "<div class=\"wc-groups\">" + groups.map((g) => {
-      const sorted = [...g.table].sort((a, b) => b.pts - a.pts || b.nrr - a.nrr);
-      return "<div class=\"wc-group\"><h4>" + g.name + "</h4><div class=\"table-wrap\"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>Pts</th><th>NRR</th></tr></thead><tbody>"
-        + sorted.map((t, i) => "<tr class=\"" + (t.isUser ? "user-row" : (i < qualCount ? "qual-row" : "")) + "\"><td>" + (HQ.Flags ? HQ.Flags.flagImgHTML(t.code, 16) : "") + " <b>" + t.code + "</b></td><td>" + t.p + "</td><td>" + t.w + "</td><td><b>" + t.pts + "</b></td><td>" + t.nrr.toFixed(2) + "</td></tr>").join("")
-        + "</tbody></table></div></div>";
-    }).join("") + "</div>";
+    const renderGroupCards = (groups, qualCount) => {
+      if (cupKey === "WTC") {
+        const g = groups[0];
+        const sorted = [...g.table].sort((a, b) => (b.pct - a.pct) || (b.pts - a.pts) || (b.w - a.w));
+        return "<div class=\"table-wrap\"><table><thead><tr><th>#</th><th>Test Nation</th><th>P</th><th>W</th><th>L</th><th>D</th><th>Pts</th><th>PCT %</th></tr></thead><tbody>"
+          + sorted.map((t, i) => "<tr class=\"" + (i < 2 ? "qual-row " : "") + (t.code === getUserCode(state) ? "host-row" : "") + "\"><td><b>#" + (i + 1) + "</b>" + (i < 2 ? " <span class=\"green\" style=\"font-size:0.62rem;\">FINAL</span>" : "") + "</td><td>" + (HQ.Flags ? HQ.Flags.flagImgHTML(t.code, 16) : "") + " <b>" + t.name + "</b> (" + t.code + ")</td><td>" + t.p + "</td><td class=\"green\">" + t.w + "</td><td class=\"red\">" + t.l + "</td><td>" + (t.d || 0) + "</td><td><b>" + t.pts + "</b>/" + (t.maxPts || 0) + "</td><td class=\"gold\"><b>" + (t.pct || 0).toFixed(2) + "%</b></td></tr>").join("")
+          + "</tbody></table></div>";
+      }
+      return "<div class=\"wc-groups\">" + groups.map((g) => {
+        const sorted = [...g.table].sort((a, b) => b.pts - a.pts || b.nrr - a.nrr);
+        return "<div class=\"wc-group\"><h4>" + g.name + "</h4><div class=\"table-wrap\"><table><thead><tr><th>Team</th><th>P</th><th>W</th><th>Pts</th><th>NRR</th></tr></thead><tbody>"
+          + sorted.map((t, i) => "<tr class=\"" + (t.isUser ? "user-row" : (i < qualCount ? "qual-row" : "")) + "\"><td>" + (HQ.Flags ? HQ.Flags.flagImgHTML(t.code, 16) : "") + " <b>" + t.code + "</b></td><td>" + t.p + "</td><td>" + t.w + "</td><td><b>" + t.pts + "</b></td><td>" + t.nrr.toFixed(2) + "</td></tr>").join("")
+          + "</tbody></table></div></div>";
+      }).join("") + "</div>";
+    };
 
     const fixturesCardHtml = cup.stage !== "COMPLETED" ? buildAbrFixtureRowsHTML({ cupKey, cup, venues, state }) : "";
 
@@ -1764,7 +2061,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "</b></div>";
     }
 
-    const isGroupPhase = (cup.stage === "GROUP_STAGE" || cup.stage === "GROUPS" || cup.stage === "SUPER_12");
+    const isGroupPhase = (cup.stage === "GROUP_STAGE" || cup.stage === "GROUPS" || cup.stage === "SUPER_12" || cup.stage === "LEAGUE");
     const activeGroupList = cup.stage === "SUPER_12" ? cup.super12 : cup.groups;
     const allStageDone = isGroupPhase
       ? activeGroupList.every((g) => g.fixtures.every((f) => f.played))
@@ -1779,7 +2076,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     box.innerHTML = "<div class=\"card\">"
       + "<div class=\"section-title\"><span>" + cup.title + "</span><span class=\"gold\" style=\"font-size:0.74rem;\">Stage: " + cup.stage + " · " + prizeNote + "</span></div>"
       + "<div class=\"form-grid\">"
-      + "<div class=\"field\"><label>Host Country</label><select id=\"extCupHost\">" + hostOpts + "</select></div>"
+      + "<div class=\"field\"><label>" + (cupKey === "WTC" ? "WTC Grand Final Host Country" : "Host Country") + "</label><select id=\"extCupHost\">" + hostOpts + "</select></div>"
       + extraOptionHtml + "</div>"
       + "<div style=\"display:flex;gap:7px;flex-wrap:wrap;\">"
       + (allStageDone && cup.stage !== "FINAL" && cup.stage !== "COMPLETED"
@@ -1789,7 +2086,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + "<button class=\"btn btn-sm\" id=\"btnResetExtraCup\" type=\"button\">New Edition / Redraw</button>"
       + "</div></div>"
       + fixturesCardHtml
-      + "<div class=\"card\"><div class=\"section-title\"><span>Group Stage Standings (Top " + qualPerGroup + " Qualify)</span></div>" + renderGroupCards(cup.groups, qualPerGroup) + "</div>"
+      + "<div class=\"card\"><div class=\"section-title\"><span>" + (cupKey === "WTC" ? "WTC Standings (Win 12 · Tie 6 · Draw 4 · Ranked by PCT% · Top 2 -> Final)" : ("Group Stage Standings (Top " + qualPerGroup + " Qualify)")) + "</span></div>" + renderGroupCards(cup.groups, qualPerGroup) + "</div>"
       + koSummaryHtml;
 
     const rebuild = () => {
@@ -1798,7 +2095,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       const abrEl = document.getElementById("extCupAbr");
       state.tournaments[cupKey] = createCupState(cupKey, state.countries, hCode, {
         format: fmtEl ? fmtEl.value : undefined,
-        includeAbr: abrEl ? (abrEl.value === "YES") : true
+        includeAbr: abrEl ? (abrEl.value === "YES") : true,
+        userCode: getUserCode(state)
       });
       saveState(); renderAll();
       showToast("New " + state.tournaments[cupKey].title + " drawn!");
@@ -1822,7 +2120,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const btnSimAI = document.getElementById("btnSimAiOnlyExtra");
     if (btnSimAI) {
       btnSimAI.onclick = () => {
-        const cnt = simOtherMatchesOnly(activeGroupList, cup.format, venues, state, getPlayingXI, recordInternationalResult);
+        const cnt = simOtherMatchesOnly(activeGroupList, cup.format, venues, state, getPlayingXI, recordInternationalResult, { compKey: cupKey, compName: cup.title || cupKey });
         promoteStageIfAllPlayed(cupKey, cup, venues, state, showToast);
         saveState(); renderAll();
         showToast(cnt + " AI matches simulated! Ab apne ABRISTAN matches Play Live karein.");
