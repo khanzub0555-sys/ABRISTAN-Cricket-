@@ -83,7 +83,7 @@ window.AbristanHQ = window.AbristanHQ || {};
   let staticGroundCache = null;
   let staticGroundCacheKey = "";
   let currentGroundVenue = { name: "", city: "" };
-  let scorecardSubMode = "BAT"; // "BAT" | "BOWL" | "SUMMARY"
+  let scorecardSubMode = "INN_0"; // "INN_0" | "INN_1" | "INN_2" | "INN_3" | "SUMMARY"
 
   function drawCurvedGroundText(ctx, rawText, cx, cy, rx, ry, isTop, fontSize, fillStyle) {
     const txt = String(rawText || "").trim().toUpperCase();
@@ -719,19 +719,37 @@ window.AbristanHQ = window.AbristanHQ || {};
   function buildDrawerInnerHTML(session, appState) {
     if (activePanel === "scorecard") {
       const bc = HQ.BroadcastUI;
+      const ordLbl = (i) => i === 0 ? "1st Inn" : i === 1 ? "2nd Inn" : i === 2 ? "3rd Inn" : "4th Inn";
+      if (!scorecardSubMode || (scorecardSubMode.startsWith("INN_") && Number(scorecardSubMode.split("_")[1]) >= session.innings.length)) {
+        scorecardSubMode = "INN_" + Math.max(0, session.innings.length - 1);
+      }
+      const innTabs = session.innings.map((inn, idx) => {
+        const key = "INN_" + idx;
+        return '<button class="pill ' + (scorecardSubMode === key ? "active" : "") + ' bc-sc-tab" data-mode="' + key + '" type="button">' + ordLbl(idx) + ' (' + inn.teamCode + ')</button>';
+      }).join("");
       const navBtns = '<div class="pill-row" style="margin-bottom:8px;">'
-        + '<button class="pill ' + (scorecardSubMode === "BAT" ? "active" : "") + ' bc-sc-tab" data-mode="BAT" type="button">Batting Cards (4s/6s &amp; Partnerships)</button>'
-        + '<button class="pill ' + (scorecardSubMode === "BOWL" ? "active" : "") + ' bc-sc-tab" data-mode="BOWL" type="button">Bowling Cards (Maidens &amp; FOW)</button>'
+        + innTabs
         + '<button class="pill ' + (scorecardSubMode === "SUMMARY" ? "active" : "") + ' bc-sc-tab" data-mode="SUMMARY" type="button">Match Summary</button>'
         + '</div>';
+
       let content = "";
       if (bc) {
         if (scorecardSubMode === "SUMMARY") {
           content = bc.buildMatchSummaryHTML(session);
-        } else if (scorecardSubMode === "BOWL") {
-          content = session.innings.map((inn, idx) => bc.buildBowlingScorecardHTML(inn, session, idx + 1)).join("");
         } else {
-          content = session.innings.map((inn, idx) => bc.buildBattingScorecardHTML(inn, session, idx + 1)).join("");
+          const selIdx = Math.max(0, Math.min(session.innings.length - 1, Number(scorecardSubMode.split("_")[1]) || 0));
+          const selInn = session.innings[selIdx];
+          const fUrl = HQ.Flags ? HQ.Flags.getFlagUrl(selInn.teamCode) : "";
+          const boldBanner = '<div class="inn-bold-banner">'
+            + '<div style="display:flex;align-items:center;gap:8px;">'
+            + (fUrl ? '<img class="flag-circle" src="' + fUrl + '" style="width:28px;height:28px;" />' : '')
+            + '<div><div class="muted" style="font-size:0.65rem;font-weight:800;">' + ordLbl(selIdx).toUpperCase() + (selInn.isFollowOn ? " (FOLLOW-ON)" : "") + '</div>'
+            + '<b style="font-size:0.95rem;color:#fff;">' + selInn.team.toUpperCase() + '</b></div></div>'
+            + '<div class="inn-bold-score">' + selInn.runs + '/' + selInn.wickets + (selInn.declared ? 'd' : '') + ' <span style="font-size:0.75rem;color:#cbd5e1;font-weight:700;">(' + selInn.oversText + ' ov)</span></div>'
+            + '</div>';
+          content = boldBanner
+            + bc.buildBattingScorecardHTML(selInn, session, selIdx + 1)
+            + bc.buildBowlingScorecardHTML(selInn, session, selIdx + 1);
         }
       }
       const benchHtml = (session.benchA && session.benchA.length)
@@ -783,7 +801,69 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "<div class=\"mc-rec-grid\" style=\"margin-top:8px;\">"
         + "<div class=\"mc-rec-card\"><b class=\"gold\">ABRISTAN Top " + fmt + " Batters</b>" + topBatHtml + "</div>"
         + "<div class=\"mc-rec-card\"><b class=\"gold\">ABRISTAN Top " + fmt + " Bowlers</b>" + topBowlHtml + "</div></div>";
-      return { title: "Match Record Book (" + fmt + ")", body: html };
+      // v1.01.24: Live Milestones & Cheer 👏 System
+      const curI = session.innings[session.currentInningsIdx];
+      const liveMilestones = [];
+      if (curI) {
+        [curI.batters[curI.striker], curI.batters[curI.nonStriker]].forEach((b) => {
+          if (!b || b.out) return;
+          if (b.runs >= 35 && b.runs < 50) liveMilestones.push({ id: "M50_" + b.id, pId: b.id, role: "bat", name: b.name, text: (50 - b.runs) + " runs needed for Fifty (50)!" });
+          else if (b.runs >= 80 && b.runs < 100) liveMilestones.push({ id: "M100_" + b.id, pId: b.id, role: "bat", name: b.name, text: (100 - b.runs) + " runs needed for Century (100)!" });
+          else if (b.runs >= 100) liveMilestones.push({ id: "M100H_" + b.id, pId: b.id, role: "bat", name: b.name, text: "Scored a Century (" + b.runs + "*) — Celebrate!" });
+          else if (b.runs >= 50) liveMilestones.push({ id: "M50H_" + b.id, pId: b.id, role: "bat", name: b.name, text: "Scored a Fifty (" + b.runs + "*) — Celebrate!" });
+          if (b.targetCareerM && (b.targetCareerM - (b.priorRuns + b.runs)) > 0 && (b.targetCareerM - (b.priorRuns + b.runs)) <= 35) {
+            liveMilestones.push({ id: "MC_" + b.id, pId: b.id, role: "bat", name: b.name, text: (b.targetCareerM - (b.priorRuns + b.runs)) + " runs away from " + b.targetCareerM + " career " + fmt + " runs!" });
+          }
+        });
+        const actB = curI.bowlers[curI.activeBowlerIdx];
+        if (actB) {
+          if (actB.wickets === 3 || actB.wickets === 4) liveMilestones.push({ id: "M5W_" + actB.id, pId: actB.id, role: "bowl", name: actB.name, text: (5 - actB.wickets) + " wicket(s) needed for 5-Wicket Haul!" });
+          else if (actB.wickets >= 5) liveMilestones.push({ id: "M5WH_" + actB.id, pId: actB.id, role: "bowl", name: actB.name, text: "5-Wicket Haul (" + actB.wickets + "/" + actB.runs + ") — Celebrate!" });
+        }
+      }
+      const cheered = session.cheeredMilestones || {};
+      const cheerSectionHtml = '<div class="mc-rec-card" style="margin-bottom:8px;border-color:rgba(234,179,8,0.5);">'
+        + '<b class="gold">Live Milestones &amp; Records (Cheer 👏)</b>'
+        + '<div style="margin-top:6px;">'
+        + (liveMilestones.length
+            ? liveMilestones.map((m) => {
+                const done = !!cheered[m.id];
+                return '<div class="cheer-row"><div><b>' + m.name + '</b><div class="muted" style="font-size:0.67rem;">' + m.text + '</div></div>'
+                  + '<button class="btn-cheer btn-live-cheer" data-mid="' + m.id + '" data-pid="' + m.pId + '" data-role="' + m.role + '" data-pname="' + m.name + '" type="button"' + (done ? ' disabled' : '') + '>' + (done ? 'Cheered ✓' : '👏 Cheer') + '</button></div>';
+              }).join("")
+            : '<div class="muted" style="font-size:0.71rem;">Jaise hi koi player 50, 100, 5-fer ya career milestone ke kareeb aayega, yahan dikhega aur aap use Cheer 👏 kar sakenge!</div>')
+        + '</div></div>';
+
+      return { title: "Match Record Book (" + fmt + ")", body: cheerSectionHtml + html };
+    }
+
+    if (activePanel === "scout") {
+      const curI = session.innings[session.currentInningsIdx];
+      const striker = curI ? (curI.batters[curI.striker] || curI.batters[0]) : null;
+      const bowler = curI ? (curI.bowlers[curI.activeBowlerIdx] || curI.bowlers[0]) : null;
+      const tip = HQ.MatchEngine.getLiveMatchupTip ? HQ.MatchEngine.getLiveMatchupTip(striker, bowler) : "";
+
+      const renderScoutPlayer = (p, isHighlight) => {
+        const rep = HQ.MatchEngine.getPlayerScoutReport ? HQ.MatchEngine.getPlayerScoutReport(p) : { strengths: [], weaknesses: [] };
+        return '<div class="scout-card' + (isHighlight ? ' highlight' : '') + '">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;"><b>' + (p.name || p.fullName) + '</b><span class="muted" style="font-size:0.65rem;">' + (p.battingHand || "RHB") + (p.bowlingStyle && p.bowlingStyle !== "None (Non-Bowler)" ? (' · ' + p.bowlingStyle) : '') + '</span></div>'
+          + '<div><span class="muted" style="font-size:0.64rem;font-weight:700;">Takat: </span>' + rep.strengths.map((s) => '<span class="scout-tag-str">' + s + '</span>').join("") + '</div>'
+          + '<div style="margin-top:2px;"><span class="muted" style="font-size:0.64rem;font-weight:700;">Kamzori: </span>' + rep.weaknesses.map((w) => '<span class="scout-tag-wk">' + w + '</span>').join("") + '</div>'
+          + '</div>';
+      };
+
+      const activeDuel = (striker && bowler)
+        ? '<div class="mc-rec-card" style="margin-bottom:8px;border-color:#eab308;"><b class="gold">Live Matchup Tip</b><div style="font-size:0.73rem;margin-top:3px;color:#fef08a;">' + tip + '</div></div>'
+          + renderScoutPlayer(striker, true) + renderScoutPlayer(bowler, true)
+        : '';
+
+      const batListHtml = curI ? curI.batters.map((b) => renderScoutPlayer(b, false)).join("") : "";
+      const bowlListHtml = curI ? curI.bowlers.map((bw) => renderScoutPlayer(bw, false)).join("") : "";
+
+      const scoutHtml = activeDuel
+        + '<div class="gold" style="font-size:0.76rem;font-weight:800;margin:8px 0 5px;">' + (curI ? curI.team : 'Batting') + ' — Batting Lineup</div>' + batListHtml
+        + '<div class="blue" style="font-size:0.76rem;font-weight:800;margin:8px 0 5px;">' + (curI ? curI.bowlTeam : 'Bowling') + ' — Bowling Attack</div>' + bowlListHtml;
+      return { title: "Scout Report (Takat & Kamzori)", body: scoutHtml };
     }
     return null;
   }
@@ -1452,6 +1532,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + "<button class=\"lc-rail-btn " + (activePanel === "scorecard" ? "active" : "") + "\" data-panel=\"scorecard\" type=\"button\"><span>Scorecard</span></button>"
       + "<button class=\"lc-rail-btn " + (activePanel === "commentary" ? "active" : "") + "\" data-panel=\"commentary\" type=\"button\"><span>Commentary</span></button>"
       + "<button class=\"lc-rail-btn " + (activePanel === "records" ? "active" : "") + "\" data-panel=\"records\" type=\"button\"><span>Record Book</span></button>"
+      + "<button class=\"lc-rail-btn " + (activePanel === "scout" ? "active" : "") + "\" data-panel=\"scout\" type=\"button\"><span>Scout</span></button>"
       + "</div>";
 
     const drawerObj = activePanel ? buildDrawerInnerHTML(session, appState) : null;
@@ -1478,6 +1559,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + "<span class=\"fmt-pill-tag " + session.format + "\">" + session.format + "</span>"
       + "<span class=\"lc-score-pill\"><b>" + inn.teamCode + " " + inn.runs + "/" + inn.wickets + (inn.declared ? "d" : "") + "</b> <span class=\"muted\">(" + inn.oversText + (isTest ? "" : ("/" + inn.maxOvers)) + ")</span></span>"
       + "<span class=\"lc-crr-pill\">CRR " + crr + "</span>"
+      + "<span class=\"lc-test-pill\" title=\"Pitch · Weather · Ball Age\">" + (session.pitchType || "Balanced").split(" ")[0] + " · " + (session.weather || "Sunny") + " · " + (HQ.MatchEngine.getBallAgeInfo ? HQ.MatchEngine.getBallAgeInfo(session, inn).phase : "NEW") + "</span>" 
       + statusBadgeHtml
       + "</div>"
       + "<div class=\"lc-tb-mid\">" + last6Html + "</div>"
@@ -1597,7 +1679,27 @@ window.AbristanHQ = window.AbristanHQ || {};
       btn.onclick = () => { scorecardSubMode = btn.dataset.mode; rerender(); };
     });
     const openSumBtn = document.getElementById("btnOpenSummaryCard");
-    if (openSumBtn) openSumBtn.onclick = () => { activePanel = "scorecard"; scorecardSubMode = "BAT"; rerender(); };
+    if (openSumBtn) openSumBtn.onclick = () => { activePanel = "scorecard"; scorecardSubMode = "INN_0"; rerender(); };
+    overlay.querySelectorAll(".btn-live-cheer").forEach((btn) => {
+      btn.onclick = () => {
+        if (!session.cheeredMilestones) session.cheeredMilestones = {};
+        const mid = btn.dataset.mid;
+        if (session.cheeredMilestones[mid]) return;
+        session.cheeredMilestones[mid] = true;
+        const pId = btn.dataset.pid;
+        const role = btn.dataset.role;
+        const curI = session.innings[session.currentInningsIdx];
+        if (curI) {
+          const list = role === "bowl" ? curI.bowlers : curI.batters;
+          const pl = list.find((x) => x.id === pId);
+          if (pl) pl.confidence = Math.min(100, (pl.confidence || 70) + 3);
+        }
+        playSfx("six");
+        showToast("👏 Crowd cheers for " + btn.dataset.pname + "! (+3 Confidence)");
+        onStateChanged(false);
+        rerender();
+      };
+    });
     const closeSide = document.getElementById("btnCloseSidePanel");
     if (closeSide) closeSide.onclick = () => { activePanel = null; rerender(); };
     const backdrop = document.getElementById("lcDrawerBackdrop");

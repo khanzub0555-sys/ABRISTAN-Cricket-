@@ -71,6 +71,7 @@
       h2h: {}, // key: "ABR_IND_ODI" -> { p, wA, wB, d }
       streakLog: [],
       history: [],
+      savedMatchHistory: [],
       lastMatch: null,
       activeLiveMatch: null
     };
@@ -556,7 +557,7 @@
   }
 
   let activeTabId = "tab-hq";
-  const dirtyTabs = new Set(["tab-hq","tab-match","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums"]);
+  const dirtyTabs = new Set(["tab-hq","tab-match","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums","tab-history"]);
 
   function renderSingleTab(tabId) {
     dirtyTabs.delete(tabId);
@@ -572,6 +573,7 @@
     else if (tabId === "tab-players") safeRun(renderPlayersTab);
     else if (tabId === "tab-kits") safeRun(renderKitsTab);
     else if (tabId === "tab-stadiums") safeRun(renderStadiumsTab);
+    else if (tabId === "tab-history") safeRun(renderDedicatedHistoryTab);
   }
 
   function switchTab(tabId) {
@@ -1305,6 +1307,27 @@
       result: res.summary
     });
     state.history = state.history.slice(0, 120);
+    if (!Array.isArray(state.savedMatchHistory)) state.savedMatchHistory = [];
+    state.savedMatchHistory.unshift({
+      id: "MH_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+      date: new Date().toLocaleDateString(),
+      format: fmt,
+      matchLabel: (cMeta && cMeta.compName) || res.matchLabel || (fmt + " International"),
+      teamA: res.teamA,
+      teamB: res.teamB,
+      stadium: { id: res.stadium.id, name: res.stadium.name, city: res.stadium.city },
+      toss: res.toss || "",
+      summary: res.summary || "",
+      motm: res.motm || "-",
+      innings: (res.innings || []).map((inn) => ({
+        team: inn.team, teamCode: inn.teamCode, bowlTeam: inn.bowlTeam, bowlTeamCode: inn.bowlTeamCode,
+        runs: inn.runs, extras: inn.extras || 0, wickets: inn.wickets, balls: inn.balls, oversText: inn.oversText,
+        declared: !!inn.declared, isFollowOn: !!inn.isFollowOn, fow: inn.fow || [], partnerships: inn.partnerships || [],
+        batters: (inn.batters || []).map((b) => ({ name: b.name, runs: b.runs, balls: b.balls, fours: b.fours, sixes: b.sixes, out: b.out, howOut: b.howOut })),
+        bowlers: (inn.bowlers || []).filter((bw) => bw.balls > 0).map((bw) => ({ name: bw.name, balls: bw.balls, maidens: bw.maidens || 0, runs: bw.runs, wickets: bw.wickets }))
+      }))
+    });
+    if (state.savedMatchHistory.length > 50) state.savedMatchHistory.length = 50;
   }
 
   // ==================== TAB 1: HQ (BOARD OFFICE) & TAB 2: MATCH CENTRE ====================
@@ -1462,6 +1485,30 @@
       }
     }
 
+    const schedBox = document.getElementById("upcomingScheduleBox");
+    if (schedBox) {
+      const upItems = [];
+      (state.seriesList || []).filter((s) => !s.completed).forEach((ser) => {
+        ser.matches.forEach((m, mi) => {
+          if (!m.played && m.teamA !== "TBA" && m.teamB !== "TBA") {
+            upItems.push({ tag: ser.format + " · " + ser.seriesName, match: m.teamA + " vs " + m.teamB, venue: m.venueName, sid: ser.id, midx: mi });
+          }
+        });
+      });
+      if (upItems.length) {
+        schedBox.innerHTML = `<div class="section-title"><span>Upcoming Match Schedule (${upItems.length} Scheduled)</span></div>`
+          + `<div class="ser-fix-list">` + upItems.slice(0, 10).map((it) => `
+            <div class="ser-fix-row">
+              <div><span class="gold" style="font-size:0.7rem;font-weight:800;">${it.tag}</span> · <b>${it.match}</b><div class="muted" style="font-size:0.68rem;">${it.venue}</div></div>
+              <button class="btn btn-gold btn-sm sched-play-btn" data-sid="${it.sid}" data-midx="${it.midx}" type="button">Play</button>
+            </div>`).join("") + `</div>`;
+        schedBox.querySelectorAll(".sched-play-btn").forEach((b) => {
+          b.onclick = () => launchSeriesLiveMatch(b.dataset.sid, Number(b.dataset.midx));
+        });
+      } else {
+        schedBox.innerHTML = `<div class="section-title"><span>Upcoming Match Schedule</span></div><div class="muted" style="font-size:0.75rem;">Koi upcoming series match scheduled nahi hai. Series tab me naya series/tour schedule banayein.</div>`;
+      }
+    }
     renderLiveMatch();
   }
 
@@ -1674,6 +1721,7 @@
       stadium,
       userCode: uCode,
       matchLabel: `${gLbl}${fmt} INTERNATIONAL`,
+      difficulty: (document.getElementById("matchDifficulty") ? document.getElementById("matchDifficulty").value : "REALISTIC"),
       showIntro: true
     });
     state.activeLiveMatch = session;
@@ -3479,6 +3527,68 @@
     updateHeader(true); renderAll(); showToast("Backup restored!");
   };
 
+
+  function openHistoryDetailModal(matchObj) {
+    const modal = document.getElementById("historyDetailModal");
+    const titleEl = document.getElementById("histModalTitle");
+    const tabsEl = document.getElementById("histModalTabs");
+    const bodyEl = document.getElementById("histModalBody");
+    if (!modal || !matchObj) return;
+    titleEl.textContent = `${matchObj.teamA.code} vs ${matchObj.teamB.code} (${matchObj.format}) · ${matchObj.date}`;
+    let activeKey = "SUMMARY";
+    const ordLbl = (i) => i === 0 ? "1st Inn" : i === 1 ? "2nd Inn" : i === 2 ? "3rd Inn" : "4th Inn";
+
+    function paint() {
+      const innBtns = (matchObj.innings || []).map((inn, idx) =>
+        `<button class="pill ${activeKey === ("INN_" + idx) ? "active" : ""}" data-hk="INN_${idx}" type="button">${ordLbl(idx)} (${inn.teamCode})</button>`
+      ).join("");
+      tabsEl.innerHTML = `<button class="pill ${activeKey === "SUMMARY" ? "active" : ""}" data-hk="SUMMARY" type="button">Summary &amp; POTM</button>` + innBtns;
+      tabsEl.querySelectorAll(".pill").forEach((b) => {
+        b.onclick = () => { activeKey = b.dataset.hk; paint(); };
+      });
+      const bc = HQ.BroadcastUI;
+      if (activeKey === "SUMMARY" && bc) {
+        bodyEl.innerHTML = bc.buildMatchSummaryHTML(matchObj);
+      } else if (bc) {
+        const idx = Number(activeKey.split("_")[1]) || 0;
+        const inn = matchObj.innings[idx];
+        if (inn) {
+          bodyEl.innerHTML = `<div class="inn-bold-banner"><div><b style="color:#fff;">${inn.team.toUpperCase()}</b></div><div class="inn-bold-score">${inn.runs}/${inn.wickets}${inn.declared ? "d" : ""} <span style="font-size:0.75rem;color:#cbd5e1;">(${inn.oversText} ov)</span></div></div>`
+            + bc.buildBattingScorecardHTML(inn, matchObj, idx + 1)
+            + bc.buildBowlingScorecardHTML(inn, matchObj, idx + 1);
+        }
+      }
+    }
+    paint();
+    document.getElementById("btnCloseHistModal").onclick = () => modal.classList.remove("open");
+    modal.classList.add("open");
+  }
+
+  function renderDedicatedHistoryTab() {
+    const listEl = document.getElementById("dedicatedHistoryList");
+    const badgeEl = document.getElementById("historyCountBadge");
+    if (!listEl) return;
+    const saved = Array.isArray(state.savedMatchHistory) ? state.savedMatchHistory : [];
+    if (badgeEl) badgeEl.textContent = `${saved.length} Saved Matches`;
+    if (!saved.length) {
+      listEl.innerHTML = `<div class="muted" style="text-align:center;padding:16px;">Abhi koi completed match archive nahi hua hai. Jaise hi aap koi match complete karenge, uski Summary, Scorecard aur POTM yahan permanently save ho jayegi!</div>`;
+      return;
+    }
+    listEl.innerHTML = saved.map((m, idx) => `
+      <div class="hist-card" data-hidx="${idx}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span><span class="fmt-pill-tag ${m.format}">${m.format}</span> <b>${m.teamA.name} vs ${m.teamB.name}</b></span>
+          <span class="muted" style="font-size:0.68rem;">${m.date} · ${m.matchLabel}</span>
+        </div>
+        <div class="green" style="font-size:0.78rem;font-weight:800;margin-top:4px;">${m.summary}</div>
+        <div class="muted" style="font-size:0.7rem;margin-top:3px;">Venue: ${m.stadium ? (m.stadium.name + ", " + m.stadium.city) : "-"} · POTM: <b class="gold">${m.motm}</b></div>
+      </div>
+    `).join("");
+    listEl.querySelectorAll(".hist-card").forEach((c) => {
+      c.onclick = () => openHistoryDetailModal(saved[Number(c.dataset.hidx)]);
+    });
+  }
+
   function renderMilestonesTab() {
     if (HQ.Milestones) {
       HQ.Milestones.render({
@@ -3639,7 +3749,7 @@
   function renderAll() {
     if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
     safeRun(updateHeader);
-    ["tab-hq","tab-match","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums"].forEach((id) => dirtyTabs.add(id));
+    ["tab-hq","tab-match","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums","tab-history"].forEach((id) => dirtyTabs.add(id));
     renderSingleTab(activeTabId || "tab-hq");
   }
 
@@ -3735,7 +3845,7 @@
       return;
     }
     // 2. Check any open in-app modal
-    const openModalIds = ["careerResetModal", "cloudSyncModal", "playerModal", "confirmModal", "renameVenueModal"];
+    const openModalIds = ["historyDetailModal", "careerResetModal", "cloudSyncModal", "playerModal", "confirmModal", "renameVenueModal"];
     for (const mid of openModalIds) {
       const el = document.getElementById(mid);
       if (el && el.classList.contains("open")) {

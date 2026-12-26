@@ -2351,3 +2351,136 @@ body.match-arena-open {
 .lc-col, .lc-center-col {
   contain: layout style;
 }
+
+
+/* ==================== v1.01.24 UPDATES: RESPONSIVE FIXES, INNINGS TABS, SCOUT, CHEER & HISTORY ==================== */
+/* Fix #1: Match Summary table fits 100% cleanly without cutting off bowler figures on right */
+.bcs-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.68rem;
+}
+.bcs-table td {
+  padding: 4px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bcs-table td.bcs-name { width: 32%; }
+.bcs-table td.bcs-num { width: 10%; text-align: right; }
+.bcs-table td.bcs-div { width: 32%; border-left: 1.5px solid rgba(255,255,255,0.35); padding-left: 6px !important; }
+.bcs-strip-head { flex-wrap: wrap; gap: 4px; font-size: 0.78rem; }
+
+/* Fix #2: Mobile responsive stacking for .row-2 (Milestones Fastest 50/100 & Clubs) */
+@media (max-width: 640px) {
+  .row-2 {
+    grid-template-columns: 1fr !important;
+  }
+  .bcs-table {
+    font-size: 0.63rem;
+  }
+  .bcs-table td {
+    padding: 3px 3px;
+  }
+}
+
+/* Fix #3: Innings Scorecard Bold Header */
+.inn-bold-banner {
+  background: linear-gradient(90deg, #0d274d, #163a6b);
+  border: 1.5px solid var(--gold);
+  border-radius: 10px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inn-bold-score {
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: #facc15;
+  letter-spacing: 0.5px;
+}
+
+/* Fix #7: Scout / Matchup Cards */
+.scout-card {
+  background: #071428;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  margin-bottom: 7px;
+  font-size: 0.73rem;
+}
+.scout-card.highlight {
+  border-color: var(--gold);
+  background: rgba(234, 179, 8, 0.08);
+}
+.scout-tag-str {
+  display: inline-block;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  margin: 2px 3px 2px 0;
+}
+.scout-tag-wk {
+  display: inline-block;
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  margin: 2px 3px 2px 0;
+}
+
+/* Fix #8: Record Book Live Milestone + Cheer Row */
+.cheer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: #081830;
+  border: 1px solid rgba(234, 179, 8, 0.35);
+  border-radius: 8px;
+  padding: 6px 9px;
+  margin-bottom: 6px;
+  font-size: 0.73rem;
+}
+.btn-cheer {
+  background: linear-gradient(135deg, #eab308, #f59e0b);
+  color: #09111d;
+  border: none;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-cheer:disabled {
+  background: rgba(16, 185, 129, 0.25);
+  color: #6ee7b7;
+  cursor: default;
+}
+
+/* Fix #10: Match History Cards */
+.hist-card {
+  background: #071428;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.hist-card:hover {
+  border-color: var(--gold);
+}

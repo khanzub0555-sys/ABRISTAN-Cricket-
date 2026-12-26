@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v1.01.23 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
-  <link rel="stylesheet" href="./style.css?v=10123" />
+  <title>ABRISTAN Cricket HQ v1.01.24 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
+  <link rel="stylesheet" href="./style.css?v=10124" />
 </head>
 <body>
 
@@ -13,7 +13,7 @@
     <div class="brand-wrap">
       <div class="brand-logo-box" id="headerBoardLogo">ACB</div>
       <div class="brand">
-        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.23</span></h1>
+        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.24</span></h1>
         <p id="headerModeSub">Men's Cricket · Managing ABRISTAN · Milestones · Broadcast</p>
       </div>
     </div>
@@ -150,11 +150,19 @@
         <div class="field"><label id="matchOppLabel">Opponent (29 ODI Teams)</label><select id="matchOpponent"></select></div>
         <div class="field"><label>Host Country</label><select id="matchHostCountry"></select></div>
         <div class="field"><label>Venue (5–15 Stadiums)</label><select id="matchVenue"></select></div>
+        <div class="field">
+          <label>Difficulty &amp; AI Balance</label>
+          <select id="matchDifficulty">
+            <option value="REALISTIC" selected>Realistic / Difficult (Balanced)</option>
+            <option value="NORMAL">Normal</option>
+          </select>
+        </div>
       </div>
       <button class="btn btn-gold" id="btnPlayMatch" style="width:100%;">Start Live International Match</button>
     </div>
 
     <div class="card" id="liveMatchContainer"></div>
+    <div class="card" id="upcomingScheduleBox"></div>
   </section>
 
   <!-- TAB 3: SERIES CREATION & FOREIGN COUNTRY TOUR OFFER STUDIO -->
@@ -361,7 +369,31 @@
     </div>
     <div class="grid-stadiums" id="stadiumsGrid"></div>
   </section>
+
+  <!-- TAB 12: DEDICATED MATCH HISTORY (SEPARATE FROM SERIES — FULL SUMMARY, SCORECARD & POTM) -->
+  <section id="tab-history" class="tab-panel">
+    <div class="card">
+      <div class="section-title">
+        <span>Match History Archive (Summary · Scorecard · POTM)</span>
+        <span class="gold" id="historyCountBadge" style="font-size:0.74rem;">0 Matches</span>
+      </div>
+      <div id="dedicatedHistoryList"></div>
+    </div>
+  </section>
 </main>
+
+<!-- MATCH HISTORY DETAIL VIEWER MODAL -->
+<div class="modal-backdrop" id="historyDetailModal">
+  <div class="modal" style="max-width:760px;">
+    <div class="section-title">
+      <span id="histModalTitle">Match Details</span>
+      <button class="btn btn-sm" id="btnCloseHistModal" type="button">Close</button>
+    </div>
+    <div class="pill-row" id="histModalTabs" style="margin-bottom:8px;"></div>
+    <div id="histModalBody"></div>
+  </div>
+</div>
+
 
 <!-- PLAYER FULL-PHOTO, BATTING SHOT MAP (360°) & BOWLING SKILL MAP (8 SUB-CATEGORIES) MODAL -->
 <div class="modal-backdrop" id="playerModal">
@@ -521,7 +553,7 @@
   </div>
 </div>
 
-<!-- CAREER RESET MODAL (v1.01.23 — Clean Career Restart without Breaking Auto-Save!) -->
+<!-- CAREER RESET MODAL (v1.01.24 — Clean Career Restart without Breaking Auto-Save!) -->
 <div class="modal-backdrop" id="careerResetModal">
   <div class="dialog-modal" style="max-width:460px;">
     <h3>Reset Career &amp; Start Fresh?</h3>
@@ -579,6 +611,7 @@
   <button class="nav-btn" data-tab="tab-acl">ACL T10</button>
   <button class="nav-btn" data-tab="tab-rankings">Ranks</button>
   <button class="nav-btn" data-tab="tab-records">Records</button>
+  <button class="nav-btn" data-tab="tab-history">History</button>
   <button class="nav-btn" data-tab="tab-milestones">Milestones</button>
   <button class="nav-btn" data-tab="tab-players">Squads</button>
   <button class="nav-btn" data-tab="tab-kits">Kits</button>
@@ -590,30 +623,30 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error (v1.01.23):</b> " + (e.message || "Script error") + " — verify all 16 files are uploaded in the same root folder.";
+      box.innerHTML = "<b>App Error (v1.01.24):</b> " + (e.message || "Script error") + " — verify all 16 files are uploaded in the same root folder.";
     }
   });
 </script>
-<script src="./flags.js?v=10123"></script>
-<script src="./abristan_data.js?v=10123"></script>
-<script src="./womens_data.js?v=10123"></script>
-<script src="./asset_db.js?v=10123"></script>
-<script src="./cloud_sync.js?v=10123"></script>
-<script src="./match_engine.js?v=10123"></script>
-<script src="./broadcast_ui.js?v=10123"></script>
-<script src="./acl_module.js?v=10123"></script>
-<script src="./pdf_export.js?v=10123"></script>
-<script src="./live_match_ui.js?v=10123"></script>
-<script src="./tournaments_series.js?v=10123"></script>
-<script src="./training_nets.js?v=10123"></script>
-<script src="./milestones.js?v=10123"></script>
-<script src="./app.js?v=10123"></script>
+<script src="./flags.js?v=10124"></script>
+<script src="./abristan_data.js?v=10124"></script>
+<script src="./womens_data.js?v=10124"></script>
+<script src="./asset_db.js?v=10124"></script>
+<script src="./cloud_sync.js?v=10124"></script>
+<script src="./match_engine.js?v=10124"></script>
+<script src="./broadcast_ui.js?v=10124"></script>
+<script src="./acl_module.js?v=10124"></script>
+<script src="./pdf_export.js?v=10124"></script>
+<script src="./live_match_ui.js?v=10124"></script>
+<script src="./tournaments_series.js?v=10124"></script>
+<script src="./training_nets.js?v=10124"></script>
+<script src="./milestones.js?v=10124"></script>
+<script src="./app.js?v=10124"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Cached Files (v1.01.23):</b> Upload all 16 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
+      box.innerHTML = "<b>Missing / Cached Files (v1.01.24):</b> Upload all 16 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
     }
   });
 </script>

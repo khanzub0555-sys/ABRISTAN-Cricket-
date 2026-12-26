@@ -132,6 +132,96 @@ window.AbristanHQ = window.AbristanHQ || {};
     return basePitch;
   }
 
+
+  function classifyPitchType(pitch) {
+    if (!pitch) return "Balanced";
+    if (pitch.batting >= 9 && pitch.spin <= 6 && pitch.pace <= 6) return "Flat / Batting";
+    if (pitch.pace >= 8 || pitch.swing >= 8) return "Green / Seaming";
+    if (pitch.spin >= 8) return "Dusty / Turning";
+    return "Balanced / Sporting";
+  }
+
+  function pickMatchWeather(pitch) {
+    const r = Math.random();
+    if (pitch && pitch.swing >= 8) return r < 0.55 ? "Overcast" : r < 0.85 ? "Humid" : "Sunny";
+    if (pitch && pitch.spin >= 8) return r < 0.65 ? "Sunny" : "Humid";
+    return r < 0.50 ? "Sunny" : r < 0.78 ? "Humid" : "Overcast";
+  }
+
+  function getBallAgeInfo(session, inn) {
+    const isTest = session && session.format === "TEST";
+    const balls = inn ? (inn.balls || 0) : 0;
+    const ov = Math.floor(balls / 6);
+    if (isTest) {
+      const cycleOv = ov % 80;
+      if (cycleOv < 15) return { phase: "NEW", label: "New Ball (" + cycleOv + " ov)", swingMod: 0.012, spinMod: -0.004, batMod: -0.04 };
+      if (cycleOv >= 40) return { phase: "OLD", label: "Old Ball (" + cycleOv + " ov)", swingMod: 0.008, spinMod: 0.010, batMod: -0.02 };
+      return { phase: "MID", label: "Mid Ball (" + cycleOv + " ov)", swingMod: 0.0, spinMod: 0.002, batMod: 0.02 };
+    }
+    const maxOv = inn ? (inn.maxOvers || 20) : 20;
+    const ppEnd = maxOv <= 10 ? 3 : maxOv <= 20 ? 6 : 10;
+    if (ov < ppEnd) return { phase: "NEW", label: "New Ball", swingMod: 0.010, spinMod: -0.003, batMod: -0.02 };
+    if (ov >= Math.floor(maxOv * 0.7)) return { phase: "OLD", label: "Old Ball (Rev/Spin)", swingMod: 0.007, spinMod: 0.009, batMod: -0.01 };
+    return { phase: "MID", label: "Middle Overs", swingMod: 0.0, spinMod: 0.002, batMod: 0.01 };
+  }
+
+  function getPlayerScoutReport(player) {
+    if (!player) return { strengths: [], weaknesses: [] };
+    const strengths = [];
+    const weaknesses = [];
+    const name = String(player.name || player.fullName || "Player");
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) hash = ((hash << 5) - hash) + name.charCodeAt(i);
+    hash = Math.abs(hash);
+
+    const batSkill = Number(player.batSkill || player.baseBatSkill || 65);
+    const bowlSkill = Number(player.bowlSkill || player.baseBowlSkill || 35);
+    const isBwl = isGenuineBowler(player);
+    const isSpin = isSpinBowler(player);
+    const hand = player.battingHand === "LHB" ? "LHB" : "RHB";
+
+    // Batting Strengths & Weaknesses
+    const batStrPool = ["Cover Drive", "Pull & Hook", "Spin Hitter", "Death Finisher", "Gap Finder", "Straight Drive", "Sweep Master", "Pace Hitter"];
+    const batWkPool = ["Short Ball / Bouncer", "Outside Off (4th Stump)", "Googly / Wrist Spin", "Yorker / Toe Crusher", "Early Swing", "Slow Off-Cutters", "Pulling High Pace"];
+    if (batSkill >= 75) {
+      strengths.push(batStrPool[hash % batStrPool.length]);
+      strengths.push(batStrPool[(hash + 3) % batStrPool.length]);
+    } else if (batSkill >= 55) {
+      strengths.push(batStrPool[hash % batStrPool.length]);
+    } else {
+      strengths.push("Lower-Order Slog");
+    }
+    weaknesses.push(batWkPool[hash % batWkPool.length]);
+    if (batSkill < 88) weaknesses.push(batWkPool[(hash + 2) % batWkPool.length]);
+
+    // Bowling Strengths & Weaknesses
+    if (isBwl) {
+      const bwlStrPool = isSpin
+        ? ["Sharp Turn", "Deceptive Googly", "Flight & Drift", "Arm Ball Trap", "Tight Economy"]
+        : ["Deadly Yorker", "Late Outswing", "Sharp Bouncer", "Off-Cutter", "Seam Movement"];
+      const bwlWkPool = isSpin
+        ? ["Weak vs Sweep", "Struggles vs LHB", "Expensive in Dew", "Short Pitch Punished"]
+        : ["Leaks on Leg Side", "Poor Death Control", "Struggles vs Pull Shot", "Struggles on Flat Pitch"];
+      strengths.push("Bowl: " + bwlStrPool[(hash + 1) % bwlStrPool.length]);
+      weaknesses.push("Bowl: " + bwlWkPool[(hash + 1) % bwlWkPool.length]);
+    }
+    return {
+      hand,
+      isBowler: isBwl,
+      strengths: [...new Set(strengths)].slice(0, 3),
+      weaknesses: [...new Set(weaknesses)].slice(0, 3)
+    };
+  }
+
+  function getLiveMatchupTip(striker, bowler) {
+    if (!striker || !bowler) return "Play according to pitch & ball age.";
+    const bs = getPlayerScoutReport(striker);
+    const bws = getPlayerScoutReport(bowler);
+    const wk = bs.weaknesses[0] || "Good Length";
+    const bwk = (bws.weaknesses.find((x) => x.startsWith("Bowl:")) || "Bowl: Loose Balls").replace("Bowl: ", "");
+    return "Target Batter's weakness (" + wk + ") · Batter can attack Bowler's weakness (" + bwk + ")";
+  }
+
   function evaluateBowlingPlanSynergy(session, inn, bowler, planKey, lengthKey) {
     const pk = BOWLING_PLANS[planKey] ? planKey : "standard";
     const len = lengthKey || "good";
@@ -933,7 +1023,32 @@ window.AbristanHQ = window.AbristanHQ || {};
     // Bonus wicket chance when a bowler is already on a Hat-Trick / active streak with a LETHAL plan!
     const hatTrickAdrenaline = (bowler.streakWkts >= 2 && planSynergy >= 0.7) ? 0.018 : 0;
 
-    let wChance = baseW + settleW + aggMod.w + bpMod.w + lenMod.w + timingWktDelta + fieldWktBonus + planW + pressureW + pitchBowlBoost + confWktControl + hatTrickAdrenaline - edge * 0.30;
+    // v1.01.24: Realistic Difficulty, Ball Age, Weather, Match-Day Form & Collapse/Partnership Momentum!
+    const isDifficult = (session.difficulty || "REALISTIC") === "REALISTIC";
+    const ballAge = getBallAgeInfo(session, inn);
+    const weatherMod = (session.weather === "Overcast" && !isSpinBowler(bowler)) ? 0.008 : (session.weather === "Humid" ? 0.004 : 0);
+    const ballAgeW = isSpinBowler(bowler) ? ballAge.spinMod : ballAge.swingMod;
+
+    // Match-Day Form (team-level unpredictability: sometimes big total, sometimes collapse!)
+    const teamDayForm = (session.matchDayForm && typeof session.matchDayForm[inn.teamCode] === "number") ? session.matchDayForm[inn.teamCode] : 0;
+    const bowlDayForm = (session.matchDayForm && typeof session.matchDayForm[inn.bowlTeamCode] === "number") ? session.matchDayForm[inn.bowlTeamCode] : 0;
+    const dayFormW = (bowlDayForm - teamDayForm) * 0.006;
+
+    // Collapse vs Big Partnership Momentum
+    const curPshipRuns = activePship ? (activePship.runs || 0) : 0;
+    const recentWkts = (inn.fow || []).filter((fw) => {
+      const p = String(fw.overs || "0.0").split(".");
+      const fwBalls = (Number(p[0]) || 0) * 6 + (Number(p[1]) || 0);
+      return (inn.balls - fwBalls) <= 24;
+    }).length;
+    const collapseW = recentWkts >= 2 ? (isTest ? 0.009 : 0.014) : 0;
+    const pshipSafeW = curPshipRuns >= 50 ? (isTest ? -0.005 : -0.007) : 0;
+
+    // Difficult / Realistic mode: User batting is tighter, Opponent AI is smarter & tougher!
+    const isUserBatNow = inn.teamCode === userSideCode;
+    const diffW = isDifficult ? (isUserBatNow ? 0.008 : -0.005) : 0;
+
+    let wChance = baseW + settleW + aggMod.w + bpMod.w + lenMod.w + timingWktDelta + fieldWktBonus + planW + pressureW + pitchBowlBoost + confWktControl + hatTrickAdrenaline + weatherMod + ballAgeW + dayFormW + collapseW + pshipSafeW + diffW - edge * 0.30;
     if (aggKey === "loft" && bBalls <= 6) wChance += 0.015;
     if (batPlanKey === "anchor" && (aggKey === "defensive" || aggKey === "balanced") && planSynergy < 0.5) {
       wChance *= 0.42;
@@ -1043,7 +1158,10 @@ window.AbristanHQ = window.AbristanHQ || {};
         capDrag = -0.26 * frac;
       }
 
-      let rawMod = pitchBatBoost + edge + aggMod.r + bpMod.r + lenMod.r + timingRunBoost + fieldBoundaryMod + settleR + planR + confRunBonus + capDrag;
+      const diffR = isDifficult ? (isUserBatNow ? -0.055 : 0.045) : 0;
+      const dayFormR = (teamDayForm - bowlDayForm) * 0.035;
+      const pshipR = curPshipRuns >= 50 ? 0.035 : (recentWkts >= 2 ? -0.045 : 0);
+      let rawMod = pitchBatBoost + edge + aggMod.r + bpMod.r + lenMod.r + timingRunBoost + fieldBoundaryMod + settleR + planR + confRunBonus + capDrag + ballAge.batMod + diffR + dayFormR + pshipR;
       if (rawMod > 0.24) rawMod = 0.24 + (rawMod - 0.24) * 0.45;
       const roll = Math.random() + rawMod;
 
@@ -1333,6 +1451,14 @@ window.AbristanHQ = window.AbristanHQ || {};
       winner: null,
       summary: "",
       motm: "-",
+      difficulty: (arguments[0] && arguments[0].difficulty) || "REALISTIC",
+      pitchType: classifyPitchType(stadium && stadium.pitch),
+      weather: pickMatchWeather(stadium && stadium.pitch),
+      matchDayForm: {
+        [teamA.code]: Number(((Math.random() - 0.48) * 2.2).toFixed(2)),
+        [teamB.code]: Number(((Math.random() - 0.48) * 2.2).toFixed(2))
+      },
+      cheeredMilestones: {},
       recorded: false
     };
 
@@ -1473,7 +1599,7 @@ window.AbristanHQ = window.AbristanHQ || {};
   window.AbristanHQ.MatchEngine = {
     MAX_TEAM_SCORE, BATTING_PLANS, BOWLING_PLANS,
     fmtOvers, isGenuineBowler, isWicketkeeper, isSpinBowler, calcMentalBonus,
-    getLivePitch, evaluateBowlingPlanSynergy,
+    getLivePitch, evaluateBowlingPlanSynergy, classifyPitchType, getBallAgeInfo, getPlayerScoutReport, getLiveMatchupTip,
     sortBattingOrder, batRoleRank,
     FIELD_PRESETS, applyFieldPreset, countFieldersInsideCircle, isInside30Yard,
     createLiveSession, proceedFromIntro, setTossDecision, confirmPlayingXIAndStart,
