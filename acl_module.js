@@ -1,8 +1,20 @@
-// File: acl_module.js (v1.01.16 — 6-Team ACL T10 Home & Away, Rename Teams, Per-Match Venues & Real Competitive Live Auction!)
+// File: acl_module.js (v1.01.25 — 6-Team ACL T10, Manual ABRISTAN Distribution, Strict 10 Overseas Limit & Pool-by-Pool Auction!)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const HQ = window.AbristanHQ;
+  const ACL_VER = "1.01.25";
+  const MAX_OVERSEAS = 10;
+  const MAX_SQUAD = 16;
+
+  const POOL_META = [
+    { order: 1, short: "P1 Bat",  label: "Pool 1: Batting" },
+    { order: 2, short: "P2 WK",   label: "Pool 2: Wicket-Keeper" },
+    { order: 3, short: "P3 AR",   label: "Pool 3: All-Rounder" },
+    { order: 4, short: "P4 Spin", label: "Pool 4: Spin Bowlers" },
+    { order: 5, short: "P5 Fast", label: "Pool 5: Fast Bowlers" },
+    { order: 6, short: "P6 ABR",  label: "Pool 6: Abristan Uncapped & Academy" }
+  ];
 
   function makeSixTeamACL(teams, stadiums) {
     const cleanTeams = (teams || HQ.DEFAULT_ACL_TEAMS).slice(0, 6).map((t) => ({
@@ -14,7 +26,6 @@ window.AbristanHQ = window.AbristanHQ || {};
     const abrVenues = (stadiums || []).filter((s) => s.countryCode === "ABR");
     const fallbackV = abrVenues[0] ? abrVenues[0].id : "ST_SAM_01";
 
-    // True Home & Away Double Round-Robin: 6 teams -> 30 league matches (each team plays 10: 5 Home + 5 Away!)
     const schedule = [];
     for (let i = 0; i < cleanTeams.length; i++) {
       for (let j = 0; j < cleanTeams.length; j++) {
@@ -31,7 +42,6 @@ window.AbristanHQ = window.AbristanHQ || {};
         });
       }
     }
-    // Interleave slightly so teams alternate smoothly
     const mixed = [];
     const half = schedule.length / 2;
     for (let k = 0; k < half; k++) {
@@ -46,7 +56,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     }));
 
     return {
-      version: "1.01.16",
+      version: ACL_VER,
       userTeamId: "ACL1",
       teams: cleanTeams,
       table,
@@ -58,7 +68,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       currentBid: 2,
       highestBidderId: null,
       bidLog: [],
-      hammerStage: 0, // 0=active, 1=going once, 2=going twice, 3=sold/unsold
+      hammerStage: 0,
       userPassedLot: false,
       auctionDone: false,
       records: { champions: [], topScorers: {}, topWicketTakers: {}, highestTeamScore: "0/0" }
@@ -69,7 +79,9 @@ window.AbristanHQ = window.AbristanHQ || {};
     const r = (p.role || "").toLowerCase();
     const bs = (p.bowlingStyle || "").toLowerCase();
     const isAbr = p.countryCode === "ABR";
-    if (isAbr && !p.inXI && Math.max(p.batSkill || 0, p.bowlSkill || 0) < 84) return { order: 6, label: "Pool 6: Abristan Uncapped" };
+    if (isAbr && (p._fromAcademy || (!p.inXI && Math.max(p.batSkill || 0, p.bowlSkill || 0) < 85))) {
+      return { order: 6, label: "Pool 6: Abristan Uncapped & Academy" };
+    }
     if (r.includes("keep") || r.includes("wk")) return { order: 2, label: "Pool 2: Wicket-Keeper" };
     if (r.includes("all")) return { order: 3, label: "Pool 3: All-Rounder" };
     if (r.includes("spin") || bs.includes("spin") || bs.includes("break") || bs.includes("orthodox")) return { order: 4, label: "Pool 4: Spin Bowlers" };
@@ -78,29 +90,47 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   function countOverseas(team) {
-    return (team && Array.isArray(team.squad)) ? team.squad.filter((p) => p.countryCode && p.countryCode !== "ABR").length : 0;
+    return (team && Array.isArray(team.squad))
+      ? team.squad.filter((p) => p.countryCode && p.countryCode !== "ABR").length
+      : 0;
   }
 
-  function buildPool(playersByCountry, excludeIds) {
+  function buildPool(playersByCountry, excludeIds, academyPool) {
     const skip = new Set(excludeIds || []);
+    const seen = new Set();
     const buckets = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
-    Object.values(playersByCountry || {}).forEach((list) => {
-      list.slice(0, 8).forEach((p) => {
-        if (!p || skip.has(p.id)) return;
-        const star = Math.max(p.batSkill || 65, p.bowlSkill || 40);
-        const base = star >= 88 ? 5 : star >= 82 ? 3 : 2;
-        const cat = classifyAuctionPool(p);
-        buckets[cat.order].push({
-          id: p.id, name: p.fullName, countryCode: p.countryCode,
-          role: p.role, battingHand: p.battingHand || "RHB",
-          bowlingStyle: p.bowlingStyle || "None (Non-Bowler)",
-          batSkill: p.batSkill || 65, bowlSkill: p.bowlSkill || 35,
-          poolOrder: cat.order, poolLabel: cat.label,
-          basePrice: base, soldTo: null, soldPrice: 0
-        });
+
+    const addCandidate = (p, isAcademy) => {
+      if (!p || !p.id || skip.has(p.id) || seen.has(p.id)) return;
+      seen.add(p.id);
+      const copy = isAcademy ? { ...p, _fromAcademy: true, countryCode: "ABR" } : p;
+      const star = Math.max(copy.batSkill || 65, copy.bowlSkill || 40);
+      const base = isAcademy ? 1 : (star >= 88 ? 5 : star >= 82 ? 3 : 2);
+      const cat = classifyAuctionPool(copy);
+      buckets[cat.order].push({
+        id: copy.id,
+        name: copy.fullName || copy.name,
+        countryCode: copy.countryCode || "ABR",
+        role: copy.role || "Batsman",
+        battingHand: copy.battingHand || "RHB",
+        bowlingStyle: copy.bowlingStyle || "None (Non-Bowler)",
+        batSkill: copy.batSkill || 65,
+        bowlSkill: copy.bowlSkill || 35,
+        poolOrder: cat.order,
+        poolLabel: cat.label,
+        basePrice: base,
+        soldTo: null,
+        soldPrice: 0
       });
+    };
+
+    Object.entries(playersByCountry || {}).forEach(([cc, list]) => {
+      const cap = cc === "ABR" ? 40 : 10;
+      (list || []).slice(0, cap).forEach((p) => addCandidate(p, false));
     });
-    const limits = { 1: 18, 2: 8, 3: 14, 4: 12, 5: 14, 6: 12 };
+    (academyPool || []).forEach((p) => addCandidate(p, true));
+
+    const limits = { 1: 18, 2: 8, 3: 14, 4: 12, 5: 14, 6: 18 };
     const orderedPool = [];
     [1, 2, 3, 4, 5, 6].forEach((k) => {
       const shuffled = buckets[k].sort(() => Math.random() - 0.5).slice(0, limits[k]);
@@ -110,11 +140,29 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   function ensureSixTeamACL(state) {
-    if (!state.acl || state.acl.version !== "1.01.16" || !Array.isArray(state.acl.teams) || state.acl.teams.length !== 6) {
+    if (!state.acl || !Array.isArray(state.acl.teams) || state.acl.teams.length !== 6) {
       const oldRecords = (state.acl && state.acl.records) ? state.acl.records : null;
       state.acl = makeSixTeamACL(HQ.DEFAULT_ACL_TEAMS, state.stadiums);
-      state.acl.auctionPool = buildPool(state.playersByCountry);
+      state.acl.auctionPool = buildPool(state.playersByCountry, [], state.academyPool);
       if (oldRecords) state.acl.records = oldRecords;
+    } else if (state.acl.version !== ACL_VER) {
+      // Non-destructive upgrade: preserve existing teams, squads, schedule & records, upgrade auctionPool to Pool-by-Pool if missing poolOrder
+      state.acl.version = ACL_VER;
+      if (!Array.isArray(state.acl.auctionPool) || !state.acl.auctionPool.length) {
+        const assigned = state.acl.teams.flatMap((t) => (t.squad || []).map((p) => p.id));
+        state.acl.auctionPool = buildPool(state.playersByCountry, assigned, state.academyPool);
+        state.acl.auctionIdx = 0;
+        resetLot(state.acl);
+      } else if (state.acl.auctionPool.some((x) => !x.poolOrder || !x.poolLabel)) {
+        state.acl.auctionPool.forEach((x) => {
+          const cat = classifyAuctionPool(x);
+          x.poolOrder = cat.order;
+          x.poolLabel = cat.label;
+        });
+        const done = state.acl.auctionPool.slice(0, state.acl.auctionIdx);
+        const rem = state.acl.auctionPool.slice(state.acl.auctionIdx).sort((a, b) => (a.poolOrder || 1) - (b.poolOrder || 1));
+        state.acl.auctionPool = [...done, ...rem];
+      }
     }
     if (!state.acl.bidLog) state.acl.bidLog = [];
     if (!state.acl.playoffs) state.acl.playoffs = { sf1: null, sf2: null, final: null };
@@ -127,8 +175,8 @@ window.AbristanHQ = window.AbristanHQ || {};
   }
 
   function aiMaxValuation(team, player) {
-    if (team.squad.length >= 16) return 0;
-    if (player.countryCode && player.countryCode !== "ABR" && countOverseas(team) >= 10) return 0;
+    if (team.squad.length >= MAX_SQUAD) return 0;
+    if (player.countryCode && player.countryCode !== "ABR" && countOverseas(team) >= MAX_OVERSEAS) return 0;
     const slotsLeft = Math.max(1, 11 - team.squad.length);
     const reserveNeeded = Math.max(0, (slotsLeft - 1) * 1.5);
     const maxSpend = Math.max(0, team.budget - reserveNeeded);
@@ -145,14 +193,15 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (!p) return null;
     if (acl.highestBidderId) {
       const winTeam = acl.teams.find((t) => t.id === acl.highestBidderId);
-      if (winTeam) {
+      const isOS = p.countryCode && p.countryCode !== "ABR";
+      if (winTeam && winTeam.squad.length < MAX_SQUAD && (!isOS || countOverseas(winTeam) < MAX_OVERSEAS)) {
         p.soldTo = winTeam.id;
         p.soldPrice = acl.currentBid;
         winTeam.budget = Math.max(0, Number((winTeam.budget - acl.currentBid).toFixed(1)));
         winTeam.squad.push({
           id: p.id, name: p.name, countryCode: p.countryCode, role: p.role,
           battingHand: p.battingHand, bowlingStyle: p.bowlingStyle,
-          batSkill: p.batSkill, bowlSkill: p.bowlSkill, price: acl.currentBid
+          batSkill: p.batSkill, bowlSkill: p.bowlSkill, price: acl.currentBid, manualAbr: false
         });
         acl.bidLog.unshift("SOLD! " + p.name + " -> " + winTeam.name + " (" + acl.currentBid + "M Dinar)");
         acl.auctionIdx++;
@@ -173,30 +222,29 @@ window.AbristanHQ = window.AbristanHQ || {};
     acl.highestBidderId = null;
     acl.hammerStage = 0;
     acl.userPassedLot = false;
-    if (!nextP) acl.auctionDone = true;
-    if (acl.bidLog.length > 20) acl.bidLog.length = 20;
+    acl.auctionDone = !nextP;
+    if (acl.bidLog.length > 24) acl.bidLog.length = 24;
   }
 
-  // Simulate realistic AI counter-bid competition!
   function runAICounterBids(acl, allowUserTeamAuto) {
     const p = acl.auctionPool[acl.auctionIdx];
     if (!p) return false;
+    const isOS = p.countryCode && p.countryCode !== "ABR";
     const nextBid = acl.highestBidderId ? (acl.currentBid + bidStep(acl.currentBid)) : p.basePrice;
     const rivals = acl.teams.filter((t) => {
       if (t.id === acl.highestBidderId) return false;
       if (!allowUserTeamAuto && t.id === acl.userTeamId) return false;
-      if (t.budget < nextBid || t.squad.length >= 16) return false;
-      if (p.countryCode && p.countryCode !== 'ABR' && countOverseas(t) >= 10) return false;
+      if (t.budget < nextBid || t.squad.length >= MAX_SQUAD) return false;
+      if (isOS && countOverseas(t) >= MAX_OVERSEAS) return false;
       return aiMaxValuation(t, p) >= nextBid;
     });
     if (rivals.length > 0) {
-      // Pick the most eager rival randomly weighted
       const chosen = rivals[Math.floor(Math.random() * rivals.length)];
       acl.currentBid = nextBid;
       acl.highestBidderId = chosen.id;
       acl.hammerStage = 0;
       acl.bidLog.unshift(chosen.name + " bids " + nextBid + "M Dinar!");
-      if (acl.bidLog.length > 20) acl.bidLog.length = 20;
+      if (acl.bidLog.length > 24) acl.bidLog.length = 24;
       return true;
     }
     return false;
@@ -317,7 +365,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const abrVenues = state.stadiums.filter((s) => s.countryCode === "ABR");
     const rerender = () => render({ state, saveState, showToast, launchACLLiveMatch, renderAll });
 
-    // 1. LIVE COMPETITIVE AUCTION SUB-TAB
+    // 1. LIVE COMPETITIVE POOL-BY-POOL AUCTION + PRE-AUCTION MANUAL ABRISTAN DISTRIBUTION
     if (state.activeACLSubTab === "AUCTION") {
       const curP = acl.auctionPool[acl.auctionIdx];
       const nextStep = curP ? (acl.highestBidderId ? (acl.currentBid + bidStep(acl.currentBid)) : curP.basePrice) : 0;
@@ -325,53 +373,121 @@ window.AbristanHQ = window.AbristanHQ || {};
       const hammerTxt = acl.hammerStage === 1 ? "GOING ONCE..." : acl.hammerStage === 2 ? "GOING TWICE..." : "LIVE BIDDING OPEN";
       const flagUrl = curP && HQ.Flags ? HQ.Flags.getFlagUrl(curP.countryCode) : "";
 
+      const isCurOS = !!(curP && curP.countryCode && curP.countryCode !== "ABR");
+      const userOS = countOverseas(userTeam);
+      const osFull = isCurOS && userOS >= MAX_OVERSEAS;
+      const sqFull = userTeam.squad.length >= MAX_SQUAD;
+      const bidDisabled = !curP || userTeam.budget < nextStep || acl.highestBidderId === userTeam.id || osFull || sqFull;
+      const bidBtnLabel = osFull
+        ? ("Overseas Limit Full (" + MAX_OVERSEAS + "/" + MAX_OVERSEAS + ")")
+        : sqFull
+        ? ("Squad Full (" + MAX_SQUAD + "/" + MAX_SQUAD + ")")
+        : ("Bid " + nextStep + "M (" + userTeam.name + ")");
+
+      // Pool-by-Pool progress strip
+      const curPoolOrd = curP ? (curP.poolOrder || 1) : 7;
+      const poolStripHtml = '<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;margin-bottom:8px;">'
+        + POOL_META.map((pm) => {
+            const totalInPool = acl.auctionPool.filter((x) => (x.poolOrder || 1) === pm.order).length;
+            const remInPool = acl.auctionPool.slice(acl.auctionIdx).filter((x) => (x.poolOrder || 1) === pm.order).length;
+            const cls = pm.order === curPoolOrd ? "active" : (pm.order < curPoolOrd ? "done" : "");
+            return '<span class="ser-tba-pill" style="'
+              + (cls === "active" ? "background:var(--gold);color:#09111d;border-color:var(--gold);" : cls === "done" ? "background:rgba(16,185,129,0.22);color:#6ee7b7;border-color:#10b981;" : "opacity:0.65;")
+              + '">' + pm.short + ' (' + (totalInPool - remInPool) + '/' + totalInPool + ')</span>';
+          }).join("")
+        + '</div>';
+
+      // Step 1: Manual ABRISTAN Distribution Card (Right at TOP so it's immediately visible & working!)
+      const abrNational = (state.playersByCountry && state.playersByCountry["ABR"]) || [];
+      const abrAcademy = (state.academyPool || []).filter((ap) => !abrNational.some((np) => np.id === ap.id));
+      const abrAll = [...abrNational, ...abrAcademy];
+      const assignedIds = new Set(acl.teams.flatMap((t) => (t.squad || []).map((p) => p.id)));
+      const unassignedAbr = abrAll.filter((p) => !assignedIds.has(p.id));
+
+      const distCardHtml = '<div class="card" style="padding:10px;margin-bottom:10px;border-color:rgba(234,179,8,0.45);">'
+        + '<div class="section-title" style="margin-bottom:6px;">'
+        + '<span>Step 1: Manual ABRISTAN Player Distribution (' + unassignedAbr.length + ' Unassigned)</span>'
+        + '<div style="display:flex;gap:5px;flex-wrap:wrap;">'
+        + '<button class="btn btn-gold btn-sm" id="btnAclAutoDistAbr" type="button"' + (unassignedAbr.length ? "" : " disabled") + '>Auto Equal Split (3/Team)</button>'
+        + '<button class="btn btn-danger btn-sm" id="btnAclRestartAuction" type="button" title="Reset squads & start Pool 1 auction fresh">Fresh Auction</button>'
+        + '</div></div>'
+        + '<div class="muted" style="font-size:0.7rem;margin-bottom:8px;">Auction se pehle (ya beech me) ABRISTAN players ko 6 teams me manually assign/remove karein. Baaki uncapped &amp; Academy players <b>Pool 6</b> me aayenge. Overseas limit har team ke liye strict <b>10/10</b> hai.</div>'
+        + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">'
+        + '<select id="aclDistPlayerSel" style="flex:1;min-width:150px;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:6px;font-size:0.72rem;">'
+        + (unassignedAbr.length
+            ? unassignedAbr.map((p) => '<option value="' + p.id + '">' + p.fullName + ' (' + p.role + ' · BAT ' + (p.batSkill || 70) + '/BWL ' + (p.bowlSkill || 30) + ')</option>').join("")
+            : '<option value="">All ABRISTAN Players Assigned</option>')
+        + '</select>'
+        + '<select id="aclDistTeamSel" style="flex:1;min-width:140px;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:6px;font-size:0.72rem;">'
+        + acl.teams.map((t) => '<option value="' + t.id + '">' + t.name + ' (ABR: ' + t.squad.filter((x) => x.countryCode === "ABR").length + ' · Sq ' + t.squad.length + '/16)</option>').join("")
+        + '</select>'
+        + '<button class="btn btn-primary btn-sm" id="btnAclAssignOneAbr" type="button"' + (unassignedAbr.length ? "" : " disabled") + '>Assign ABR</button>'
+        + '</div>'
+        + '<div class="team-chips-wrap" style="margin-top:8px;">'
+        + acl.teams.map((t) => {
+            const abrInTeam = (t.squad || []).filter((x) => x.countryCode === "ABR");
+            return '<div style="background:#071325;border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:0.68rem;flex:1;min-width:150px;">'
+              + '<b class="gold">' + t.name + '</b> <span class="muted">(ABR: ' + abrInTeam.length + ' · OS: ' + countOverseas(t) + '/10)</span>'
+              + '<div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:3px;">'
+              + (abrInTeam.length
+                  ? abrInTeam.map((p) => '<span class="team-chip abr" style="padding:1px 6px;font-size:0.64rem;">' + p.name + ' <button class="chip-x acl-unassign-abr" data-tid="' + t.id + '" data-pid="' + p.id + '" type="button" title="Remove & return to pool">×</button></span>').join("")
+                  : '<span class="muted">No ABR assigned</span>')
+              + '</div></div>';
+          }).join("")
+        + '</div></div>';
+
       const logHtml = (acl.bidLog || []).slice(0, 8).map((l) => '<div class="comm-line ' + (l.startsWith("SOLD") ? "milestone-hit" : l.startsWith("UNSOLD") ? "wicket" : "") + '">' + l + '</div>').join("");
 
-      container.innerHTML = curP
+      const stageHtml = curP
         ? '<div class="auction-stage">'
-          + '<div class="auc-top-bar"><span>' + (curP.poolLabel || "ACL POOL") + ' · LOT #' + (acl.auctionIdx + 1) + '/' + acl.auctionPool.length + '</span><span class="gold"><b>' + hammerTxt + '</b></span></div>'
+          + poolStripHtml
+          + '<div class="auc-top-bar"><span class="blue"><b>' + (curP.poolLabel || "ACL POOL") + '</b> · LOT #' + (acl.auctionIdx + 1) + '/' + acl.auctionPool.length + '</span><span class="gold"><b>' + hammerTxt + '</b></span></div>'
           + '<div style="display:flex;align-items:center;justify-content:center;gap:10px;margin:8px 0;">'
           + '<img class="flag-circle" src="' + flagUrl + '" alt="" style="width:36px;height:36px;" />'
-          + '<div style="text-align:left;"><h2 style="margin:0;color:#fff;font-size:1.15rem;">' + curP.name + '</h2>'
+          + '<div style="text-align:left;"><h2 style="margin:0;color:#fff;font-size:1.15rem;">' + curP.name + (isCurOS ? ' <span class="fmt-pill-tag ODI" style="font-size:0.6rem;vertical-align:middle;">OVERSEAS</span>' : ' <span class="fmt-pill-tag T20I" style="font-size:0.6rem;vertical-align:middle;">ABRISTAN</span>') + '</h2>'
           + '<div class="muted" style="font-size:0.74rem;">' + curP.countryCode + ' · ' + curP.role + ' · BAT ' + curP.batSkill + ' / BWL ' + curP.bowlSkill + ' · Base <b>' + curP.basePrice + 'M</b></div></div></div>'
           + '<div class="auc-price-box">'
           + '<span class="muted" style="font-size:0.7rem;">CURRENT HIGHEST BID</span>'
           + '<div class="gold" style="font-size:1.35rem;font-weight:900;">' + acl.currentBid + 'M Dinar</div>'
           + '<div style="font-size:0.76rem;color:#6ee7b7;font-weight:800;">' + (highTeam ? (highTeam.name + (highTeam.id === acl.userTeamId ? " (YOU)" : " (AI)")) : "No Bids Yet — Opening") + '</div>'
           + '</div>'
-          + '<div class="muted" style="margin-bottom:8px;font-size:0.75rem;">Your Team (<b>' + userTeam.name + '</b>) Purse: <b class="green">' + userTeam.budget + 'M</b> · Squad: <b>' + userTeam.squad.length + '/16</b> · Overseas: <b class="gold">' + countOverseas(userTeam) + '/10</b></div>'
+          + '<div class="muted" style="margin-bottom:8px;font-size:0.75rem;">Your Team (<b>' + userTeam.name + '</b>) Purse: <b class="green">' + userTeam.budget + 'M</b> · Squad: <b>' + userTeam.squad.length + '/' + MAX_SQUAD + '</b> · Overseas: <b class="' + (userOS >= MAX_OVERSEAS ? "red" : "gold") + '">' + userOS + '/' + MAX_OVERSEAS + '</b></div>'
           + '<div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;">'
-          + '<button class="btn btn-gold" id="btnAclBid" type="button"' + (userTeam.budget < nextStep || acl.highestBidderId === userTeam.id ? " disabled" : "") + '>Bid ' + nextStep + 'M (' + userTeam.name + ')</button>'
+          + '<button class="btn btn-gold" id="btnAclBid" type="button"' + (bidDisabled ? " disabled" : "") + '>' + bidBtnLabel + '</button>'
           + '<button class="btn btn-primary btn-sm" id="btnAclAiBattle" type="button">AI Counter / Hammer</button>'
           + '<button class="btn btn-danger btn-sm" id="btnAclPass" type="button">Pass &amp; Settle Lot</button>'
+          + '<button class="btn btn-sm" id="btnAclAutoPool" type="button">Auto-Finish Pool ' + curPoolOrd + '</button>'
           + '<button class="btn btn-sm" id="btnAclAutoAuction" type="button">Auto-Finish All</button>'
           + '</div>'
-          + '<div class="commentary-box" style="max-height:110px;margin-top:9px;text-align:left;">' + (logHtml || '<div class="muted">Auction floor open! Apni pehli bid lagayein ya AI teams ko fight karte dekhein.</div>') + '</div>'
+          + '<div class="commentary-box" style="max-height:110px;margin-top:9px;text-align:left;">' + (logHtml || '<div class="muted">Pool-by-Pool Auction live! Bid lagayein ya AI Counter dekhein.</div>') + '</div>'
           + '</div>'
-        : '<div class="card" style="text-align:center;padding:16px;"><b class="gold">ACL T10 Auction Complete!</b><br/><span class="muted" style="font-size:0.78rem;">Schedule tab me jakar Home &amp; Away 30 league matches aur Playoffs khelein.</span><br/><br/><button class="btn btn-gold btn-sm" id="btnAclResetSeason" type="button">New ACL Season &amp; Fresh Auction</button></div>';
+        : '<div class="card" style="text-align:center;padding:16px;"><b class="gold">ACL T10 Pool-by-Pool Auction Complete!</b><br/><span class="muted" style="font-size:0.78rem;">Schedule tab me jakar Home &amp; Away 30 league matches aur Playoffs khelein.</span><br/><br/><button class="btn btn-gold btn-sm" id="btnAclResetSeason" type="button">New ACL Season &amp; Fresh Auction</button></div>';
 
-      // Always display the 6 franchises table with Overseas count & Rename button!
-      container.innerHTML += '<div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Team</th><th>Region</th><th>Purse</th><th>Squad</th><th>OS (Max 10)</th><th>Rename</th></tr></thead><tbody>'
-        + acl.teams.map((t) => '<tr class="' + (t.id === acl.userTeamId ? "host-row" : "") + '"><td><b>' + t.name + '</b></td><td class="muted">' + t.region + '</td><td class="green"><b>' + t.budget + 'M</b></td><td>' + t.squad.length + '/16</td><td class="gold"><b>' + countOverseas(t) + '/10</b></td><td><button class="btn btn-sm acl-ren-btn" data-tid="' + t.id + '" type="button">Rename</button></td></tr>').join("")
+      const teamsTableHtml = '<div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Team</th><th>Region</th><th>Purse</th><th>Squad</th><th>ABR</th><th>OS (Max 10)</th><th>Rename</th></tr></thead><tbody>'
+        + acl.teams.map((t) => {
+            const os = countOverseas(t);
+            const abrC = t.squad.length - os;
+            return '<tr class="' + (t.id === acl.userTeamId ? "host-row" : "") + '"><td><b>' + t.name + '</b></td><td class="muted">' + t.region + '</td><td class="green"><b>' + t.budget + 'M</b></td><td>' + t.squad.length + '/' + MAX_SQUAD + '</td><td class="blue"><b>' + abrC + '</b></td><td class="' + (os >= MAX_OVERSEAS ? "red" : "gold") + '"><b>' + os + '/' + MAX_OVERSEAS + '</b></td><td><button class="btn btn-sm acl-ren-btn" data-tid="' + t.id + '" type="button">Rename</button></td></tr>';
+          }).join("")
         + '</tbody></table></div>';
 
-      // Pre-Auction Manual Abristan Player Distribution (Equal Split across 6 teams!)
-      const abrAll = (state.playersByCountry && state.playersByCountry["ABR"]) || [];
-      const assignedIds = new Set(acl.teams.flatMap((t) => (t.squad || []).map((p) => p.id)));
-      const unassignedAbr = abrAll.filter((p) => !assignedIds.has(p.id));
-      container.innerHTML += '<div class="card" style="margin-top:10px;padding:10px;">'
-        + '<div class="section-title" style="margin-bottom:6px;"><span>Manual Abristan Player Distribution (Pre-Auction)</span>'
-        + '<button class="btn btn-gold btn-sm" id="btnAclAutoDistAbr" type="button">Auto Equal Split (18 ABR -> 3/Team)</button></div>'
-        + '<div class="muted" style="font-size:0.7rem;margin-bottom:8px;">Auction se pehle aap manually Abristan ke players ko har team me equally divide kar sakte hain (baaki uncapped Pool 6 me aayenge).</div>'
-        + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">'
-        + '<select id="aclDistPlayerSel" style="flex:1;min-width:140px;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:5px;font-size:0.72rem;">'
-        + (unassignedAbr.length ? unassignedAbr.map((p) => '<option value="' + p.id + '">' + p.fullName + ' (' + p.role + ')</option>').join("") : '<option value="">All ABR Players Assigned</option>')
-        + '</select>'
-        + '<select id="aclDistTeamSel" style="flex:1;min-width:130px;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:5px;font-size:0.72rem;">'
-        + acl.teams.map((t) => '<option value="' + t.id + '">' + t.name + ' (ABR: ' + t.squad.filter((x) => x.countryCode === "ABR").length + ')</option>').join("")
-        + '</select>'
-        + '<button class="btn btn-primary btn-sm" id="btnAclAssignOneAbr" type="button"' + (unassignedAbr.length ? '' : ' disabled') + '>Assign</button>'
-        + '</div></div>';
+      container.innerHTML = distCardHtml + stageHtml + teamsTableHtml;
+
+      const btnRestart = document.getElementById("btnAclRestartAuction");
+      if (btnRestart) {
+        btnRestart.onclick = () => {
+          const keepNames = acl.teams.map((t) => ({ ...t }));
+          const keepRec = acl.records;
+          const keepUser = acl.userTeamId;
+          state.acl = makeSixTeamACL(keepNames, state.stadiums);
+          state.acl.userTeamId = keepUser;
+          state.acl.auctionPool = buildPool(state.playersByCountry, [], state.academyPool);
+          state.acl.records = keepRec;
+          resetLot(state.acl);
+          saveState(true); rerender();
+          showToast("Fresh Pool-by-Pool ACL Auction reset! Pehle ABRISTAN players distribute kar sakte hain.");
+        };
+      }
 
       const btnAutoDist = document.getElementById("btnAclAutoDistAbr");
       if (btnAutoDist) {
@@ -379,20 +495,23 @@ window.AbristanHQ = window.AbristanHQ || {};
           const toSplit = unassignedAbr.slice(0, 18);
           toSplit.forEach((p, idx) => {
             const tm = acl.teams[idx % acl.teams.length];
-            tm.squad.push({
-              id: p.id, name: p.fullName, countryCode: "ABR", role: p.role,
-              battingHand: p.battingHand || "RHB", bowlingStyle: p.bowlingStyle || "None (Non-Bowler)",
-              batSkill: p.batSkill || 75, bowlSkill: p.bowlSkill || 40, price: 0
-            });
+            if (tm.squad.length < MAX_SQUAD) {
+              tm.squad.push({
+                id: p.id, name: p.fullName, countryCode: "ABR", role: p.role,
+                battingHand: p.battingHand || "RHB", bowlingStyle: p.bowlingStyle || "None (Non-Bowler)",
+                batSkill: p.batSkill || 75, bowlSkill: p.bowlSkill || 40, price: 0, manualAbr: true
+              });
+            }
           });
           const allAss = acl.teams.flatMap((t) => t.squad.map((p) => p.id));
-          acl.auctionPool = buildPool(state.playersByCountry, allAss);
+          acl.auctionPool = buildPool(state.playersByCountry, allAss, state.academyPool);
           acl.auctionIdx = 0;
           resetLot(acl);
           saveState(true); rerender();
-          showToast(toSplit.length + " Abristan players equally distributed across 6 teams!");
+          showToast(toSplit.length + " ABRISTAN players equally distributed across 6 teams!");
         };
       }
+
       const btnOneAbr = document.getElementById("btnAclAssignOneAbr");
       if (btnOneAbr) {
         btnOneAbr.onclick = () => {
@@ -401,26 +520,45 @@ window.AbristanHQ = window.AbristanHQ || {};
           const p = abrAll.find((x) => x.id === pid);
           const tm = acl.teams.find((x) => x.id === tid);
           if (!p || !tm) return;
+          if (tm.squad.length >= MAX_SQUAD) return showToast(tm.name + " squad full (" + MAX_SQUAD + "/" + MAX_SQUAD + ")!");
           tm.squad.push({
             id: p.id, name: p.fullName, countryCode: "ABR", role: p.role,
             battingHand: p.battingHand || "RHB", bowlingStyle: p.bowlingStyle || "None (Non-Bowler)",
-            batSkill: p.batSkill || 75, bowlSkill: p.bowlSkill || 40, price: 0
+            batSkill: p.batSkill || 75, bowlSkill: p.bowlSkill || 40, price: 0, manualAbr: true
           });
-          acl.auctionPool = acl.auctionPool.filter((x) => x.id !== p.id);
+          const remIdx = acl.auctionPool.findIndex((x) => x.id === p.id);
+          if (remIdx !== -1) {
+            acl.auctionPool.splice(remIdx, 1);
+            if (remIdx < acl.auctionIdx) acl.auctionIdx = Math.max(0, acl.auctionIdx - 1);
+            else if (remIdx === acl.auctionIdx) resetLot(acl);
+          }
           saveState(true); rerender();
           showToast(p.fullName + " assigned to " + tm.name + "!");
         };
       }
 
+      container.querySelectorAll(".acl-unassign-abr").forEach((btn) => {
+        btn.onclick = () => {
+          const tm = acl.teams.find((x) => x.id === btn.dataset.tid);
+          if (!tm) return;
+          const pIdx = tm.squad.findIndex((x) => x.id === btn.dataset.pid);
+          if (pIdx === -1) return;
+          const removed = tm.squad.splice(pIdx, 1)[0];
+          if (removed.price > 0) tm.budget = Number((tm.budget + removed.price).toFixed(1));
+          saveState(true); rerender();
+          showToast(removed.name + " removed from " + tm.name + " — wapas assign kar sakte hain!");
+        };
+      });
+
       if (curP) {
         document.getElementById("btnAclBid").onclick = () => {
+          if (userTeam.squad.length >= MAX_SQUAD) return showToast("Squad full (" + MAX_SQUAD + "/" + MAX_SQUAD + ")!");
           if (userTeam.budget < nextStep) return showToast("Purse kam hai!");
-          if (curP.countryCode && curP.countryCode !== "ABR" && countOverseas(userTeam) >= 10) return showToast("10 Overseas players limit full ho chuki hai!");
+          if (isCurOS && countOverseas(userTeam) >= MAX_OVERSEAS) return showToast("10 Overseas players limit full ho chuki hai!");
           acl.currentBid = nextStep;
           acl.highestBidderId = userTeam.id;
           acl.hammerStage = 0;
           acl.bidLog.unshift("YOU (" + userTeam.name + ") bid " + nextStep + "M Dinar!");
-          // Immediately trigger realistic AI rival competition (1 instant counter if interested!)
           const aiCountered = runAICounterBids(acl, false);
           if (aiCountered) showToast("Rival AI countered! Competition on!");
           saveState(true); rerender();
@@ -446,6 +584,18 @@ window.AbristanHQ = window.AbristanHQ || {};
           if (out) showToast(out.status === "SOLD" ? (out.player + " SOLD to " + out.team + " (" + out.price + "M)") : (out.player + " UNSOLD"));
           saveState(true); rerender();
         };
+        document.getElementById("btnAclAutoPool").onclick = () => {
+          const targetPool = curP.poolOrder || 1;
+          let cnt = 0;
+          while (acl.auctionIdx < acl.auctionPool.length && (acl.auctionPool[acl.auctionIdx].poolOrder || 1) === targetPool) {
+            let loops = 0;
+            while (loops < 10 && runAICounterBids(acl, true)) { loops++; }
+            finalizeCurrentLot(acl);
+            cnt++;
+          }
+          saveState(true); rerender();
+          showToast("Pool " + targetPool + " finished (" + cnt + " players settled)!");
+        };
         document.getElementById("btnAclAutoAuction").onclick = () => {
           while (acl.auctionIdx < acl.auctionPool.length) {
             let loops = 0;
@@ -453,17 +603,17 @@ window.AbristanHQ = window.AbristanHQ || {};
             finalizeCurrentLot(acl);
           }
           saveState(true); rerender();
-          showToast("Competitive AI Auction Complete!");
+          showToast("All 6 Pools Competitive AI Auction Complete!");
         };
       } else {
         document.getElementById("btnAclResetSeason").onclick = () => {
           const keepNames = acl.teams.map((t) => ({ ...t }));
           const keepRec = acl.records;
           state.acl = makeSixTeamACL(keepNames, state.stadiums);
-          state.acl.auctionPool = buildPool(state.playersByCountry);
+          state.acl.auctionPool = buildPool(state.playersByCountry, [], state.academyPool);
           state.acl.records = keepRec;
           saveState(true); rerender();
-          showToast("New 6-Team ACL T10 Season & Fresh Auction started!");
+          showToast("New 6-Team ACL T10 Season & Fresh Pool-by-Pool Auction started!");
         };
       }
       bindRenameButtons(container, acl, saveState, showToast, rerender);
@@ -538,7 +688,8 @@ window.AbristanHQ = window.AbristanHQ || {};
         const res = HQ.MatchEngine.simulateMatch({
           format: "T10",
           teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name },
-          squadA: buildACLMatchSquad(tA, state), squadB: buildACLMatchSquad(tB, state), stadium: st
+          squadA: buildACLMatchSquad(tA, state), squadB: buildACLMatchSquad(tB, state), stadium: st,
+          difficulty: state.matchDifficulty || "MEDIUM"
         });
         recordACLMatchResult(acl, m, res, isPO, rk, state);
         saveState(true); rerender();
@@ -565,7 +716,8 @@ window.AbristanHQ = window.AbristanHQ || {};
           const res = HQ.MatchEngine.simulateMatch({
             format: "T10",
             teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name },
-            squadA: buildACLMatchSquad(tA, state), squadB: buildACLMatchSquad(tB, state), stadium: st
+            squadA: buildACLMatchSquad(tA, state), squadB: buildACLMatchSquad(tB, state), stadium: st,
+            difficulty: state.matchDifficulty || "MEDIUM"
           });
           recordACLMatchResult(acl, m, res, false, "", state);
           cnt++;
@@ -582,9 +734,9 @@ window.AbristanHQ = window.AbristanHQ || {};
       container.innerHTML = '<div class="table-wrap"><table><thead><tr><th>#</th><th>Team</th><th>Region</th><th>P</th><th>W</th><th>L</th><th>Pts</th><th>NRR</th><th>Rename</th></tr></thead><tbody>'
         + sorted.map((t, i) => '<tr class="' + (i < 4 ? "qual-row" : "") + (t.id === acl.userTeamId ? " host-row" : "") + '"><td><b>#' + (i + 1) + '</b></td><td><b>' + t.name + '</b></td><td class="muted">' + t.region + '</td><td>' + t.p + '</td><td>' + t.w + '</td><td>' + t.l + '</td><td><b class="gold">' + t.pts + '</b></td><td>' + (t.nrr >= 0 ? "+" : "") + t.nrr.toFixed(2) + '</td><td><button class="btn btn-sm acl-ren-btn" data-tid="' + t.id + '" type="button">Edit</button></td></tr>').join("")
         + '</tbody></table></div>'
-        + '<div class="section-title" style="margin-top:12px;"><span>6 Franchise Squads</span></div>'
+        + '<div class="section-title" style="margin-top:12px;"><span>6 Franchise Squads (ABR + Overseas Max 10)</span></div>'
         + '<div class="row-2">'
-        + acl.teams.map((t) => '<div class="card" style="padding:9px;margin:0;"><b class="gold">' + t.name + '</b> <span class="muted" style="font-size:0.7rem;">(' + t.region + ' · Purse ' + t.budget + 'M)</span><div class="muted" style="font-size:0.7rem;margin-top:4px;line-height:1.45;">' + (t.squad.length ? t.squad.map((p) => p.name + " (" + p.price + "M)").join(" · ") : "No players bought yet") + '</div></div>').join("")
+        + acl.teams.map((t) => '<div class="card" style="padding:9px;margin:0;"><b class="gold">' + t.name + '</b> <span class="muted" style="font-size:0.7rem;">(' + t.region + ' · Purse ' + t.budget + 'M · OS ' + countOverseas(t) + '/10)</span><div class="muted" style="font-size:0.7rem;margin-top:4px;line-height:1.45;">' + (t.squad.length ? t.squad.map((p) => p.name + " [" + p.countryCode + "] (" + p.price + "M)").join(" · ") : "No players bought yet") + '</div></div>').join("")
         + '</div>';
       bindRenameButtons(container, acl, saveState, showToast, rerender);
       return;

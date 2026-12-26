@@ -965,7 +965,7 @@ window.AbristanHQ = window.AbristanHQ || {};
   function renderSelectXIScreen({ overlay, container, session, appState, DB, onStateChanged, onMatchFinished, onStreakEvent, showToast }) {
     const fmt = (session.format === "TEST" || session.format === "ODI" || session.format === "T20I") ? session.format : "ODI";
     const activeUC = session.userCode || (appState && appState.controlledCountry) || "ABR";
-    const rawPool = session.aclContext
+    const rawPool = (session.aclContext || session.domesticContext)
       ? (session.squadA || [])
       : ((appState.playersByCountry && appState.playersByCountry[activeUC] && appState.playersByCountry[activeUC].length) ? appState.playersByCountry[activeUC] : (session.squadA || []));
     const pool = [...rawPool].sort((a, b) => {
@@ -976,7 +976,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     });
     if (xiDraftSessionId !== session.id) {
       xiDraftSessionId = session.id;
-      const preset = session.aclContext
+      const preset = (session.aclContext || session.domesticContext)
         ? pool.slice(0, 11).map((p) => p.id)
         : pool.filter((p) => p.xiByFormat ? p.xiByFormat[fmt] : p.inXI).slice(0, 11).map((p) => p.id);
       xiDraftIds = preset.length ? preset : HQ.MatchEngine.sortBattingOrder(pool).slice(0, 11).map((p) => p.id);
@@ -1106,7 +1106,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       const chosenXI = xiDraftIds.map((id) => pool.find((p) => p.id === id)).filter(Boolean);
       const bench = pool.filter((p) => !xiDraftIds.includes(p.id));
       // Also persist user's chosen XI flags for this format so next match remembers it!
-      if (!session.aclContext && (fmt === "TEST" || fmt === "ODI" || fmt === "T20I")) {
+      if (!session.aclContext && !session.domesticContext && (fmt === "TEST" || fmt === "ODI" || fmt === "T20I")) {
         const abrList = appState.playersByCountry[activeUC] || [];
         let benchOrd = 12;
         abrList.forEach((pl) => {
@@ -1302,7 +1302,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     // 4. LIVE OR FINISHED 3-COLUMN LANDSCAPE BROADCAST ARENA
     const inn = curInn;
-    const userSideCode = session.userCode || (session.aclContext ? session.aclContext.userTeamId : "ABR");
+    const userSideCode = session.userCode || (session.aclContext ? session.aclContext.userTeamId : (session.domesticContext ? session.domesticContext.userTeamId : "ABR"));
     const isUserBatting = !isFinished && inn.teamCode === userSideCode;
     const isUserBowling = !isFinished && inn.bowlTeamCode === userSideCode;
 
@@ -1559,6 +1559,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + "<span class=\"fmt-pill-tag " + session.format + "\">" + session.format + "</span>"
       + "<span class=\"lc-score-pill\"><b>" + inn.teamCode + " " + inn.runs + "/" + inn.wickets + (inn.declared ? "d" : "") + "</b> <span class=\"muted\">(" + inn.oversText + (isTest ? "" : ("/" + inn.maxOvers)) + ")</span></span>"
       + "<span class=\"lc-crr-pill\">CRR " + crr + "</span>"
+      + "<span class=\"lc-test-pill\" title=\"Match Difficulty\">" + String(session.difficulty || "MEDIUM") + "</span>"
       + "<span class=\"lc-test-pill\" title=\"Pitch · Weather · Ball Age\">" + (session.pitchType || "Balanced").split(" ")[0] + " · " + (session.weather || "Sunny") + " · " + (HQ.MatchEngine.getBallAgeInfo ? HQ.MatchEngine.getBallAgeInfo(session, inn).phase : "NEW") + "</span>" 
       + statusBadgeHtml
       + "</div>"

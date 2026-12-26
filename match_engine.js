@@ -979,7 +979,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     // Evaluate Bowling Strategy + Pitch Synergy!
     const userSideCode = session.userCode || (session.aclContext ? session.aclContext.userTeamId : "ABR");
     const isUserBowlNow = inn.bowlTeamCode === userSideCode;
-    const chosenBowlPlan = isUserBowlNow ? (o.bowlPlan || "standard") : (o.bowlPlan || (Math.random() < 0.38 ? "pitch_exploit" : "standard"));
+    const rawDiff = String(session.difficulty || window.AbristanHQ._activeDifficulty || "MEDIUM").toUpperCase(); const diffKey = rawDiff === "REALISTIC" ? "HARD" : rawDiff === "NORMAL" ? "MEDIUM" : rawDiff; const aiPlanProb = diffKey === "EASY" ? 0.15 : diffKey === "MEDIUM" ? 0.38 : diffKey === "HARD" ? 0.62 : 0.85; const chosenBowlPlan = isUserBowlNow ? (o.bowlPlan || "standard") : (o.bowlPlan || (Math.random() < aiPlanProb ? "pitch_exploit" : "standard"));
     const chosenLength = o.length || "good";
     const planEval = evaluateBowlingPlanSynergy(session, inn, bowler, chosenBowlPlan, chosenLength);
     // Keep AI bowling synergy fair (~0.25-0.45) so user isn't cheaply rolled out unless user bats recklessly; user gets full 0.0-1.0 strategic power!
@@ -1023,8 +1023,14 @@ window.AbristanHQ = window.AbristanHQ || {};
     // Bonus wicket chance when a bowler is already on a Hat-Trick / active streak with a LETHAL plan!
     const hatTrickAdrenaline = (bowler.streakWkts >= 2 && planSynergy >= 0.7) ? 0.018 : 0;
 
-    // v1.01.24: Realistic Difficulty, Ball Age, Weather, Match-Day Form & Collapse/Partnership Momentum!
-    const isDifficult = (session.difficulty || "REALISTIC") === "REALISTIC";
+    // v1.01.25: 4-Tier Match Difficulty (EASY / MEDIUM / HARD / LEGEND), Ball Age, Weather & Momentum!
+    const diffTable = {
+      EASY:   { uBatW: -0.008, aiBatW:  0.006, uBatR:  0.060, aiBatR: -0.045 },
+      MEDIUM: { uBatW:  0.000, aiBatW:  0.000, uBatR:  0.000, aiBatR:  0.000 },
+      HARD:   { uBatW:  0.008, aiBatW: -0.005, uBatR: -0.055, aiBatR:  0.045 },
+      LEGEND: { uBatW:  0.015, aiBatW: -0.009, uBatR: -0.095, aiBatR:  0.080 }
+    };
+    const dMod = diffTable[diffKey] || diffTable.MEDIUM;
     const ballAge = getBallAgeInfo(session, inn);
     const weatherMod = (session.weather === "Overcast" && !isSpinBowler(bowler)) ? 0.008 : (session.weather === "Humid" ? 0.004 : 0);
     const ballAgeW = isSpinBowler(bowler) ? ballAge.spinMod : ballAge.swingMod;
@@ -1046,7 +1052,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     // Difficult / Realistic mode: User batting is tighter, Opponent AI is smarter & tougher!
     const isUserBatNow = inn.teamCode === userSideCode;
-    const diffW = isDifficult ? (isUserBatNow ? 0.008 : -0.005) : 0;
+    const diffW = isUserBatNow ? dMod.uBatW : dMod.aiBatW;
 
     let wChance = baseW + settleW + aggMod.w + bpMod.w + lenMod.w + timingWktDelta + fieldWktBonus + planW + pressureW + pitchBowlBoost + confWktControl + hatTrickAdrenaline + weatherMod + ballAgeW + dayFormW + collapseW + pshipSafeW + diffW - edge * 0.30;
     if (aggKey === "loft" && bBalls <= 6) wChance += 0.015;
@@ -1158,7 +1164,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         capDrag = -0.26 * frac;
       }
 
-      const diffR = isDifficult ? (isUserBatNow ? -0.055 : 0.045) : 0;
+      const diffR = isUserBatNow ? dMod.uBatR : dMod.aiBatR;
       const dayFormR = (teamDayForm - bowlDayForm) * 0.035;
       const pshipR = curPshipRuns >= 50 ? 0.035 : (recentWkts >= 2 ? -0.045 : 0);
       let rawMod = pitchBatBoost + edge + aggMod.r + bpMod.r + lenMod.r + timingRunBoost + fieldBoundaryMod + settleR + planR + confRunBonus + capDrag + ballAge.batMod + diffR + dayFormR + pshipR;
@@ -1451,7 +1457,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       winner: null,
       summary: "",
       motm: "-",
-      difficulty: (arguments[0] && arguments[0].difficulty) || "REALISTIC",
+      difficulty: (arguments[0] && arguments[0].difficulty) || (window.AbristanHQ && window.AbristanHQ._activeDifficulty) || "MEDIUM",
       pitchType: classifyPitchType(stadium && stadium.pitch),
       weather: pickMatchWeather(stadium && stadium.pitch),
       matchDayForm: {
@@ -1584,9 +1590,9 @@ window.AbristanHQ = window.AbristanHQ || {};
     };
   }
 
-  function simulateMatch({ format, teamA, teamB, squadA, squadB, stadium }) {
+  function simulateMatch({ format, teamA, teamB, squadA, squadB, stadium, difficulty }) {
     const sess = createLiveSession({
-      format, teamA, teamB, squadA, squadB, stadium, skipXISelection: true, showIntro: false
+      format, teamA, teamB, squadA, squadB, stadium, difficulty: difficulty || (window.AbristanHQ && window.AbristanHQ._activeDifficulty) || "MEDIUM", skipXISelection: true, showIntro: false
     });
     if (sess.status === "TOSS_DECISION" || sess.status === "INTRO") {
       const dec = (stadium.pitch.dew >= 7 && format !== "TEST") ? "Bowl" : (Math.random() < 0.52 ? "Bat" : "Bowl");

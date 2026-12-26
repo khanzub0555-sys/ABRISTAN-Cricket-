@@ -41,6 +41,11 @@
     return {
       activeGender: "MEN",
       controlledCountry: "ABR",
+      matchDifficulty: "MEDIUM",
+      activeScheduleFilter: "ALL",
+      scoutedProspects: [],
+      academyPool: [],
+      domesticCup: null,
       universes: { MEN: null, WOMEN: null },
       fundMillions: 555,
       activeKitFormat: "ODI",
@@ -340,6 +345,10 @@
     if (st.activeSquadFormat === "ALL") st.activeSquadFormat = "ODI";
     if (!st.controlledCountry) st.controlledCountry = "ABR";
     if (!st.activeGender) st.activeGender = "MEN";
+    if (!st.matchDifficulty || st.matchDifficulty === "REALISTIC") st.matchDifficulty = st.matchDifficulty === "REALISTIC" ? "HARD" : "MEDIUM";
+    if (st.matchDifficulty === "NORMAL") st.matchDifficulty = "MEDIUM";
+    HQ._activeDifficulty = st.matchDifficulty;
+    if (HQ.AcademyModule) HQ.AcademyModule.ensureAcademyState(st);
     st.rosterSyncVersion = ROSTER_SYNC_VER;
     return st;
   }
@@ -557,13 +566,14 @@
   }
 
   let activeTabId = "tab-hq";
-  const dirtyTabs = new Set(["tab-hq","tab-match","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums","tab-history"]);
+  const dirtyTabs = new Set(["tab-hq","tab-match","tab-schedule","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums","tab-history"]);
 
   function renderSingleTab(tabId) {
     dirtyTabs.delete(tabId);
     if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
     if (tabId === "tab-hq") safeRun(renderHQTab);
     else if (tabId === "tab-match") safeRun(renderMatchCentreTab);
+    else if (tabId === "tab-schedule") safeRun(renderScheduleTab);
     else if (tabId === "tab-series") safeRun(renderSeriesTabWrapper);
     else if (tabId === "tab-worldcup") safeRun(renderWorldCupTab);
     else if (tabId === "tab-acl") safeRun(renderACLTab);
@@ -1428,6 +1438,28 @@
     }
     const goMatch = document.getElementById("btnHqGoMatch");
     if (goMatch) goMatch.onclick = () => switchTab("tab-match");
+    const hqDiff = document.getElementById("hqDifficultySelect");
+    if (hqDiff) {
+      hqDiff.value = state.matchDifficulty || "MEDIUM";
+      hqDiff.onchange = (e) => {
+        state.matchDifficulty = e.target.value;
+        HQ._activeDifficulty = state.matchDifficulty;
+        const mcDiff = document.getElementById("matchDifficulty");
+        if (mcDiff) mcDiff.value = state.matchDifficulty;
+        saveState(true);
+        showToast("Match Difficulty set to: " + state.matchDifficulty);
+      };
+    }
+    const hqAcaBtn = document.getElementById("btnHqOpenAcademy");
+    if (hqAcaBtn) {
+      hqAcaBtn.onclick = () => {
+        state.activeSquadCountry = "ABR";
+        state.activeSquadXIView = "ACADEMY";
+        saveState(true);
+        switchTab("tab-players");
+        renderPlayersTab();
+      };
+    }
   }
 
   function renderMatchCentreTab() {
@@ -1485,6 +1517,18 @@
       }
     }
 
+    const mcDiffEl = document.getElementById("matchDifficulty");
+    if (mcDiffEl) {
+      mcDiffEl.value = state.matchDifficulty || "MEDIUM";
+      mcDiffEl.onchange = (e) => {
+        state.matchDifficulty = e.target.value;
+        HQ._activeDifficulty = state.matchDifficulty;
+        const hqDiff = document.getElementById("hqDifficultySelect");
+        if (hqDiff) hqDiff.value = state.matchDifficulty;
+        saveState(true);
+        showToast("Match Difficulty set to: " + state.matchDifficulty);
+      };
+    }
     const schedBox = document.getElementById("upcomingScheduleBox");
     if (schedBox) {
       const upItems = [];
@@ -1506,7 +1550,7 @@
           b.onclick = () => launchSeriesLiveMatch(b.dataset.sid, Number(b.dataset.midx));
         });
       } else {
-        schedBox.innerHTML = `<div class="section-title"><span>Upcoming Match Schedule</span></div><div class="muted" style="font-size:0.75rem;">Koi upcoming series match scheduled nahi hai. Series tab me naya series/tour schedule banayein.</div>`;
+        schedBox.innerHTML = `<div class="section-title"><span>Upcoming Match Schedule</span><button class="btn btn-gold btn-sm" id="btnGoFullSchedule" type="button">Open Full Schedule Tab</button></div><div class="muted" style="font-size:0.75rem;">Series, World Cup, ACL T10 aur Domestic ke saare upcoming matches dekhne ke liye <b>Schedule</b> tab kholein.</div>`; const gfs = document.getElementById("btnGoFullSchedule"); if (gfs) gfs.onclick = () => switchTab("tab-schedule");
       }
     }
     renderLiveMatch();
@@ -1656,6 +1700,16 @@
             const mObj = ac.isPlayoff ? state.acl.playoffs[ac.roundKey] : state.acl.schedule[ac.matchIdx];
             if (mObj) HQ.ACLModule.recordACLMatchResult(state.acl, mObj, res, ac.isPlayoff, ac.roundKey, state);
             pushMatchToLedger(res, { compKey: "ACL", compName: "ACL T10 League" });
+          } else if (sess && sess.domesticContext && HQ.AcademyModule) {
+            const dc = sess.domesticContext;
+            const cup = state.domesticCup;
+            const mObj = dc.isFinal ? cup.finalMatch : cup.schedule[dc.matchIdx];
+            if (mObj) {
+              const out = HQ.AcademyModule.recordDomesticMatchResult(state, mObj, res, dc.isFinal);
+              if (out && out.growthNotes && out.growthNotes.length) {
+                showToast("Domestic Growth: " + out.growthNotes.slice(0, 2).join(", "));
+              }
+            }
           } else {
             const liveMeta = (sess && sess.seriesContext)
               ? { compKey: "SERIES", compName: sess.seriesContext.seriesName || "Series" }
@@ -1721,7 +1775,7 @@
       stadium,
       userCode: uCode,
       matchLabel: `${gLbl}${fmt} INTERNATIONAL`,
-      difficulty: (document.getElementById("matchDifficulty") ? document.getElementById("matchDifficulty").value : "REALISTIC"),
+      difficulty: state.matchDifficulty || "MEDIUM",
       showIntro: true
     });
     state.activeLiveMatch = session;
@@ -1767,6 +1821,7 @@
       userCode: uCode,
       stadium,
       seriesContext: { seriesId, matchIndex, seriesName: ser.seriesName },
+      difficulty: state.matchDifficulty || "MEDIUM",
       matchLabel: `${ser.seriesName} · ${fm.koLabel || (fm.isFinal ? "GRAND FINAL" : ("MATCH " + fm.matchNo))}`,
       showIntro: true
     });
@@ -1850,6 +1905,7 @@
       userCode: uCode,
       stadium,
       tournamentContext: { ...ctx, badge },
+      difficulty: state.matchDifficulty || "MEDIUM",
       matchLabel: badge,
       showIntro: true
     });
@@ -2211,6 +2267,7 @@
       squadB: HQ.ACLModule.buildACLMatchSquad(oTeam, state),
       stadium: st,
       aclContext: { ...ac, userTeamId: acl.userTeamId },
+      difficulty: state.matchDifficulty || "MEDIUM",
       matchLabel: `ACL T10 · ${m.id}`,
       showIntro: true
     });
@@ -2218,6 +2275,237 @@
     saveState(true);
     renderLiveMatch();
     showToast(`ACL T10 ${m.id}: ${uTeam.name} vs ${oTeam.name} Live!`);
+  }
+
+
+  function launchDomesticLiveMatch(dc) {
+    if (!HQ.AcademyModule) return;
+    HQ.AcademyModule.ensureAcademyState(state);
+    const cup = state.domesticCup;
+    const m = dc.isFinal ? cup.finalMatch : cup.schedule[dc.matchIdx];
+    if (!m || m.played) return;
+    const tA = cup.teams.find((t) => t.id === m.a);
+    const tB = cup.teams.find((t) => t.id === m.b);
+    const st = state.stadiums.find((s) => s.id === m.venueId) || state.stadiums[0];
+    const userIsA = tA.id === cup.userTeamId;
+    const uTeam = userIsA ? tA : tB;
+    const oTeam = userIsA ? tB : tA;
+
+    switchTab("tab-match");
+    if (HQ.LiveMatchUI) { HQ.LiveMatchUI.resetUI(); HQ.LiveMatchUI.openArena(); }
+    const session = Engine.createLiveSession({
+      format: cup.format,
+      teamA: { code: uTeam.id, name: uTeam.name },
+      teamB: { code: oTeam.id, name: oTeam.name },
+      squadA: HQ.AcademyModule.buildDomesticSquad(uTeam, state),
+      squadB: HQ.AcademyModule.buildDomesticSquad(oTeam, state),
+      userCode: cup.userTeamId,
+      stadium: st,
+      domesticContext: { ...dc, userTeamId: cup.userTeamId },
+      difficulty: state.matchDifficulty || "MEDIUM",
+      matchLabel: `${cup.title} · ${dc.isFinal ? "GRAND FINAL" : ("Match " + m.matchNo)}`,
+      showIntro: true
+    });
+    state.activeLiveMatch = session;
+    saveState(true);
+    renderLiveMatch();
+    showToast(`${cup.title}: ${uTeam.name} vs ${oTeam.name} Live!`);
+  }
+
+  // ==================== DEDICATED UPCOMING MATCHES SCHEDULE TAB (POINT 9) ====================
+  function renderScheduleTab() {
+    if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
+    if (HQ.ACLModule) HQ.ACLModule.ensureSixTeamACL(state);
+    if (HQ.AcademyModule) HQ.AcademyModule.ensureAcademyState(state);
+
+    const filter = state.activeScheduleFilter || "ALL";
+    document.querySelectorAll("#scheduleFilterPills .pill").forEach((p) => {
+      p.classList.toggle("active", p.dataset.sf === filter);
+    });
+
+    const uCode = getUserCode();
+    const flagOf = (cc) => (HQ.Flags && state.countries.some((c) => c.code === cc) ? HQ.Flags.flagImgHTML(cc, 15) : "");
+    const items = [];
+
+    // 1. Series & Tours
+    (state.seriesList || []).filter((s) => !s.completed).forEach((ser) => {
+      ser.matches.forEach((m, mi) => {
+        if (m.played || m.teamA === "TBA" || m.teamB === "TBA") return;
+        const involves = (m.teamA === uCode || m.teamB === uCode);
+        items.push({
+          cat: "SERIES",
+          fmt: ser.format,
+          comp: ser.seriesName,
+          label: m.koLabel || (m.isFinal ? "GRAND FINAL" : ("Match " + m.matchNo)),
+          matchHtml: `${flagOf(m.teamA)} <b>${m.teamA}</b> vs ${flagOf(m.teamB)} <b>${m.teamB}</b>`,
+          venue: m.venueName || "-",
+          canLive: involves,
+          onLive: () => launchSeriesLiveMatch(ser.id, mi),
+          onSim: () => quickSimSeriesMatch(ser.id, mi)
+        });
+      });
+    });
+
+    // 2. World Cup & ICC Tournaments
+    const collectCup = (cupKey, cup) => {
+      if (!cup || cup.stage === "COMPLETED") return;
+      const hostVenues = state.stadiums.filter((s) => s.countryCode === cup.hostCode);
+      const venues = hostVenues.length ? hostVenues : state.stadiums.slice(0, 5);
+      const title = cupKey === "ODIWC" ? "ICC ODI World Cup" : (cup.title || cupKey);
+
+      if (cup.stage === "GROUP_STAGE" || cup.stage === "GROUPS" || cup.stage === "SUPER_12" || cup.stage === "LEAGUE") {
+        const stType = cup.stage === "SUPER_12" ? "SUPER12" : "GROUP";
+        const gList = cup.stage === "SUPER_12" ? (cup.super12 || []) : (cup.groups || []);
+        gList.forEach((g, gi) => {
+          (g.fixtures || []).forEach((f, fi) => {
+            if (f.played || (f.a !== uCode && f.b !== uCode)) return;
+            const st = venues[fi % venues.length] || state.stadiums[0];
+            const ctx = { cupKey, stageType: stType, groupIdx: gi, fixIdx: fi, stadiumId: st.id };
+            items.push({
+              cat: "CUPS",
+              fmt: cup.format,
+              comp: title,
+              label: g.name,
+              matchHtml: `${flagOf(f.a)} <b>${f.a}</b> vs ${flagOf(f.b)} <b>${f.b}</b>`,
+              venue: `${st.name}, ${st.city}`,
+              canLive: true,
+              onLive: () => launchTournamentLiveMatch(ctx),
+              onSim: () => quickSimTournamentMatch(ctx)
+            });
+          });
+        });
+      } else if (cup.knockouts) {
+        const addKo = (lbl, rk, m, ki) => {
+          if (!m || m.winner) return;
+          const ctx = { cupKey, stageType: "KO", koRound: rk, koIdx: ki, stadiumId: m.stadiumId || venues[0].id };
+          items.push({
+            cat: "CUPS",
+            fmt: cup.format,
+            comp: title,
+            label: lbl,
+            matchHtml: `${flagOf(m.a)} <b>${m.a}</b> vs ${flagOf(m.b)} <b>${m.b}</b>`,
+            venue: m.venue || "-",
+            canLive: (m.a === uCode || m.b === uCode),
+            onLive: () => launchTournamentLiveMatch(ctx),
+            onSim: () => quickSimTournamentMatch(ctx)
+          });
+        };
+        if (cup.stage === "QUARTER_FINALS") (cup.knockouts.qf || []).forEach((m, i) => addKo("QF" + (i + 1), "qf", m, i));
+        if (cup.stage === "SEMI_FINALS") (cup.knockouts.sf || []).forEach((m, i) => addKo("SF" + (i + 1), "sf", m, i));
+        if (cup.stage === "FINAL") {
+          if (cup.knockouts.bronze) addKo("Bronze Medal", "bronze", cup.knockouts.bronze, 0);
+          if (cup.knockouts.final) addKo("Grand Final", "final", cup.knockouts.final, 0);
+        }
+      }
+    };
+    collectCup("ODIWC", state.worldCup);
+    if (state.tournaments) {
+      ["T20WC", "WTC", "OLYMPICS", "ASSOCIATE", "CHAMPIONS"].forEach((ck) => collectCup(ck, state.tournaments[ck]));
+    }
+
+    // 3. ACL T10 League & Playoffs
+    if (state.acl && Array.isArray(state.acl.schedule)) {
+      const acl = state.acl;
+      const tName = (id) => acl.teams.find((t) => t.id === id)?.name || id;
+      const vName = (vid) => { const s = state.stadiums.find((x) => x.id === vid); return s ? (s.name + ", " + s.city) : "ABRISTAN"; };
+      const addAclPO = (lbl, rk, m) => {
+        if (!m || m.played) return;
+        items.push({
+          cat: "ACL", fmt: "T10", comp: "ACL T10 Playoffs", label: lbl,
+          matchHtml: `<b>${tName(m.a)}</b> vs <b>${tName(m.b)}</b>`,
+          venue: vName(m.venueId),
+          canLive: (m.a === acl.userTeamId || m.b === acl.userTeamId),
+          onLive: () => launchACLLiveMatch({ isPlayoff: true, roundKey: rk }),
+          onSim: () => {
+            const tA = acl.teams.find((x) => x.id === m.a), tB = acl.teams.find((x) => x.id === m.b);
+            const st = state.stadiums.find((x) => x.id === m.venueId) || state.stadiums[0];
+            const res = Engine.simulateMatch({ format: "T10", teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name }, squadA: HQ.ACLModule.buildACLMatchSquad(tA, state), squadB: HQ.ACLModule.buildACLMatchSquad(tB, state), stadium: st, difficulty: state.matchDifficulty || "MEDIUM" });
+            HQ.ACLModule.recordACLMatchResult(acl, m, res, true, rk, state);
+            saveState(true); renderAll(); showToast(res.summary);
+          }
+        });
+      };
+      if (acl.playoffs) { addAclPO("SF1", "sf1", acl.playoffs.sf1); addAclPO("SF2", "sf2", acl.playoffs.sf2); addAclPO("Final", "final", acl.playoffs.final); }
+      acl.schedule.forEach((m, idx) => {
+        if (m.played || (m.a !== acl.userTeamId && m.b !== acl.userTeamId)) return;
+        items.push({
+          cat: "ACL", fmt: "T10", comp: "ACL T10 League", label: m.id + " · " + m.leg,
+          matchHtml: `<b>${tName(m.a)}</b> vs <b>${tName(m.b)}</b>`,
+          venue: vName(m.venueId),
+          canLive: true,
+          onLive: () => launchACLLiveMatch({ isPlayoff: false, matchIdx: idx }),
+          onSim: () => {
+            const tA = acl.teams.find((x) => x.id === m.a), tB = acl.teams.find((x) => x.id === m.b);
+            const st = state.stadiums.find((x) => x.id === m.venueId) || state.stadiums[0];
+            const res = Engine.simulateMatch({ format: "T10", teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name }, squadA: HQ.ACLModule.buildACLMatchSquad(tA, state), squadB: HQ.ACLModule.buildACLMatchSquad(tB, state), stadium: st, difficulty: state.matchDifficulty || "MEDIUM" });
+            HQ.ACLModule.recordACLMatchResult(acl, m, res, false, "", state);
+            saveState(true); renderAll(); showToast(res.summary);
+          }
+        });
+      });
+    }
+
+    // 4. Regional Domestic Trophy
+    if (state.domesticCup) {
+      const cup = state.domesticCup;
+      const tName = (id) => cup.teams.find((t) => t.id === id)?.name || id;
+      const allDom = [...(cup.schedule || []), ...(cup.finalMatch ? [cup.finalMatch] : [])];
+      allDom.forEach((m, idx) => {
+        if (m.played || (m.a !== cup.userTeamId && m.b !== cup.userTeamId)) return;
+        const isFin = !!m.isFinal;
+        items.push({
+          cat: "DOMESTIC", fmt: cup.format, comp: cup.title, label: isFin ? "GRAND FINAL" : ("Match " + m.matchNo),
+          matchHtml: `<b>${tName(m.a)}</b> vs <b>${tName(m.b)}</b>`,
+          venue: m.venueName || "-",
+          canLive: true,
+          onLive: () => launchDomesticLiveMatch({ isFinal: isFin, matchIdx: idx }),
+          onSim: () => {
+            const tA = cup.teams.find((x) => x.id === m.a), tB = cup.teams.find((x) => x.id === m.b);
+            const st = state.stadiums.find((x) => x.id === m.venueId) || state.stadiums[0];
+            const res = Engine.simulateMatch({ format: cup.format, teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name }, squadA: HQ.AcademyModule.buildDomesticSquad(tA, state), squadB: HQ.AcademyModule.buildDomesticSquad(tB, state), stadium: st, difficulty: state.matchDifficulty || "MEDIUM" });
+            HQ.AcademyModule.recordDomesticMatchResult(state, m, res, isFin);
+            saveState(true); renderAll(); showToast(res.summary);
+          }
+        });
+      });
+    }
+
+    const filtered = filter === "ALL" ? items : items.filter((it) => it.cat === filter);
+    const badge = document.getElementById("scheduleTotalBadge");
+    if (badge) badge.textContent = `${filtered.length} Upcoming Match${filtered.length === 1 ? "" : "es"}`;
+
+    const listEl = document.getElementById("scheduleTabList");
+    if (!listEl) return;
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="muted" style="text-align:center;padding:18px;font-size:0.78rem;">Is filter me koi upcoming match nahi hai.<br/><br/>
+        <button class="btn btn-gold btn-sm" id="btnSchedGoSeries" type="button">+ Create Series</button>
+        <button class="btn btn-primary btn-sm" id="btnSchedGoCups" type="button">Open World Cups</button>
+      </div>`;
+      const b1 = document.getElementById("btnSchedGoSeries"); if (b1) b1.onclick = () => switchTab("tab-series");
+      const b2 = document.getElementById("btnSchedGoCups"); if (b2) b2.onclick = () => switchTab("tab-worldcup");
+      return;
+    }
+
+    listEl.innerHTML = `<div class="ser-fix-list">` + filtered.map((it, i) => `
+      <div class="ser-fix-row next">
+        <div style="min-width:0;flex:1;">
+          <span class="fmt-pill-tag ${it.fmt}">${it.fmt}</span>
+          <span class="gold" style="font-size:0.71rem;font-weight:800;">${it.comp} · ${it.label}</span>
+          <div style="font-size:0.79rem;margin-top:2px;">${it.matchHtml}</div>
+          <div class="muted" style="font-size:0.68rem;">${it.venue}</div>
+        </div>
+        <div style="display:flex;gap:4px;flex-shrink:0;">
+          ${it.canLive ? `<button class="btn btn-gold btn-sm sched-tab-live" data-idx="${i}" type="button">Play Live</button>` : ""}
+          <button class="btn btn-sm sched-tab-sim" data-idx="${i}" type="button">Quick Sim</button>
+        </div>
+      </div>`).join("") + `</div>`;
+
+    listEl.querySelectorAll(".sched-tab-live").forEach((b) => {
+      b.onclick = () => filtered[Number(b.dataset.idx)].onLive();
+    });
+    listEl.querySelectorAll(".sched-tab-sim").forEach((b) => {
+      b.onclick = () => filtered[Number(b.dataset.idx)].onSim();
+    });
   }
 
   function renderACLTab() {
@@ -2772,6 +3060,13 @@
       }
       return;
     }
+    if (state.activeSquadXIView === "ACADEMY") {
+      if (HQ.TrainingNets) HQ.TrainingNets.stopLoop();
+      if (HQ.AcademyModule) {
+        HQ.AcademyModule.render({ container, state, saveState, showToast, normalizePlayer, launchDomesticLiveMatch, renderAll });
+      }
+      return;
+    }
     if (HQ.TrainingNets) HQ.TrainingNets.stopLoop();
 
     const showXI = state.activeSquadXIView === "XI";
@@ -3234,6 +3529,9 @@
     }
   };
 
+  document.querySelectorAll("#scheduleFilterPills .pill").forEach((b) => {
+    b.onclick = () => { state.activeScheduleFilter = b.dataset.sf; renderScheduleTab(); };
+  });
   document.querySelectorAll("#aclSubPills .pill").forEach((b) => {
     b.onclick = () => { state.activeACLSubTab = b.dataset.sub; renderACLTab(); };
   });
@@ -3749,7 +4047,7 @@
   function renderAll() {
     if (HQ.TournamentsSeries) HQ.TournamentsSeries.ensureV14State(state);
     safeRun(updateHeader);
-    ["tab-hq","tab-match","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums","tab-history"].forEach((id) => dirtyTabs.add(id));
+    ["tab-hq","tab-match","tab-schedule","tab-series","tab-worldcup","tab-acl","tab-rankings","tab-records","tab-milestones","tab-players","tab-kits","tab-stadiums","tab-history"].forEach((id) => dirtyTabs.add(id));
     renderSingleTab(activeTabId || "tab-hq");
   }
 

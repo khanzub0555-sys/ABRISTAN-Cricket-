@@ -2484,3 +2484,18 @@ body.match-arena-open {
 .hist-card:hover {
   border-color: var(--gold);
 }
+
+/* v1.01.25: 4-Column Squad Sub-Tabs (XI / Bench / Nets / Academy & Regional) + 13-Tab Desktop Nav */
+.squad-xi-tabs.quad {
+  grid-template-columns: 1fr 1fr;
+}
+@media (min-width: 640px) {
+  .squad-xi-tabs.quad {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+@media (min-width: 820px) {
+  .bottom-nav {
+    grid-template-columns: repeat(13, 1fr);
+  }
+}
