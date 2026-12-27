@@ -9,12 +9,12 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   // Exact 6 teams in requested order (IDs kept synced with flags.js: SM, AB, KH, AN, ZN, PR)
   const CANONICAL_ACL_TEAMS = [
-    { id: "ACL1", name: "Samayun",  region: "Samayun",   city: "Samayun City",     homeVenueId: "ST_SAM_01", budget: 100, rating: 86 },
-    { id: "ACL2", name: "Abriyah",  region: "Samayun",   city: "Abriyah",          homeVenueId: "ST_SAM_03", budget: 100, rating: 84 },
-    { id: "ACL4", name: "Kohistan", region: "Kohistan",  city: "Koh-E-Qaf",        homeVenueId: "ST_KOH_01", budget: 100, rating: 82 },
-    { id: "ACL5", name: "Al Noor",  region: "Al Nooriz", city: "Madinat-Ul-Fatah", homeVenueId: "ST_ALN_01", budget: 100, rating: 85 },
-    { id: "ACL6", name: "Zanooriz", region: "Zanooriz",  city: "Arabian City",     homeVenueId: "ST_ZAN_02", budget: 100, rating: 81 },
-    { id: "ACL3", name: "Paristan", region: "Paristan",  city: "Mohammaddan",      homeVenueId: "ST_PAR_02", budget: 100, rating: 83 }
+    { id: "ACL1", name: "Samayun",  region: "Samayun",   city: "Samayun City",     homeVenueId: "ST_SAM_01", budget: 1000, rating: 86 },
+    { id: "ACL2", name: "Abriyah",  region: "Samayun",   city: "Abriyah",          homeVenueId: "ST_SAM_03", budget: 1000, rating: 84 },
+    { id: "ACL4", name: "Kohistan", region: "Kohistan",  city: "Koh-E-Qaf",        homeVenueId: "ST_KOH_01", budget: 1000, rating: 82 },
+    { id: "ACL5", name: "Al Noor",  region: "Al Nooriz", city: "Madinat-Ul-Fatah", homeVenueId: "ST_ALN_01", budget: 1000, rating: 85 },
+    { id: "ACL6", name: "Zanooriz", region: "Zanooriz",  city: "Arabian City",     homeVenueId: "ST_ZAN_02", budget: 1000, rating: 81 },
+    { id: "ACL3", name: "Paristan", region: "Paristan",  city: "Mohammaddan",      homeVenueId: "ST_PAR_02", budget: 1000, rating: 83 }
   ];
 
   const CANONICAL_ORDER = ["ACL1", "ACL2", "ACL4", "ACL5", "ACL6", "ACL3"];
