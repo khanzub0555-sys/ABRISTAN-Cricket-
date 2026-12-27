@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v1.01.26 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
-  <link rel="stylesheet" href="./style.css?v=10126" />
+  <title>ABRISTAN Cricket HQ v1.01.27 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
+  <link rel="stylesheet" href="./style.css?v=10127" />
 </head>
 <body>
 
@@ -13,13 +13,13 @@
     <div class="brand-wrap">
       <div class="brand-logo-box" id="headerBoardLogo">ACB</div>
       <div class="brand">
-        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.26</span></h1>
+        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.27</span></h1>
         <p id="headerModeSub">Men's Cricket · Managing ABRISTAN · Milestones · Broadcast</p>
       </div>
     </div>
     <div class="header-actions">
       <span class="fund-pill" id="headerSaveStatus" style="background:rgba(16,185,129,0.16);border-color:rgba(16,185,129,0.5);color:#6ee7b7;">Saved ✓</span>
-      <span class="fund-pill" id="headerFund">555M Dinar</span>
+      <span class="fund-pill" id="headerFund" title="100 ZED = 50 INR">555M ZED</span>
       <button class="btn btn-gold btn-sm" id="btnOpenCloudSync">Cloud Sync</button>
       <button class="btn btn-sm" id="btnExportBackup">Backup</button>
       <label class="btn btn-sm" for="importBackupInput">Restore</label>
@@ -105,7 +105,7 @@
       <div class="kpi-box"><div class="k-label">TEST Rank</div><div class="k-val gold" id="kpiTestRank">#25</div><div class="k-sub hq-kpi-team">ABRISTAN</div></div>
       <div class="kpi-box"><div class="k-label">ODI Rank</div><div class="k-val gold" id="kpiOdiRank">#25</div><div class="k-sub hq-kpi-team">ABRISTAN</div></div>
       <div class="kpi-box"><div class="k-label">T20I Rank</div><div class="k-val gold" id="kpiT20Rank">#25</div><div class="k-sub hq-kpi-team">ABRISTAN</div></div>
-      <div class="kpi-box"><div class="k-label">Board Fund</div><div class="k-val green" id="kpiFundVal">555M</div><div class="k-sub">Dinar</div></div>
+      <div class="kpi-box"><div class="k-label">Board Fund</div><div class="k-val green" id="kpiFundVal">555M</div><div class="k-sub">ZED</div></div>
       <div class="kpi-box"><div class="k-label">Trophies</div><div class="k-val gold" id="kpiTrophies">0</div><div class="k-sub">Cabinet</div></div>
       <div class="kpi-box"><div class="k-label">Matches</div><div class="k-val blue" id="kpiTotalMatches">0</div><div class="k-sub">Logged</div></div>
     </div>
@@ -584,7 +584,7 @@
   </div>
 </div>
 
-<!-- CAREER RESET MODAL (v1.01.26 — Clean Career Restart without Breaking Auto-Save!) -->
+<!-- CAREER RESET MODAL (v1.01.27 — Clean Career Restart without Breaking Auto-Save!) -->
 <div class="modal-backdrop" id="careerResetModal">
   <div class="dialog-modal" style="max-width:460px;">
     <h3>Reset Career &amp; Start Fresh?</h3>
@@ -655,31 +655,31 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error (v1.01.26):</b> " + (e.message || "Script error") + " — verify all 16 files are uploaded in the same root folder.";
+      box.innerHTML = "<b>App Error (v1.01.27):</b> " + (e.message || "Script error") + " — verify all 16 files are uploaded in the same root folder.";
     }
   });
 </script>
-<script src="./flags.js?v=10126"></script>
-<script src="./abristan_data.js?v=10126"></script>
-<script src="./womens_data.js?v=10126"></script>
-<script src="./asset_db.js?v=10126"></script>
-<script src="./cloud_sync.js?v=10126"></script>
-<script src="./match_engine.js?v=10126"></script>
-<script src="./broadcast_ui.js?v=10126"></script>
-<script src="./acl_module.js?v=10126"></script>
-<script src="./pdf_export.js?v=10126"></script>
-<script src="./live_match_ui.js?v=10126"></script>
-<script src="./tournaments_series.js?v=10126"></script>
-<script src="./training_nets.js?v=10126"></script>
-<script src="./milestones.js?v=10126"></script>
-<script src="./academy_module.js?v=10126"></script>
-<script src="./app.js?v=10126"></script>
+<script src="./flags.js?v=10127"></script>
+<script src="./abristan_data.js?v=10127"></script>
+<script src="./womens_data.js?v=10127"></script>
+<script src="./asset_db.js?v=10127"></script>
+<script src="./cloud_sync.js?v=10127"></script>
+<script src="./match_engine.js?v=10127"></script>
+<script src="./broadcast_ui.js?v=10127"></script>
+<script src="./acl_module.js?v=10127"></script>
+<script src="./pdf_export.js?v=10127"></script>
+<script src="./live_match_ui.js?v=10127"></script>
+<script src="./tournaments_series.js?v=10127"></script>
+<script src="./training_nets.js?v=10127"></script>
+<script src="./milestones.js?v=10127"></script>
+<script src="./academy_module.js?v=10127"></script>
+<script src="./app.js?v=10127"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Cached Files (v1.01.26):</b> Upload all 16 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
+      box.innerHTML = "<b>Missing / Cached Files (v1.01.27):</b> Upload all 16 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
     }
   });
 </script>

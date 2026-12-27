@@ -416,7 +416,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         + '<div class="muted" style="font-size:0.72rem;margin-bottom:10px;">Region level par trials conduct karein -> best youngsters ko <b>Academy / Training Camp</b> me sign karein -> <b>Domestic Regional Trophy</b> khilayein -> phir <b>National Squad &amp; ACL Auction</b> me promote karein!</div>'
         + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">'
         + '<select id="acaRegionSelect" style="flex:1;min-width:170px;background:#071222;color:#fff;border:1px solid var(--border);padding:7px 9px;border-radius:8px;font-size:0.76rem;">' + regOpts + '</select>'
-        + '<button class="btn btn-gold" id="btnRunRegionalTrial" type="button">Run Regional Trial (2M Dinar)</button>'
+        + '<button class="btn btn-gold" id="btnRunRegionalTrial" type="button">Run Regional Trial (2M ZED)</button>'
         + '</div>'
         + prospectsHtml
         + '</div>';

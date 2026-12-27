@@ -266,8 +266,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       + '</select></div>'
       + drillSubSelectHtml
       + '<div class="field"><label>Coach Camp</label><select id="netCampSelect">'
-      + '<option value="BASIC"' + (selectedCamp === "BASIC" ? " selected" : "") + '>Basic Nets (Free · 0 Dinar)</option>'
-      + '<option value="PRO"' + (selectedCamp === "PRO" ? " selected" : "") + '>Pro Coach Camp (' + campCost + 'M Dinar · 2× Boost!)</option>'
+      + '<option value="BASIC"' + (selectedCamp === "BASIC" ? " selected" : "") + '>Basic Nets (Free · 0 ZED)</option>'
+      + '<option value="PRO"' + (selectedCamp === "PRO" ? " selected" : "") + '>Pro Coach Camp (' + campCost + 'M ZED · 2× Boost!)</option>'
       + '</select></div></div>'
 
       + '<div class="net-meters-grid">'
@@ -334,7 +334,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     function chargeProIfNeeded() {
       if (selectedCamp !== "PRO") return true;
       if ((state.fundMillions || 0) < campCost) {
-        showToast("Pro Camp ke liye " + campCost + "M Dinar chahiye! Basic Nets (Free) use karein.");
+        showToast("Pro Camp ke liye " + campCost + "M ZED chahiye! Basic Nets (Free) use karein.");
         return false;
       }
       if (HQ.TournamentsSeries && HQ.TournamentsSeries.addFinanceEntry) {

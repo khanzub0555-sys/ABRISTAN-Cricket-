@@ -617,7 +617,7 @@ window.AbristanHQ = window.AbristanHQ || {};
             + "<div class=\"muted\" style=\"font-size:0.71rem;margin:4px 0 8px;line-height:1.45;\">"
             + "From: <b>" + of.fromBoard + "</b><br/>"
             + "Host: <b>" + hostName + "</b> · Sponsor: <b>" + of.sponsor + "</b><br/>"
-            + "1st Prize: <b class=\"gold\">" + of.prize1 + "M</b> · 2nd Prize: <b>" + of.prize2 + "M Dinar</b></div>"
+            + "1st Prize: <b class=\"gold\">" + of.prize1 + "M</b> · 2nd Prize: <b>" + of.prize2 + "M ZED</b></div>"
             + "<div style=\"display:flex;gap:6px;\">"
             + "<button class=\"btn btn-gold btn-sm offer-accept\" data-oid=\"" + of.id + "\" type=\"button\" style=\"flex:1;\">Accept &amp; Sign Pact</button>"
             + "<button class=\"btn btn-danger btn-sm offer-reject\" data-oid=\"" + of.id + "\" type=\"button\">Reject</button>"
@@ -649,7 +649,7 @@ window.AbristanHQ = window.AbristanHQ || {};
             addFinanceEntry(state, "Pact Signed: " + of.seriesName + " (" + of.sponsor + ")", of.sponsorFee);
             saveState();
             renderAll();
-            showToast("Pact Signed! +" + of.sponsorFee + "M Dinar credited. Series ready!");
+            showToast("Pact Signed! +" + of.sponsorFee + "M ZED credited. Series ready!");
             switchTab("tab-series");
           };
         });
@@ -699,7 +699,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       finBody.innerHTML = (state.financeLog || []).slice(0, 10).map((f) => {
         const cls = f.amount >= 0 ? "green" : "red";
         const sign = f.amount >= 0 ? "+" : "";
-        return "<tr><td class=\"muted\">" + f.date + "</td><td>" + f.label + "</td><td class=\"" + cls + "\"><b>" + sign + f.amount + "M Dinar</b></td></tr>";
+        return "<tr><td class=\"muted\">" + f.date + "</td><td>" + f.label + "</td><td class=\"" + cls + "\"><b>" + sign + f.amount + "M ZED</b></td></tr>";
       }).join("");
     }
   }
@@ -901,8 +901,8 @@ window.AbristanHQ = window.AbristanHQ || {};
         + "<div><span class=\"muted\">Host Country:</span> <b>" + hostName + "</b> (" + (b.mode === "HOST" ? "Home Host" : "Foreign Tour Offer") + ")</div>"
         + "<div><span class=\"muted\">Participating Boards:</span> <b>ABRISTAN, " + oppNames + "</b></div>"
         + "<div><span class=\"muted\">Format &amp; Matches:</span> <b class=\"gold\">" + b.format + " · " + b.matches.length + " League" + (isMultiTeam && (b.knockoutMatches || []).length ? (" + " + b.knockoutMatches.length + " Knockout") : "") + " (" + totalMatchCnt + " Total)</b></div>"
-        + "<div><span class=\"muted\">Title Sponsor:</span> <b class=\"green\">" + finalSponsorName + " (+" + sponsorObj.fee + "M Dinar Fee)</b></div>"
-        + "<div><span class=\"muted\">Official Prize Pool:</span> <b class=\"gold\">1st: " + b.prize1 + "M · 2nd: " + b.prize2 + "M Dinar</b></div>"
+        + "<div><span class=\"muted\">Title Sponsor:</span> <b class=\"green\">" + finalSponsorName + " (+" + sponsorObj.fee + "M ZED Fee)</b></div>"
+        + "<div><span class=\"muted\">Official Prize Pool:</span> <b class=\"gold\">1st: " + b.prize1 + "M · 2nd: " + b.prize2 + "M ZED</b></div>"
         + "</div>"
         + "<div class=\"muted\" style=\"font-size:0.7rem;margin:8px 0 4px;line-height:1.45;\"><b>League Schedule:</b> " + venueSummary + "</div>"
         + koPactSummary
@@ -1000,7 +1000,7 @@ window.AbristanHQ = window.AbristanHQ || {};
             + "<span class=\"gold\" style=\"font-size:0.76rem;\">" + headerScore + "</span></div>"
             + "<div class=\"muted\" style=\"font-size:0.73rem;margin-bottom:8px;\">"
             + "Sponsor: <b>" + ser.sponsor + "</b> · Host: <b>" + (state.countries.find((c) => c.code === ser.hostCountry)?.name || ser.hostCountry) + "</b>"
-            + " · Prize: <b class=\"gold\">1st " + ser.prize1 + "M / 2nd " + ser.prize2 + "M Dinar</b>"
+            + " · Prize: <b class=\"gold\">1st " + ser.prize1 + "M / 2nd " + ser.prize2 + "M ZED</b>"
             + (ser.completed ? (" · POTS: <b class=\"green\">" + ser.pots + "</b>") : "")
             + "</div>"
             + pointsTableHtml
@@ -1062,8 +1062,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       + knockoutBuilderHtml
 
       + "<div class=\"row-2\" style=\"margin-top:10px;\">"
-      + "<div class=\"field\"><label>1st Prize — Winner (M Dinar)</label><input type=\"number\" id=\"serPrize1\" min=\"1\" max=\"500\" value=\"" + b.prize1 + "\" /></div>"
-      + "<div class=\"field\"><label>2nd Prize — Runner-Up (M Dinar)</label><input type=\"number\" id=\"serPrize2\" min=\"0\" max=\"250\" value=\"" + b.prize2 + "\" /></div>"
+      + "<div class=\"field\"><label>1st Prize — Winner (M ZED)</label><input type=\"number\" id=\"serPrize1\" min=\"1\" max=\"500\" value=\"" + b.prize1 + "\" /></div>"
+      + "<div class=\"field\"><label>2nd Prize — Runner-Up (M ZED)</label><input type=\"number\" id=\"serPrize2\" min=\"0\" max=\"250\" value=\"" + b.prize2 + "\" /></div>"
       + "</div>"
 
       + (!b.pactOpen ? "<button class=\"btn btn-gold\" id=\"btnReviewPact\" type=\"button\" style=\"width:100%;margin-top:6px;\">Review &amp; Sign Official Series Pact</button>" : "")
@@ -2070,8 +2070,8 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     const qualPerGroup = cupKey === "T20WC" ? 3 : 2;
     const prizeNote = cupKey === "OLYMPICS"
-      ? ("Gold: " + cup.prize1 + "M · Silver: " + cup.prize2 + "M · Bronze: " + cup.prize3 + "M Dinar")
-      : ("1st Prize: " + cup.prize1 + "M · 2nd Prize: " + cup.prize2 + "M Dinar");
+      ? ("Gold: " + cup.prize1 + "M · Silver: " + cup.prize2 + "M · Bronze: " + cup.prize3 + "M ZED")
+      : ("1st Prize: " + cup.prize1 + "M · 2nd Prize: " + cup.prize2 + "M ZED");
 
     box.innerHTML = "<div class=\"card\">"
       + "<div class=\"section-title\"><span>" + cup.title + "</span><span class=\"gold\" style=\"font-size:0.74rem;\">Stage: " + cup.stage + " · " + prizeNote + "</span></div>"

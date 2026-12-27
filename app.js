@@ -761,7 +761,7 @@
     const uName = (state.countries || []).find((c) => c.code === uCode)?.name || uCode;
     const gTxt = state.activeGender === "WOMEN" ? "Women's Cricket" : "Men's Cricket";
     const fundEl = document.getElementById("headerFund");
-    if (fundEl) fundEl.textContent = `${state.fundMillions}M Dinar`;
+    if (fundEl) fundEl.textContent = `${state.fundMillions}M ZED`;
     const subEl = document.getElementById("headerModeSub");
     if (subEl) subEl.textContent = `${gTxt} · Playing as ${uName} (${uCode}) · Milestones · Broadcast`;
     if (!_cachedHeaderFlagLoaded || forceReloadFlag) {

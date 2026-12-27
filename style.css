@@ -2499,3 +2499,70 @@ body.match-arena-open {
     grid-template-columns: repeat(13, 1fr);
   }
 }
+
+
+/* ==================== v1.01.27: ZED CURRENCY BAR & ACL SOLD CROWD CHEERS ==================== */
+.acl-zed-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(234, 179, 8, 0.12));
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  border-radius: 10px;
+  padding: 8px 11px;
+  margin-bottom: 10px;
+  font-size: 0.74rem;
+}
+.acl-sold-cheer-card {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(234, 179, 8, 0.18));
+  border: 1.5px solid #10b981;
+  border-radius: 11px;
+  padding: 9px 11px;
+  margin: 0 auto 10px;
+  animation: aclCheerPop 0.42s ease-out;
+}
+.acl-sold-stamp {
+  background: linear-gradient(135deg, #10b981, #eab308);
+  color: #051610;
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 3px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+.acl-crowd-chant {
+  margin-top: 6px;
+  font-size: 0.71rem;
+  font-weight: 800;
+  color: #fef08a;
+  text-align: center;
+  letter-spacing: 0.3px;
+}
+@keyframes aclCheerPop {
+  0%   { transform: scale(0.92); opacity: 0.2; }
+  65%  { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1);    opacity: 1; }
+}
+.acl-cheer-burst {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 99999;
+  overflow: hidden;
+}
+.acl-cheer-particle {
+  position: absolute;
+  bottom: -24px;
+  font-size: 1.45rem;
+  animation-name: aclConfettiFloat;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+@keyframes aclConfettiFloat {
+  0%   { transform: translateY(0) scale(0.75) rotate(0deg); opacity: 0; }
+  18%  { opacity: 1; }
+  100% { transform: translateY(-78vh) scale(1.2) rotate(28deg); opacity: 0; }
+}
