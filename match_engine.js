@@ -523,6 +523,11 @@ window.AbristanHQ = window.AbristanHQ || {};
       partnerships: [{ wkt: 1, bat1: b1Name, bat2: b2Name, runs: 0, balls: 0, active: true }],
       phaseRuns: { pp: 0, mid: 0, death: 0 },
       dotPressure: 0,
+      bouncersThisOver: 0,
+      isFreeHit: false,
+      drsBatLeft: 2,
+      drsBowlLeft: 2,
+      pendingDrs: null,
       streakEvents: [],
       lastBalls: [],
       shotEvents: [],
@@ -856,8 +861,37 @@ window.AbristanHQ = window.AbristanHQ || {};
     } else if (inn1.runs > inn2.runs) {
       finalizeMatch(session, firstTeam, firstTeam.name + " WON BY " + (inn1.runs - inn2.runs) + " RUNS");
     } else {
-      const soWin = Math.random() < 0.5 ? firstTeam : secondTeam;
-      finalizeMatch(session, soWin, "TIED! " + soWin.name + " WON SUPER OVER");
+      const simOneSuperOver = (batSide, bowlSide) => {
+        const top3 = (batSide.squad || []).slice(0, 3);
+        const bestBowl = [...(bowlSide.squad || [])].sort((a, b) => (b.bowlSkill || 40) - (a.bowlSkill || 40))[0] || { bowlSkill: 75 };
+        let runs = 0, wkts = 0;
+        for (let b = 0; b < 6 && wkts < 2; b++) {
+          const bat = top3[Math.min(wkts, top3.length - 1)] || { batSkill: 75 };
+          const edge = ((bat.batSkill || 75) - (bestBowl.bowlSkill || 75)) / 220;
+          const r = Math.random() + edge;
+          if (Math.random() < 0.14 - edge * 0.25) { wkts++; }
+          else if (r > 0.80) runs += 6;
+          else if (r > 0.56) runs += 4;
+          else if (r > 0.36) runs += 2;
+          else if (r > 0.15) runs += 1;
+        }
+        return { runs, wkts };
+      };
+      const t1Obj = getTeamAndSquad(session, firstTeam.code);
+      const t2Obj = getTeamAndSquad(session, secondTeam.code);
+      let so1 = simOneSuperOver(t2Obj, t1Obj);
+      let so2 = simOneSuperOver(t1Obj, t2Obj);
+      if (so1.runs === so2.runs) {
+        so1 = simOneSuperOver(t2Obj, t1Obj);
+        so2 = simOneSuperOver(t1Obj, t2Obj);
+      }
+      const soWin = so1.runs > so2.runs ? secondTeam : (so2.runs > so1.runs ? firstTeam : (Math.random() < 0.5 ? firstTeam : secondTeam));
+      session.superOver = {
+        team1: secondTeam.code, score1: so1.runs + "/" + so1.wkts,
+        team2: firstTeam.code,  score2: so2.runs + "/" + so2.wkts,
+        winner: soWin.name
+      };
+      finalizeMatch(session, soWin, "TIED! " + soWin.name + " WON SUPER OVER (" + secondTeam.code + " " + so1.runs + "/" + so1.wkts + " vs " + firstTeam.code + " " + so2.runs + "/" + so2.wkts + ")");
     }
     return { inningsEnded: true, matchEnded: true };
   }
@@ -927,8 +961,65 @@ window.AbristanHQ = window.AbristanHQ || {};
     const hardCap = MAX_TEAM_SCORE[session.format] || 800;
     const softZone = SOFT_CAP_SCORE[session.format] || 560;
 
-    // Rare realistic extra (~2%) respecting hard ceiling
-    if (Math.random() < 0.02 && inn.runs < hardCap) {
+    inn.pendingDrs = null;
+    const isLimitedOvers = !isTest;
+    const reqLen = o.length || "good";
+
+    // IPL Rule: Max 2 Bouncers per Over (3rd short ball -> Wide +1, re-bowl!)
+    if (isLimitedOvers && reqLen === "short" && (inn.bouncersThisOver || 0) >= 2 && inn.runs < hardCap) {
+      inn.extras = (inn.extras || 0) + 1;
+      inn.runs += 1;
+      bowler.runs += 1;
+      bowler.overRuns = (bowler.overRuns || 0) + 1;
+      if (activePship) activePship.runs += 1;
+      const pkB = getPhaseBucket(session.format, inn.balls + 1, 1);
+      inn.phaseRuns[pkB] = (inn.phaseRuns[pkB] || 0) + 1;
+      inn.lastBalls.push({ label: "Wd", kind: "run" });
+      if (inn.lastBalls.length > 12) inn.lastBalls.shift();
+      const bComm = inn.oversText + " ov — [2-BOUNCER LIMIT] 3rd short ball in over by " + bowler.name + " — WIDE +1! (Re-bowl)";
+      if (!fast) inn.commentary.unshift({ type: "boundary", text: bComm });
+      if (inn.commentary.length > MAX_COMM_LOG) inn.commentary.length = MAX_COMM_LOG;
+      return {
+        runs: 1, isWicket: false, isExtra: true, isBouncerWide: true,
+        batterName: cur.name, batterHand: cur.battingHand, bowlerName: bowler.name, bowlerStyle: bowler.bowlingStyle,
+        scoreText: inn.runs + "/" + inn.wickets, oversText: inn.oversText,
+        targetX: 180, targetY: 100, isBoundary: false, isSix: false,
+        overComplete: false, inningsComplete: false, matchComplete: false, commentaryLine: bComm
+      };
+    }
+    if (isLimitedOvers && reqLen === "short") {
+      inn.bouncersThisOver = (inn.bouncersThisOver || 0) + 1;
+    }
+
+    // IPL Rule: Rare No-Ball (~1.5% in limited overs) -> +1 Extra & NEXT BALL IS A FREE HIT!
+    if (isLimitedOvers && !fast && !inn.isFreeHit && Math.random() < 0.015 && inn.runs < hardCap) {
+      inn.extras = (inn.extras || 0) + 1;
+      inn.runs += 1;
+      bowler.runs += 1;
+      bowler.overRuns = (bowler.overRuns || 0) + 1;
+      if (activePship) activePship.runs += 1;
+      const pkNb = getPhaseBucket(session.format, inn.balls + 1, 1);
+      inn.phaseRuns[pkNb] = (inn.phaseRuns[pkNb] || 0) + 1;
+      inn.isFreeHit = true;
+      inn.lastBalls.push({ label: "NB", kind: "four" });
+      if (inn.lastBalls.length > 12) inn.lastBalls.shift();
+      const nbComm = inn.oversText + " ov — [NO BALL!] Overstep by " + bowler.name + " (+1 Extra) — NEXT BALL IS A FREE HIT! 🔥";
+      inn.commentary.unshift({ type: "milestone-near", text: nbComm });
+      if (inn.commentary.length > MAX_COMM_LOG) inn.commentary.length = MAX_COMM_LOG;
+      return {
+        runs: 1, isWicket: false, isExtra: true, isNoBall: true, freeHitNext: true,
+        batterName: cur.name, batterHand: cur.battingHand, bowlerName: bowler.name, bowlerStyle: bowler.bowlingStyle,
+        scoreText: inn.runs + "/" + inn.wickets, oversText: inn.oversText,
+        targetX: 180, targetY: 112, isBoundary: false, isSix: false,
+        overComplete: false, inningsComplete: false, matchComplete: false, commentaryLine: nbComm
+      };
+    }
+
+    const wasFreeHit = !!inn.isFreeHit;
+    if (wasFreeHit) inn.isFreeHit = false;
+
+    // Rare realistic extra (~1.5%) respecting hard ceiling
+    if (Math.random() < 0.015 && inn.runs < hardCap) {
       inn.extras = (inn.extras || 0) + 1;
       inn.runs += 1;
       bowler.runs += 1;
@@ -1064,7 +1155,17 @@ window.AbristanHQ = window.AbristanHQ || {};
     let runs = 0, isWicket = false, dismissalType = "", shot = null, commLine = "";
     let streakTriggered = null;
 
-    if (Math.random() < wChance) {
+    const prevStrikerIdx = inn.striker;
+    const prevNextBatIdx = inn.nextBat;
+    const prevBowlWkts = bowler.wickets;
+    const prevFowLen = inn.fow.length;
+    const prevPshipLen = inn.partnerships.length;
+    const rawWktTrigger = Math.random() < wChance;
+    const freeHitBlockedWkt = wasFreeHit && rawWktTrigger && Math.random() >= 0.08;
+    if (freeHitBlockedWkt && !fast) {
+      inn.commentary.unshift({ type: "milestone-hit", text: inn.oversText + " ov — [FREE HIT SAVED!] " + cur.name + " survives on the Free Hit!" });
+    }
+    if (rawWktTrigger && !freeHitBlockedWkt) {
       isWicket = true;
       inn.wickets++;
       cur.out = true;
@@ -1153,6 +1254,19 @@ window.AbristanHQ = window.AbristanHQ || {};
           bat2: nb2 ? nb2.name : "Bat",
           runs: 0, balls: 0, active: true
         });
+      }
+      if (!fast && !wasFreeHit && isUserBatNow && (dismissalType === "LBW" || dismissalType === "Caught behind") && (inn.drsBatLeft || 0) > 0 && inn.wickets < 10) {
+        inn.pendingDrs = {
+          type: "BAT",
+          batterIdx: prevStrikerIdx,
+          batterName: cur.name,
+          dismissalType,
+          prevNextBat: prevNextBatIdx,
+          bowlerIdx: inn.activeBowlerIdx,
+          prevBowlWkts,
+          prevFowLen,
+          prevPshipLen
+        };
       }
     } else {
       bowler.streakWkts = 0;
@@ -1296,6 +1410,15 @@ window.AbristanHQ = window.AbristanHQ || {};
         } else {
           commLine = inn.oversText + " ov — Dot ball. " + bowler.name + " builds pressure on " + cur.name + ".";
           inn.commentary.unshift({ type: "", text: commLine });
+          if (isUserBowlNow && !wasFreeHit && (inn.drsBowlLeft || 0) > 0 && (chosenLength === "good" || chosenLength === "yorker") && Math.random() < 0.18) {
+            inn.pendingDrs = {
+              type: "BOWL",
+              batterIdx: inn.striker,
+              batterName: cur.name,
+              bowlerIdx: inn.activeBowlerIdx,
+              appealKind: Math.random() < 0.55 ? "LBW Appeal" : "Caught Behind Appeal"
+            };
+          }
         }
       }
 
@@ -1366,6 +1489,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         bowler.streakMaidens = 0;
       }
       bowler.overRuns = 0;
+      inn.bouncersThisOver = 0;
       inn.lastOverBowlerIdx = inn.activeBowlerIdx;
       [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
     }
@@ -1514,8 +1638,15 @@ window.AbristanHQ = window.AbristanHQ || {};
       });
       rIdx++;
     }
+    const fullBenchA = Array.isArray(benchList) ? benchList : [];
     session.squadA = xi;
-    session.benchA = (benchList || []).map((p) => ({ id: p.id, fullName: p.fullName, role: p.role })); // lean!
+    session.benchA = fullBenchA.map((p) => ({ id: p.id, fullName: p.fullName, role: p.role })); // lean!
+    session.impactSubsA = fullBenchA.slice(0, 5).map((p) => ({ ...p }));
+    const fullSqB = Array.isArray(session.squadB) ? session.squadB : [];
+    session.impactSubsB = fullSqB.slice(11, 16).map((p) => ({ ...p }));
+    session.squadB = fullSqB.slice(0, 11);
+    session.impactUsedA = false;
+    session.impactUsedB = false;
 
     const dec = session.tossDecision || "Bat";
     const tossTeam = session.tossWinnerCode === session.teamA.code ? session.teamA : session.teamB;
@@ -1602,6 +1733,130 @@ window.AbristanHQ = window.AbristanHQ || {};
     return toRecordableResult(sess);
   }
 
+
+  function useDrsReview(session) {
+    if (!session || session.status !== "LIVE") return null;
+    const inn = session.innings[session.currentInningsIdx];
+    if (!inn || !inn.pendingDrs) return null;
+    const drs = inn.pendingDrs;
+    inn.pendingDrs = null;
+
+    const overturned = Math.random() < 0.44;
+    if (drs.type === "BAT") {
+      if (overturned) {
+        const bat = inn.batters[drs.batterIdx];
+        const bwl = inn.bowlers[drs.bowlerIdx];
+        if (bat) { bat.out = false; bat.howOut = "NOT OUT"; }
+        inn.wickets = Math.max(0, inn.wickets - 1);
+        inn.striker = drs.batterIdx;
+        inn.nextBat = drs.prevNextBat;
+        if (bwl) bwl.wickets = drs.prevBowlWkts;
+        if (inn.fow.length > drs.prevFowLen) inn.fow.length = drs.prevFowLen;
+        if (inn.partnerships.length > drs.prevPshipLen) {
+          inn.partnerships.length = drs.prevPshipLen;
+          if (inn.partnerships.length) inn.partnerships[inn.partnerships.length - 1].active = true;
+        }
+        if (inn.lastBalls.length && inn.lastBalls[inn.lastBalls.length - 1].kind === "wicket") {
+          inn.lastBalls[inn.lastBalls.length - 1] = { label: "0", kind: "dot" };
+        }
+        const msg = "[DRS OVERTURNED!] UltraEdge/Ball-Tracking: NOT OUT! " + drs.batterName + " stays! (Review Retained: " + inn.drsBatLeft + " left)";
+        inn.commentary.unshift({ type: "milestone-hit", text: msg });
+        return { overturned: true, type: "BAT", message: msg };
+      } else {
+        inn.drsBatLeft = Math.max(0, (inn.drsBatLeft || 1) - 1);
+        const msg = "[DRS: OUT STANDS!] Three Reds on Ball-Tracking — " + drs.batterName + " is OUT! (" + inn.drsBatLeft + " reviews left)";
+        inn.commentary.unshift({ type: "wicket", text: msg });
+        return { overturned: false, type: "BAT", message: msg };
+      }
+    } else if (drs.type === "BOWL") {
+      if (overturned) {
+        const bat = inn.batters[drs.batterIdx];
+        const bwl = inn.bowlers[drs.bowlerIdx];
+        if (bat && !bat.out) {
+          bat.out = true;
+          bat.howOut = (drs.appealKind === "LBW Appeal" ? "lbw b " : "c WK b ") + (bwl ? bwl.name : "Bowler");
+          inn.wickets++;
+          if (bwl) bwl.wickets++;
+          const activeP = inn.partnerships[inn.partnerships.length - 1];
+          if (activeP) activeP.active = false;
+          inn.fow.push({ wkt: inn.wickets, score: inn.runs, overs: inn.oversText, batterName: bat.name });
+          if (inn.lastBalls.length) inn.lastBalls[inn.lastBalls.length - 1] = { label: "W", kind: "wicket" };
+          if (inn.nextBat < 11) {
+            inn.striker = inn.nextBat++;
+            const nb1 = inn.batters[inn.striker], nb2 = inn.batters[inn.nonStriker];
+            inn.partnerships.push({ wkt: inn.wickets + 1, bat1: nb1 ? nb1.name : "Bat", bat2: nb2 ? nb2.name : "Bat", runs: 0, balls: 0, active: true });
+          }
+          if (inn.wickets >= 10) advanceToNextInningsOrFinish(session);
+        }
+        const msg = "[DRS OVERTURNED -> OUT!] " + drs.batterName + " given OUT on Review! (Bowling Review Retained: " + inn.drsBowlLeft + " left)";
+        inn.commentary.unshift({ type: "milestone-hit", text: msg });
+        return { overturned: true, type: "BOWL", message: msg };
+      } else {
+        inn.drsBowlLeft = Math.max(0, (inn.drsBowlLeft || 1) - 1);
+        const msg = "[DRS: NOT OUT!] Pitching outside / Umpire's Call — Review Lost (" + inn.drsBowlLeft + " left)";
+        inn.commentary.unshift({ type: "", text: msg });
+        return { overturned: false, type: "BOWL", message: msg };
+      }
+    }
+    return null;
+  }
+
+  function applyImpactSub(session, teamCode, outPlayerId, inPlayerId) {
+    if (!session || session.status !== "LIVE") return { ok: false, msg: "Match live nahi hai." };
+    const isSideA = teamCode === session.teamA.code;
+    if (isSideA && session.impactUsedA) return { ok: false, msg: "Impact Player pehle hi use ho chuka hai!" };
+    if (!isSideA && session.impactUsedB) return { ok: false, msg: "Impact Player pehle hi use ho chuka hai!" };
+
+    const subs = isSideA ? (session.impactSubsA || []) : (session.impactSubsB || []);
+    const subIdx = subs.findIndex((p) => p.id === inPlayerId);
+    if (subIdx === -1) return { ok: false, msg: "Impact Sub player nahi mila." };
+    const subP = subs[subIdx];
+
+    const sq = isSideA ? session.squadA : session.squadB;
+    const outSqIdx = sq.findIndex((p) => p.id === outPlayerId);
+    const outName = outSqIdx !== -1 ? (sq[outSqIdx].fullName || sq[outSqIdx].name) : "Player";
+    if (outSqIdx !== -1) sq[outSqIdx] = { ...subP };
+
+    const inn = session.innings[session.currentInningsIdx];
+    const mb = calcMentalBonus(subP);
+    if (inn && inn.teamCode === teamCode) {
+      let bIdx = inn.batters.findIndex((b) => b.id === outPlayerId && !b.out && b.balls === 0);
+      if (bIdx === -1) bIdx = inn.batters.findIndex((b, idx) => !b.out && b.balls === 0 && idx >= inn.nextBat);
+      if (bIdx === -1) bIdx = inn.batters.length - 1;
+      inn.batters[bIdx] = {
+        id: subP.id, name: subP.fullName || subP.name,
+        baseBatSkill: subP.batSkill || 75, confidence: mb.conf, formScore: mb.fScore, form: "NORMAL",
+        skillBonus: mb.bonus, batSkill: Math.max(20, Math.min(99, (subP.batSkill || 75) + mb.bonus)),
+        battingHand: subP.battingHand === "LHB" ? "LHB" : "RHB", shotSkills: subP.shotSkills || {},
+        runs: 0, balls: 0, fours: 0, sixes: 0, out: false, howOut: "NOT OUT (IMP)",
+        priorRuns: 0, targetCareerM: null, prior50Streak: 0, prior100Streak: 0,
+        streak4s: 0, streak6s: 0, htFours: 0, s6Fours: 0, htSixes: 0, s6Sixes: 0,
+        nearCareerWarned: false, hitCareerDone: false, near50Warned: false, hit50: false, ballsTo50: 0, near100Warned: false, hit100: false, ballsTo100: 0
+      };
+    } else if (inn && inn.bowlTeamCode === teamCode) {
+      const newBowler = {
+        id: subP.id, name: subP.fullName || subP.name,
+        baseBowlSkill: subP.bowlSkill || 74, confidence: mb.conf, formScore: mb.fScore, form: "NORMAL",
+        skillBonus: mb.bonus, bowlSkill: Math.max(18, Math.min(99, (subP.bowlSkill || 74) + mb.bonus)),
+        bowlingStyle: isGenuineBowler(subP) ? subP.bowlingStyle : "Right Arm Fast Medium",
+        bowlVariations: subP.bowlVariations || {}, varList: getBowlerVariations(subP),
+        balls: 0, runs: 0, wickets: 0, maidens: 0, overRuns: 0,
+        streakWkts: 0, streakMaidens: 0, htWickets: 0, s6Wickets: 0, htMaidens: 0, s6Maidens: 0,
+        priorW: 0, targetWktM: null, nearWktWarned: false, hitWktDone: false, near5ferWarned: false, hit5fer: false
+      };
+      const bwIdx = inn.bowlers.findIndex((b) => b.id === outPlayerId && b.balls === 0);
+      if (bwIdx !== -1) inn.bowlers[bwIdx] = newBowler;
+      else inn.bowlers.unshift(newBowler);
+    }
+
+    if (isSideA) session.impactUsedA = true;
+    else session.impactUsedB = true;
+
+    const msg = "[IMPACT PLAYER ⚡] " + (subP.fullName || subP.name) + " replaces " + outName + "!";
+    if (inn) inn.commentary.unshift({ type: "milestone-hit", text: msg });
+    return { ok: true, msg };
+  }
+
   window.AbristanHQ.MatchEngine = {
     MAX_TEAM_SCORE, BATTING_PLANS, BOWLING_PLANS,
     fmtOvers, isGenuineBowler, isWicketkeeper, isSpinBowler, calcMentalBonus,
@@ -1612,7 +1867,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     startAfterToss: (s, d) => setTossDecision(s, d, false),
     chooseFollowOn, declareInnings, getTestStatusMeta, getTestLeadText,
     playBall, simOvers, autoFillBowlingPlan, getBowlerOverCap, isBowlerEligible,
-    toRecordableResult, simulateMatch,
+    toRecordableResult, simulateMatch, useDrsReview, applyImpactSub,
 
     createWorldCupState(countries, hostCode, excludedCode, format, userCode) {
       const uCode = userCode || "ABR";

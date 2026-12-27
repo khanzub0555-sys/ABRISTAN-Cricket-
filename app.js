@@ -338,7 +338,7 @@
       if (!aclHasProgress) HQ.ACLModule.ensureSixTeamACL(st);
       else {
         if (!st.acl.bidLog) st.acl.bidLog = [];
-        if (!st.acl.playoffs) st.acl.playoffs = { sf1: null, sf2: null, final: null };
+        if (!st.acl.playoffs) st.acl.playoffs = { q1: null, elim: null, q2: null, final: null };
       }
     }
 
@@ -2263,8 +2263,8 @@
       format: "T10",
       teamA: { code: uTeam.id, name: uTeam.name },
       teamB: { code: oTeam.id, name: oTeam.name },
-      squadA: HQ.ACLModule.buildACLMatchSquad(uTeam, state),
-      squadB: HQ.ACLModule.buildACLMatchSquad(oTeam, state),
+      squadA: (HQ.ACLModule.buildACLFullSquad ? HQ.ACLModule.buildACLFullSquad(uTeam, state) : HQ.ACLModule.buildACLMatchSquad(uTeam, state)),
+      squadB: (HQ.ACLModule.buildACLFullSquad ? HQ.ACLModule.buildACLFullSquad(oTeam, state) : HQ.ACLModule.buildACLMatchSquad(oTeam, state)),
       stadium: st,
       aclContext: { ...ac, userTeamId: acl.userTeamId },
       difficulty: state.matchDifficulty || "MEDIUM",
@@ -2425,7 +2425,7 @@
           }
         });
       };
-      if (acl.playoffs) { addAclPO("SF1", "sf1", acl.playoffs.sf1); addAclPO("SF2", "sf2", acl.playoffs.sf2); addAclPO("Final", "final", acl.playoffs.final); }
+      if (acl.playoffs) { addAclPO("Qualifier 1", "q1", acl.playoffs.q1); addAclPO("Eliminator", "elim", acl.playoffs.elim); addAclPO("Qualifier 2", "q2", acl.playoffs.q2); addAclPO("Grand Final", "final", acl.playoffs.final); }
       acl.schedule.forEach((m, idx) => {
         if (m.played || (m.a !== acl.userTeamId && m.b !== acl.userTeamId)) return;
         items.push({
@@ -3048,6 +3048,9 @@
 
     document.getElementById("tabBtnPlayingXI").textContent = `Playing XI (${xiList.length}/11 · ${fmt})`;
     document.getElementById("tabBtnBench").textContent = `Out of XI / Bench (${benchList.length})`;
+    const uncapCnt = (state.academyPool || []).filter((x) => !x.promotedToNational).length;
+    const uncapTabBtn = document.getElementById("tabBtnUncapped");
+    if (uncapTabBtn) uncapTabBtn.textContent = `Uncapped Squad (${uncapCnt})`;
     document.getElementById("squadCountText").innerHTML =
       `${HQ.Flags ? HQ.Flags.flagImgHTML(cc, 16) : ""} <b>${countryName}</b> · ${fmt} XI: <b class="green">${xiList.length}/11</b> · Bench: <b class="gold">${benchList.length}</b> · Total: <b>${allList.length}</b>`;
 
@@ -3057,6 +3060,13 @@
     if (state.activeSquadXIView === "NETS") {
       if (HQ.TrainingNets) {
         HQ.TrainingNets.render({ container, state, saveState, showToast, onAfterUpdate: () => updateHeader() });
+      }
+      return;
+    }
+    if (state.activeSquadXIView === "UNCAPPED") {
+      if (HQ.TrainingNets) HQ.TrainingNets.stopLoop();
+      if (HQ.AcademyModule && HQ.AcademyModule.renderUncappedSquad) {
+        HQ.AcademyModule.renderUncappedSquad({ container, state, saveState, showToast, normalizePlayer, renderAll });
       }
       return;
     }
@@ -3670,7 +3680,13 @@
     const tid = modal.dataset.targetId || renamingStadiumId;
     const n = document.getElementById("renameVenueNameInput").value.trim();
     const c = document.getElementById("renameVenueCityInput").value.trim();
-    if (mode === "ACL_TEAM" && HQ.ACLModule) {
+    if (mode === "ACADEMY_PLAYER" && HQ.AcademyModule && HQ.AcademyModule.renameAcademyPlayer) {
+      if (HQ.AcademyModule.renameAcademyPlayer(state, tid, n, c)) {
+        saveState(true);
+        renderAll();
+        showToast("Uncapped / Academy Player renamed to " + n + "!");
+      }
+    } else if (mode === "ACL_TEAM" && HQ.ACLModule) {
       if (HQ.ACLModule.syncTeamRename(state.acl, tid, n)) {
         const tm = state.acl.teams.find((x) => x.id === tid);
         if (tm && c) tm.city = c;

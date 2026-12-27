@@ -374,6 +374,274 @@ window.AbristanHQ = window.AbristanHQ || {};
     return true;
   }
 
+
+  function renameAcademyPlayer(state, pid, newName, newCity) {
+    ensureAcademyState(state);
+    const cleanName = String(newName || "").trim();
+    const cleanCity = String(newCity || "").trim();
+    if (!cleanName) return false;
+
+    let found = false;
+    let oldName = "";
+    const jName = cleanName.split(" ").pop().toUpperCase().slice(0, 14);
+
+    const patchObj = (p) => {
+      if (!p) return;
+      if (!oldName) oldName = p.fullName || p.name || "";
+      if (p.fullName !== undefined) p.fullName = cleanName;
+      if (p.name !== undefined) p.name = cleanName;
+      if (p.jerseyName !== undefined) p.jerseyName = jName;
+      if (cleanCity && p.city !== undefined) p.city = cleanCity;
+      found = true;
+    };
+
+    (state.academyPool || []).forEach((p) => { if (p && p.id === pid) patchObj(p); });
+    (state.scoutedProspects || []).forEach((p) => { if (p && p.id === pid) patchObj(p); });
+    ((state.playersByCountry && state.playersByCountry["ABR"]) || []).forEach((p) => { if (p && p.id === pid) patchObj(p); });
+
+    // Sync into ACL Auction Pool & 6 Franchise Squads & Season Records!
+    if (state.acl) {
+      (state.acl.auctionPool || []).forEach((p) => {
+        if (p && p.id === pid) { p.name = cleanName; found = true; }
+      });
+      (state.acl.teams || []).forEach((tm) => {
+        (tm.squad || []).forEach((p) => {
+          if (p && p.id === pid) { p.name = cleanName; found = true; }
+        });
+      });
+      if (oldName && oldName !== cleanName && state.acl.records) {
+        ["topScorers", "topWicketTakers", "playerStats"].forEach((rk) => {
+          const map = state.acl.records[rk];
+          if (map && map[oldName] !== undefined) {
+            map[cleanName] = map[oldName];
+            if (typeof map[cleanName] === "object" && map[cleanName] !== null) map[cleanName].name = cleanName;
+            delete map[oldName];
+          }
+        });
+      }
+    }
+    return found;
+  }
+
+  function openRenameAcademyModal(playerObj) {
+    if (!playerObj) return;
+    const modal = document.getElementById("renameVenueModal");
+    if (!modal) return;
+    document.getElementById("renameVenueModalTitle").textContent = "Rename Uncapped / Academy Player";
+    document.getElementById("renameVenueNameInput").value = playerObj.fullName || playerObj.name || "";
+    document.getElementById("renameVenueCityInput").value = playerObj.city || playerObj.region || "Samayun City";
+    modal.dataset.mode = "ACADEMY_PLAYER";
+    modal.dataset.targetId = playerObj.id;
+    modal.classList.add("open");
+  }
+
+  function addCustomUncappedPlayer(state, { fullName, role, battingHand, bowlingStyle, region, city, age, batSkill, bowlSkill }) {
+    ensureAcademyState(state);
+    const cleanName = String(fullName || "").trim();
+    if (!cleanName) return null;
+    const regObj = REGIONS.find((r) => r.key === region) || REGIONS[0];
+    const safeBat = Math.max(25, Math.min(90, Number(batSkill) || 72));
+    const safeBowl = Math.max(20, Math.min(90, Number(bowlSkill) || (bowlingStyle && bowlingStyle !== "None (Non-Bowler)" ? 72 : 25)));
+    const safeAge = Math.max(15, Math.min(26, Number(age) || 19));
+    const shotSkills = {};
+    for (let i = 1; i <= 12; i++) shotSkills[String(i)] = Math.min(95, Math.max(30, safeBat + ((i % 3) - 1) * 4));
+    const bowlVariations = {};
+    const grp = HQ.getBowlingGroup ? HQ.getBowlingGroup(bowlingStyle) : "NONE";
+    if (grp !== "NONE" && HQ.BOWLING_VARIATION_CATALOG && HQ.BOWLING_VARIATION_CATALOG[grp]) {
+      HQ.BOWLING_VARIATION_CATALOG[grp].variations.forEach((v) => {
+        bowlVariations[String(v.num)] = Math.min(95, Math.max(35, safeBowl + ((v.num % 3) - 1) * 4));
+      });
+    }
+    const newP = {
+      id: "ACA_" + Date.now().toString(36).slice(-5) + "_" + randInt(100, 999),
+      countryCode: "ABR",
+      fullName: cleanName,
+      age: safeAge,
+      jerseyName: cleanName.split(" ").pop().toUpperCase().slice(0, 14),
+      jerseyNumber: randInt(24, 99),
+      role: role || "Batsman",
+      region: regObj.key,
+      city: String(city || "").trim() || regObj.cities[0],
+      battingHand: battingHand === "LHB" ? "LHB" : "RHB",
+      bowlingStyle: bowlingStyle || "None (Non-Bowler)",
+      batSkill: safeBat,
+      bowlSkill: safeBowl,
+      potential: Math.min(96, Math.max(85, Math.max(safeBat, safeBowl) + 12)),
+      confidence: 74,
+      formScore: 66,
+      form: "NORMAL",
+      fatigue: 0,
+      trainingSessions: 0,
+      campSessions: 0,
+      stage: "ACADEMY",
+      promotedToNational: false,
+      shotSkills,
+      bowlVariations,
+      domesticStats: { matches: 0, runs: 0, hs: 0, wickets: 0, bestW: 0, bestR: 0 }
+    };
+    state.academyPool.unshift(newP);
+    return newP;
+  }
+
+  let uncappedShowAll = false;
+  let uncappedAddFormOpen = false;
+
+  function renderUncappedSquad({ container, state, saveState, showToast, normalizePlayer, renderAll }) {
+    ensureAcademyState(state);
+    if (!container) return;
+    const rerender = () => renderUncappedSquad({ container, state, saveState, showToast, normalizePlayer, renderAll });
+
+    const allAca = state.academyPool || [];
+    const uncappedOnly = allAca.filter((p) => !p.promotedToNational);
+    const list = uncappedShowAll ? allAca : uncappedOnly;
+
+    const addFormHtml = uncappedAddFormOpen
+      ? '<div class="card" style="padding:11px;margin-bottom:10px;border-color:var(--gold);background:#071428;">'
+        + '<div class="section-title" style="margin-bottom:8px;"><span>+ Add Custom Uncapped Academy Player</span><button class="btn btn-sm" id="btnCloseAddUncap" type="button">Close</button></div>'
+        + '<div class="form-grid">'
+        + '<div class="field"><label>Player Full Name</label><input type="text" id="uncapNewName" placeholder="e.g. Ayaan Malik" /></div>'
+        + '<div class="field"><label>Age (15–26)</label><input type="number" id="uncapNewAge" min="15" max="26" value="19" /></div>'
+        + '<div class="field"><label>Role</label><select id="uncapNewRole">'
+        + '<option value="Batsman">Batsman</option><option value="Opening Batter">Opening Batter</option><option value="Wicketkeeper">Wicketkeeper</option>'
+        + '<option value="Batting Allrounder">Batting Allrounder</option><option value="Bowling Allrounder">Bowling Allrounder</option>'
+        + '<option value="Fast Bowler">Fast Bowler</option><option value="Spin Bowler">Spin Bowler</option>'
+        + '</select></div>'
+        + '<div class="field"><label>Batting Hand</label><select id="uncapNewHand"><option value="RHB">RHB</option><option value="LHB">LHB</option></select></div>'
+        + '<div class="field"><label>Bowling Style</label><select id="uncapNewBowl">'
+        + '<option value="None (Non-Bowler)">None (Non-Bowler)</option>'
+        + '<option value="Right Arm Fast">Right Arm Fast</option><option value="Left Arm Fast">Left Arm Fast</option>'
+        + '<option value="Right Arm Fast Medium">Right Arm Fast Medium</option><option value="Left Arm Fast Medium">Left Arm Fast Medium</option>'
+        + '<option value="Right Arm Off Break">Right Arm Off Break</option><option value="Right Arm Leg Break">Right Arm Leg Break</option>'
+        + '<option value="Left Arm Orthodox">Left Arm Orthodox</option><option value="Left Arm Wrist Spinner">Left Arm Wrist Spinner</option>'
+        + '</select></div>'
+        + '<div class="field"><label>ABRISTAN Region</label><select id="uncapNewReg">'
+        + REGIONS.map((r) => '<option value="' + r.key + '">' + r.key + '</option>').join("")
+        + '</select></div>'
+        + '<div class="field"><label>City</label><input type="text" id="uncapNewCity" placeholder="Samayun City" /></div>'
+        + '<div class="field"><label>BAT / BWL Start Skill</label><div style="display:flex;gap:5px;"><input type="number" id="uncapNewBat" min="25" max="88" value="74" /><input type="number" id="uncapNewBwl" min="20" max="88" value="30" /></div></div>'
+        + '</div>'
+        + '<div style="text-align:right;margin-top:6px;"><button class="btn btn-gold btn-sm" id="btnSaveCustomUncap" type="button">Add to Uncapped Squad</button></div>'
+        + '</div>'
+      : '';
+
+    const rowsHtml = list.length
+      ? list.map((p, idx) => {
+          const isBwl = p.bowlingStyle && p.bowlingStyle !== "None (Non-Bowler)";
+          const ds = p.domesticStats || { matches: 0, runs: 0, wickets: 0 };
+          return '<tr>'
+            + '<td><span class="sq-ord-badge bench">' + (idx + 1) + '</span></td>'
+            + '<td><b>' + p.fullName + '</b> <span class="fmt-pill-tag ' + (p.promotedToNational ? "T20I" : "ODI") + '" style="font-size:0.58rem;">' + (p.promotedToNational ? "CAPPED/NAT" : "UNCAPPED") + '</span>'
+            + '<div class="muted" style="font-size:0.65rem;">Age ' + (p.age || 19) + ' · ' + p.role + ' · ' + (p.battingHand || "RHB") + ' · ' + (isBwl ? p.bowlingStyle : "Non-Bowler") + '</div>'
+            + '<div class="muted" style="font-size:0.63rem;">' + (p.region || "Samayun") + (p.city ? (", " + p.city) : "") + ' · Dom: ' + ds.matches + 'M ' + ds.runs + 'R ' + ds.wickets + 'W</div></td>'
+            + '<td><b class="gold">' + p.batSkill + '</b> / ' + (isBwl ? ('<b class="green">' + p.bowlSkill + '</b>') : '<span class="muted">NB</span>')
+            + '<div class="muted" style="font-size:0.62rem;">Pot <b class="blue">' + (p.potential || 90) + '</b></div></td>'
+            + '<td><div class="sq-act-grp" style="flex-wrap:wrap;">'
+            + '<button class="lc-mini-btn on uncap-rename-btn" data-pid="' + p.id + '" type="button" title="Rename Uncapped Player">✏️ Rename</button>'
+            + '<button class="lc-mini-btn uncap-train-btn" data-pid="' + p.id + '" type="button" title="Quick Camp Boost (+1 Skill)">Train</button>'
+            + (!p.promotedToNational ? '<button class="lc-mini-btn uncap-prom-btn" data-pid="' + p.id + '" type="button" title="Promote to Senior National Squad">↑ Cap</button>' : '')
+            + '<button class="lc-mini-btn danger uncap-del-btn" data-pid="' + p.id + '" type="button" title="Remove">×</button>'
+            + '</div></td></tr>';
+        }).join("")
+      : '<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Abhi Uncapped Academy Squad khali hai! Upar <b>+ Scout 4 Uncapped</b> ya <b>+ Add Custom Uncapped</b> dabayein — phir kisi bhi player ko <b>✏️ Rename</b> kar sakte hain.</td></tr>';
+
+    container.innerHTML = '<div class="card" style="padding:11px;margin-bottom:10px;border-color:rgba(16,185,129,0.45);">'
+      + '<div class="section-title" style="margin-bottom:6px;">'
+      + '<span>ABRISTAN Uncapped Academy Squad (' + uncappedOnly.length + ' Uncapped · ' + allAca.length + ' Total Academy)</span>'
+      + '<div style="display:flex;gap:5px;flex-wrap:wrap;">'
+      + '<button class="btn btn-gold btn-sm" id="btnUncapQuickScout" type="button">+ Scout &amp; Sign 4 Uncapped</button>'
+      + '<button class="btn btn-primary btn-sm" id="btnUncapOpenAdd" type="button">+ Add Custom Uncapped</button>'
+      + '<button class="btn btn-sm" id="btnUncapToggleFilter" type="button">' + (uncappedShowAll ? "Show Uncapped Only" : "Show All (" + allAca.length + ")") + '</button>'
+      + '</div></div>'
+      + '<div class="muted" style="font-size:0.7rem;margin-bottom:8px;">Yeh aapki Academy ke <b>Uncapped Players</b> ka alag squad hai. Kisi bhi player ko <b>✏️ Rename</b> karein — naya naam Academy, Domestic Trophy, ACL Auction (Pool 6) aur National Squad har jagah auto-sync ho jayega!</div>'
+      + addFormHtml
+      + '<div class="table-wrap"><table class="sq-list-table">'
+      + '<thead><tr><th>#</th><th>Uncapped Player &amp; Region</th><th>BAT/BWL</th><th>Rename / Actions</th></tr></thead>'
+      + '<tbody>' + rowsHtml + '</tbody></table></div></div>';
+
+    const btnScout = document.getElementById("btnUncapQuickScout");
+    if (btnScout) {
+      btnScout.onclick = () => {
+        const fresh = [];
+        for (let i = 0; i < 4; i++) {
+          const p = generateProspect(state, REGIONS[i % REGIONS.length].key);
+          p.stage = "ACADEMY";
+          state.academyPool.unshift(p);
+          fresh.push(p);
+        }
+        saveState(true);
+        if (renderAll) renderAll(); else rerender();
+        showToast("4 Naye Uncapped Academy Players aapke Uncapped Squad me add ho gaye!");
+      };
+    }
+    const btnOpenAdd = document.getElementById("btnUncapOpenAdd");
+    if (btnOpenAdd) btnOpenAdd.onclick = () => { uncappedAddFormOpen = !uncappedAddFormOpen; rerender(); };
+    const btnCloseAdd = document.getElementById("btnCloseAddUncap");
+    if (btnCloseAdd) btnCloseAdd.onclick = () => { uncappedAddFormOpen = false; rerender(); };
+    const btnToggleF = document.getElementById("btnUncapToggleFilter");
+    if (btnToggleF) btnToggleF.onclick = () => { uncappedShowAll = !uncappedShowAll; rerender(); };
+
+    const btnSaveNew = document.getElementById("btnSaveCustomUncap");
+    if (btnSaveNew) {
+      btnSaveNew.onclick = () => {
+        const nm = document.getElementById("uncapNewName").value.trim();
+        if (!nm) return showToast("Player ka naam likhein!");
+        addCustomUncappedPlayer(state, {
+          fullName: nm,
+          age: document.getElementById("uncapNewAge").value,
+          role: document.getElementById("uncapNewRole").value,
+          battingHand: document.getElementById("uncapNewHand").value,
+          bowlingStyle: document.getElementById("uncapNewBowl").value,
+          region: document.getElementById("uncapNewReg").value,
+          city: document.getElementById("uncapNewCity").value,
+          batSkill: document.getElementById("uncapNewBat").value,
+          bowlSkill: document.getElementById("uncapNewBwl").value
+        });
+        uncappedAddFormOpen = false;
+        saveState(true);
+        if (renderAll) renderAll(); else rerender();
+        showToast(nm + " Uncapped Academy Squad me add ho gaya!");
+      };
+    }
+
+    container.querySelectorAll(".uncap-rename-btn").forEach((b) => {
+      b.onclick = () => {
+        const p = (state.academyPool || []).find((x) => x.id === b.dataset.pid);
+        if (p) openRenameAcademyModal(p);
+      };
+    });
+    container.querySelectorAll(".uncap-train-btn").forEach((b) => {
+      b.onclick = () => {
+        const p = (state.academyPool || []).find((x) => x.id === b.dataset.pid);
+        if (!p) return;
+        const cap = p.potential || 92;
+        if (p.batSkill < cap) p.batSkill = Math.min(cap, p.batSkill + 1);
+        if (p.bowlingStyle && p.bowlingStyle !== "None (Non-Bowler)" && p.bowlSkill < cap) p.bowlSkill = Math.min(cap, p.bowlSkill + 1);
+        p.campSessions = (p.campSessions || 0) + 1;
+        p.confidence = Math.min(100, (p.confidence || 72) + 4);
+        saveState(true); rerender();
+        showToast(p.fullName + " trained! BAT " + p.batSkill + " / BWL " + p.bowlSkill);
+      };
+    });
+    container.querySelectorAll(".uncap-prom-btn").forEach((b) => {
+      b.onclick = () => {
+        const p = (state.academyPool || []).find((x) => x.id === b.dataset.pid);
+        if (!p) return;
+        const ok = promotePlayerToNational(state, p, normalizePlayer);
+        saveState(true);
+        if (renderAll) renderAll(); else rerender();
+        showToast(ok ? (p.fullName + " Senior National Squad me promote (Capped) ho gaya!") : (p.fullName + " pehle se National Squad me hai."));
+      };
+    });
+    container.querySelectorAll(".uncap-del-btn").forEach((b) => {
+      b.onclick = () => {
+        state.academyPool = (state.academyPool || []).filter((x) => x.id !== b.dataset.pid);
+        saveState(true);
+        if (renderAll) renderAll(); else rerender();
+        showToast("Uncapped player removed from Academy Squad.");
+      };
+    });
+  }
+
   function render({ container, state, saveState, showToast, normalizePlayer, launchDomesticLiveMatch, renderAll }) {
     ensureAcademyState(state);
     if (!container) return;
@@ -405,6 +673,7 @@ window.AbristanHQ = window.AbristanHQ || {};
               + '<span>BWL: <b class="green">' + (isBwl ? p.bowlSkill : "-") + '</b></span>'
               + '<span>Stage: <b class="blue">Regional</b></span></div>'
               + '<div style="display:flex;gap:5px;">'
+              + '<button class="btn btn-sm aca-rename-scout-btn" data-pid="' + p.id + '" type="button" title="Rename">✏️</button>'
               + '<button class="btn btn-gold btn-sm aca-sign-btn" data-pid="' + p.id + '" type="button" style="flex:1;"' + (inAca ? " disabled" : "") + '>' + (inAca ? "In Academy ✓" : "+ Sign to Academy") + '</button>'
               + '<button class="btn btn-danger btn-sm aca-dismiss-btn" data-pid="' + p.id + '" type="button">×</button>'
               + '</div></div>';
@@ -437,6 +706,7 @@ window.AbristanHQ = window.AbristanHQ || {};
               + '<span class="fmt-pill-tag ' + (p.promotedToNational ? "T20I" : "ODI") + '">' + (p.promotedToNational ? "NATIONAL SQUAD ✓" : "ACADEMY CAMP") + '</span>'
               + '</div>'
               + '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;">'
+              + '<button class="btn btn-sm aca-rename-btn" data-pid="' + p.id + '" type="button">✏️ Rename</button>'
               + '<button class="btn btn-sm aca-train-bat" data-pid="' + p.id + '" type="button">Bat Camp (+BAT · 1M)</button>'
               + (isBwl ? '<button class="btn btn-sm aca-train-bowl" data-pid="' + p.id + '" type="button">Bowl Camp (+BWL · 1M)</button>' : '')
               + '<button class="btn btn-primary btn-sm aca-train-all" data-pid="' + p.id + '" type="button">Fitness &amp; Form Camp</button>'
@@ -522,6 +792,12 @@ window.AbristanHQ = window.AbristanHQ || {};
           showToast("4 Naye Regional Youngsters scout ho gaye!");
         };
       }
+      container.querySelectorAll(".aca-rename-scout-btn").forEach((b) => {
+        b.onclick = () => {
+          const p = (state.scoutedProspects || []).find((x) => x.id === b.dataset.pid);
+          if (p) openRenameAcademyModal(p);
+        };
+      });
       container.querySelectorAll(".aca-sign-btn").forEach((b) => {
         b.onclick = () => {
           const p = state.scoutedProspects.find((x) => x.id === b.dataset.pid);
@@ -584,6 +860,12 @@ window.AbristanHQ = window.AbristanHQ || {};
         saveState(true); rerender();
       };
 
+      container.querySelectorAll(".aca-rename-btn").forEach((b) => {
+        b.onclick = () => {
+          const p = (state.academyPool || []).find((x) => x.id === b.dataset.pid);
+          if (p) openRenameAcademyModal(p);
+        };
+      });
       container.querySelectorAll(".aca-train-bat").forEach((b) => { b.onclick = () => trainOne(b.dataset.pid, "BAT"); });
       container.querySelectorAll(".aca-train-bowl").forEach((b) => { b.onclick = () => trainOne(b.dataset.pid, "BOWL"); });
       container.querySelectorAll(".aca-train-all").forEach((b) => { b.onclick = () => trainOne(b.dataset.pid, "ALL"); });
@@ -714,6 +996,10 @@ window.AbristanHQ = window.AbristanHQ || {};
     buildDomesticSquad,
     recordDomesticMatchResult,
     promotePlayerToNational,
+    renameAcademyPlayer,
+    openRenameAcademyModal,
+    addCustomUncappedPlayer,
+    renderUncappedSquad,
     render
   };
 })();
