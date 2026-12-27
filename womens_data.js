@@ -178,10 +178,10 @@ window.AbristanHQ = window.AbristanHQ || {};
     return [
       { id: "ACL1", name: "Samayun Queens",    region: "Samayun",   city: "Samayun City",     homeVenueId: "ST_SAM_01", budget: 100, rating: 85, squad: [] },
       { id: "ACL2", name: "Abriyah Strikers",  region: "Samayun",   city: "Abriyah",          homeVenueId: "ST_SAM_03", budget: 100, rating: 84, squad: [] },
-      { id: "ACL3", name: "Paristan Royals",   region: "Paristan",  city: "Mohammaddan",      homeVenueId: "ST_PAR_02", budget: 100, rating: 83, squad: [] },
       { id: "ACL4", name: "Kohistan Falcons",  region: "Kohistan",  city: "Koh-E-Qaf",        homeVenueId: "ST_KOH_01", budget: 100, rating: 82, squad: [] },
-      { id: "ACL5", name: "Al Nooriz Stars",   region: "Al Nooriz", city: "Madinat-Ul-Fatah", homeVenueId: "ST_ALN_01", budget: 100, rating: 85, squad: [] },
-      { id: "ACL6", name: "Zanooriz Pearls",   region: "Zanooriz",  city: "Arabian City",     homeVenueId: "ST_ZAN_02", budget: 100, rating: 81, squad: [] }
+      { id: "ACL5", name: "Al Noor Stars",     region: "Al Nooriz", city: "Madinat-Ul-Fatah", homeVenueId: "ST_ALN_01", budget: 100, rating: 85, squad: [] },
+      { id: "ACL6", name: "Zanooriz Pearls",   region: "Zanooriz",  city: "Arabian City",     homeVenueId: "ST_ZAN_02", budget: 100, rating: 81, squad: [] },
+      { id: "ACL3", name: "Paristan Royals",   region: "Paristan",  city: "Mohammaddan",      homeVenueId: "ST_PAR_02", budget: 100, rating: 83, squad: [] }
     ];
   }
 
