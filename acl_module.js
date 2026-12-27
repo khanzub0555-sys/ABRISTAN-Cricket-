@@ -1,12 +1,12 @@
-// File: acl_module.js (v1.01.27 — ZED Currency [100 ZED = 50 INR], 1000 Cr ZED Purse, 5Cr/1Cr/50L Base Prices, SOLD Cheers SFX & Visuals!)
+// File: acl_module.js (v1.01.28 — ZED Currency [100 ZED = 50 INR], 500 Cr ZED Purse, Half Prices [2.5Cr/50L/25L], 25-Player Squad & SOLD Cheers!)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const HQ = window.AbristanHQ;
-  const ACL_VER = "1.01.27";
-  const MAX_OVERSEAS = 10;
-  const MAX_SQUAD = 16;
-  const INITIAL_PURSE_CR = 1000; // 1000 Crore ZED (= 500 Crore INR)
+  const ACL_VER = "1.01.28";
+  const MAX_OVERSEAS = 22;
+  const MAX_SQUAD = 25;
+  const INITIAL_PURSE_CR = 500; // 500 Crore ZED (= 250 Crore INR)
   const ZED_TO_INR = 0.5;        // 100 ZED = 50 INR
 
   let cheersSoundOn = true;
@@ -63,12 +63,12 @@ window.AbristanHQ = window.AbristanHQ || {};
   function getPlayerTierAndBase(star, isAcademy) {
     const s = Number(star) || 65;
     if (isAcademy || s < 80) {
-      return { tier: "LOWER", tierLabel: "Lower · 50L ZED", basePrice: 0.5 };
+      return { tier: "LOWER", tierLabel: "Lower · 25L ZED", basePrice: 0.25 };
     }
     if (s < 88) {
-      return { tier: "MEDIUM", tierLabel: "Medium · 1 Cr ZED", basePrice: 1 };
+      return { tier: "MEDIUM", tierLabel: "Medium · 50L ZED", basePrice: 0.5 };
     }
-    return { tier: "HIGH", tierLabel: "High · 5 Cr ZED", basePrice: 5 };
+    return { tier: "HIGH", tierLabel: "High · 2.5 Cr ZED", basePrice: 2.5 };
   }
 
   // Offline Web Audio Stadium Crowd Cheers + Auction Gavel Hammer Bang!
@@ -254,7 +254,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       stage: "LEAGUE",
       auctionPool: [],
       auctionIdx: 0,
-      currentBid: 5,
+      currentBid: 2.5,
       highestBidderId: null,
       bidLog: [],
       hammerStage: 0,
@@ -377,23 +377,31 @@ window.AbristanHQ = window.AbristanHQ || {};
       resetLot(state.acl);
       if (oldRecords) state.acl.records = oldRecords;
     } else if (state.acl.version !== ACL_VER) {
-      // Non-destructive upgrade to v1.01.27 (ZED Currency, 1000 Cr Purse, 5Cr / 1Cr / 50L Base Prices)
+      // Non-destructive upgrade to v1.01.28 (500 Cr ZED Purse, Half Prices [2.5Cr/50L/25L], 25-Player Squad)
+      const prevVer = state.acl.version || "";
       const wasOldCurrency = state.acl.currency !== "ZED";
+      const was1000Zed = !wasOldCurrency && prevVer === "1.01.27";
       state.acl.version = ACL_VER;
       state.acl.currency = "ZED";
       state.acl.teams.forEach((t) => {
         t.name = normalizeTeamName(t.id, t.name);
-        if (wasOldCurrency) {
-          const hadPaidBuys = (t.squad || []).some((p) => (p.price || 0) > 0);
-          if (!hadPaidBuys) {
-            t.budget = INITIAL_PURSE_CR;
-          } else {
-            // Scale legacy 100M Dinar remaining purse -> 1000 Cr ZED cleanly
-            t.budget = Math.min(INITIAL_PURSE_CR, roundZed((Number(t.budget) || 0) * 10));
-            (t.squad || []).forEach((p) => {
-              if ((p.price || 0) > 0) p.price = roundZed(p.price * 10);
-            });
-          }
+        const hadPaidBuys = (t.squad || []).some((p) => (p.price || 0) > 0);
+        if (!hadPaidBuys) {
+          t.budget = INITIAL_PURSE_CR;
+        } else if (was1000Zed) {
+          // Halve v1.01.27 (1000 Cr ZED) purse & prices -> 500 Cr ZED cleanly
+          t.budget = Math.min(INITIAL_PURSE_CR, roundZed((Number(t.budget) || 0) * 0.5));
+          (t.squad || []).forEach((p) => {
+            if ((p.price || 0) > 0) p.price = roundZed(p.price * 0.5);
+          });
+        } else if (wasOldCurrency) {
+          // Scale legacy 100M Dinar -> 500 Cr ZED cleanly
+          t.budget = Math.min(INITIAL_PURSE_CR, roundZed((Number(t.budget) || 0) * 5));
+          (t.squad || []).forEach((p) => {
+            if ((p.price || 0) > 0) p.price = roundZed(p.price * 5);
+          });
+        } else if (t.budget > INITIAL_PURSE_CR) {
+          t.budget = INITIAL_PURSE_CR;
         }
       });
       state.acl.teams = orderTeamsCanonical(state.acl.teams);
@@ -410,8 +418,8 @@ window.AbristanHQ = window.AbristanHQ || {};
         state.acl.auctionPool = [...alreadyDone, ...freshRem];
         if (!state.acl.auctionPool[state.acl.auctionIdx]) state.acl.auctionIdx = alreadyDone.length;
         resetLot(state.acl);
-      } else if (wasOldCurrency) {
-        // Re-tier remaining auction players to 5 Cr / 1 Cr / 50 Lakh ZED
+      } else if (wasOldCurrency || was1000Zed) {
+        // Re-tier remaining auction players to half prices: 2.5 Cr / 50 Lakh / 25 Lakh ZED
         state.acl.auctionPool.slice(state.acl.auctionIdx || 0).forEach((p) => {
           const star = Math.max(p.batSkill || 65, p.bowlSkill || 40);
           const isAca = (p.poolOrder === 6);
@@ -434,31 +442,41 @@ window.AbristanHQ = window.AbristanHQ || {};
     const b = Number(curBid) || 0;
     if (b < 1) return 0.25;   // +25 Lakh ZED
     if (b < 5) return 0.5;    // +50 Lakh ZED
-    if (b < 20) return 1;     // +1 Cr ZED
-    if (b < 50) return 2;     // +2 Cr ZED
-    return 5;                 // +5 Cr ZED
+    if (b < 15) return 1;     // +1 Cr ZED
+    if (b < 35) return 2;     // +2 Cr ZED
+    return 3;                 // +3 Cr ZED
+  }
+
+  function maxSafeBidForTeam(team) {
+    const slotsLeft = Math.max(1, MAX_SQUAD - (team.squad ? team.squad.length : 0));
+    const reserveNeeded = Math.max(0, (slotsLeft - 1) * 0.25); // 25 Lakh ZED reserved per remaining slot
+    return Math.max(0, roundZed((Number(team.budget) || 0) - reserveNeeded));
   }
 
   function aiMaxValuation(team, player) {
     if (team.squad.length >= MAX_SQUAD) return 0;
     if (player.countryCode && player.countryCode !== "ABR" && countOverseas(team) >= MAX_OVERSEAS) return 0;
-    const slotsLeft = Math.max(1, 11 - team.squad.length);
-    const reserveNeeded = Math.max(0, (slotsLeft - 1) * 1.5);
-    const maxSpend = Math.max(0, roundZed(team.budget - reserveNeeded));
+    const slotsLeft = Math.max(1, MAX_SQUAD - team.squad.length);
+    const maxSpend = maxSafeBidForTeam(team);
+    if (maxSpend < player.basePrice) return 0;
+
     const star = Math.max(player.batSkill || 65, player.bowlSkill || 35);
     const roleLower = (player.role || "").toLowerCase();
     const sameRoleCount = team.squad.filter((p) => (p.role || "").toLowerCase().includes(roleLower.slice(0, 4))).length;
-    const needBonus = sameRoleCount === 0 ? 14 : sameRoleCount <= 2 ? 6 : -8;
+    const needBonus = sameRoleCount === 0 ? 4 : sameRoleCount <= 3 ? 1.5 : -3;
 
+    // Half-priced realistic valuation so all 6 teams easily buy 25 players within 500 Cr ZED & save purse!
     let ideal;
-    if (star >= 92) ideal = 88 + Math.floor(Math.random() * 48);      // 88–136 Cr ZED
-    else if (star >= 88) ideal = 48 + Math.floor(Math.random() * 42); // 48–90 Cr ZED
-    else if (star >= 84) ideal = 20 + Math.floor(Math.random() * 24); // 20–44 Cr ZED
-    else if (star >= 80) ideal = 8 + Math.floor(Math.random() * 14);  // 8–22 Cr ZED
-    else if (star >= 75) ideal = 2 + Math.floor(Math.random() * 7);   // 2–9 Cr ZED
-    else ideal = 0.5 + (Math.floor(Math.random() * 6) * 0.5);         // 50L–3.5 Cr ZED
+    if (star >= 92) ideal = 28 + Math.floor(Math.random() * 17);       // 28–44 Cr ZED
+    else if (star >= 88) ideal = 16 + Math.floor(Math.random() * 13);  // 16–28 Cr ZED
+    else if (star >= 84) ideal = 8 + Math.floor(Math.random() * 9);    // 8–16 Cr ZED
+    else if (star >= 80) ideal = 3.5 + (Math.floor(Math.random() * 11) * 0.5); // 3.5–8.5 Cr ZED
+    else if (star >= 75) ideal = 1 + (Math.floor(Math.random() * 6) * 0.5);    // 1–3.5 Cr ZED
+    else ideal = 0.25 + (Math.floor(Math.random() * 6) * 0.25);                // 25L–1.5 Cr ZED
 
-    return Math.min(maxSpend, Math.max(player.basePrice, roundZed(ideal + needBonus)));
+    const paceCap = Math.max(player.basePrice, roundZed((team.budget / slotsLeft) * 2.2));
+    const hardCap = 55; // Never cross 55 Cr ZED on a single player
+    return Math.min(maxSpend, hardCap, paceCap, Math.max(player.basePrice, roundZed(ideal + needBonus)));
   }
 
   function finalizeCurrentLot(acl, silentCheer) {
@@ -485,11 +503,11 @@ window.AbristanHQ = window.AbristanHQ || {};
           teamId: winTeam.id,
           teamName: winTeam.name,
           price: finalPrice,
-          isMega: finalPrice >= 40,
+          isMega: finalPrice >= 20,
           ts: Date.now()
         };
         if (!silentCheer) {
-          playSoldCheers(finalPrice >= 40);
+          playSoldCheers(finalPrice >= 20);
           triggerVisualCheerBurst();
         }
         acl.auctionIdx++;
@@ -506,7 +524,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   function resetLot(acl) {
     const nextP = acl.auctionPool[acl.auctionIdx];
-    acl.currentBid = nextP ? roundZed(nextP.basePrice) : 1;
+    acl.currentBid = nextP ? roundZed(nextP.basePrice) : 0.25;
     acl.highestBidderId = null;
     acl.hammerStage = 0;
     acl.userPassedLot = false;
@@ -669,17 +687,21 @@ window.AbristanHQ = window.AbristanHQ || {};
       const userOS = countOverseas(userTeam);
       const osFull = isCurOS && userOS >= MAX_OVERSEAS;
       const sqFull = userTeam.squad.length >= MAX_SQUAD;
-      const bidDisabled = !curP || userTeam.budget < nextStep || acl.highestBidderId === userTeam.id || osFull || sqFull;
+      const userMaxSafe = maxSafeBidForTeam(userTeam);
+      const reserveBlocked = !!(curP && userTeam.budget >= nextStep && userMaxSafe < nextStep);
+      const bidDisabled = !curP || userMaxSafe < nextStep || acl.highestBidderId === userTeam.id || osFull || sqFull;
       const bidBtnLabel = osFull
         ? ("Overseas Limit Full (" + MAX_OVERSEAS + "/" + MAX_OVERSEAS + ")")
         : sqFull
         ? ("Squad Full (" + MAX_SQUAD + "/" + MAX_SQUAD + ")")
+        : reserveBlocked
+        ? ("Max Safe Bid: " + formatZed(userMaxSafe) + " (25-Slot Reserve)")
         : ("Bid " + formatZed(nextStep) + " (" + userTeam.name + ")");
 
       // Currency & Rules Info Ribbon
       const zedBannerHtml = '<div class="acl-zed-bar">'
-        + '<div><b class="gold">CURRENCY: ZED</b> <span class="muted">· <b>100 ZED = ₹50 INR</b> · Purse: <b class="green">1000 Cr ZED</b> (₹500 Cr)</span>'
-        + '<div class="muted" style="font-size:0.65rem;margin-top:2px;">Base Price: <b class="gold">High 5 Cr ZED</b> (₹2.5 Cr) · <b class="blue">Medium 1 Cr ZED</b> (₹50L) · <b>Lower 50 Lakh ZED</b> (₹25L)</div></div>'
+        + '<div><b class="gold">CURRENCY: ZED</b> <span class="muted">· <b>100 ZED = ₹50 INR</b> · Purse: <b class="green">500 Cr ZED</b> (₹250 Cr) · Squad: <b>25 Players</b></span>'
+        + '<div class="muted" style="font-size:0.65rem;margin-top:2px;">Half Base Prices: <b class="gold">High 2.5 Cr ZED</b> (₹1.25 Cr) · <b class="blue">Medium 50 Lakh ZED</b> (₹25L) · <b>Lower 25 Lakh ZED</b> (₹12.5L)</div></div>'
         + '<button class="btn btn-sm ' + (cheersSoundOn ? "btn-green" : "") + '" id="btnAclToggleCheers" type="button">' + (cheersSoundOn ? "🔊 Cheers: ON" : "🔇 Cheers: OFF") + '</button>'
         + '</div>';
 
@@ -725,7 +747,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         + '<span>Step 1: Manual ABRISTAN Player Distribution (' + unassignedAbr.length + ' Unassigned)</span>'
         + '<div style="display:flex;gap:5px;flex-wrap:wrap;">'
         + '<button class="btn btn-gold btn-sm" id="btnAclAutoDistAbr" type="button"' + (unassignedAbr.length ? "" : " disabled") + '>Auto Equal Split (3/Team)</button>'
-        + '<button class="btn btn-danger btn-sm" id="btnAclRestartAuction" type="button" title="Reset squads & start 1000 Cr ZED Pool 1 auction fresh">Fresh Auction (1000 Cr ZED)</button>'
+        + '<button class="btn btn-danger btn-sm" id="btnAclRestartAuction" type="button" title="Reset squads & start 500 Cr ZED Pool 1 auction fresh">Fresh Auction (500 Cr ZED)</button>'
         + '</div></div>'
         + '<div class="muted" style="font-size:0.7rem;margin-bottom:8px;">6 Teams (Samayun, Abriyah, Kohistan, Al Noor, Zanooriz, Paristan) · Top 20 Countries × 15 Players = <b>300 Overseas</b> + ABR Players loaded.</div>'
         + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">'
@@ -784,7 +806,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           + '</div>'
           + '<div class="commentary-box" style="max-height:110px;margin-top:9px;text-align:left;">' + (logHtml || '<div class="muted">Pool-by-Pool ZED Auction live! Bid lagayein ya AI Counter dekhein.</div>') + '</div>'
           + '</div>'
-        : '<div class="card" style="text-align:center;padding:16px;">' + soldCheerHtml + '<b class="gold">ACL T10 Pool-by-Pool Auction Complete!</b><br/><span class="muted" style="font-size:0.78rem;">Schedule tab me jakar Home &amp; Away 30 league matches aur Playoffs khelein.</span><br/><br/><button class="btn btn-gold btn-sm" id="btnAclResetSeason" type="button">New ACL Season &amp; Fresh 1000 Cr ZED Auction</button></div>';
+        : '<div class="card" style="text-align:center;padding:16px;">' + soldCheerHtml + '<b class="gold">ACL T10 Pool-by-Pool Auction Complete!</b><br/><span class="muted" style="font-size:0.78rem;">Schedule tab me jakar Home &amp; Away 30 league matches aur Playoffs khelein.</span><br/><br/><button class="btn btn-gold btn-sm" id="btnAclResetSeason" type="button">New ACL Season &amp; Fresh 500 Cr ZED Auction</button></div>';
 
       // LIVE 6-TEAM SQUADS RIGHT INSIDE BIDDING POOL TAB
       const selSquadTeamId = acl.uiSquadViewTeam || "ALL";
@@ -874,7 +896,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           }).join("")
         + '</div></div>';
 
-      const teamsTableHtml = '<div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Team</th><th>Region</th><th>Purse (ZED)</th><th>INR Value</th><th>Squad</th><th>ABR</th><th>OS (Max 10)</th><th>Rename</th></tr></thead><tbody>'
+      const teamsTableHtml = '<div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Team</th><th>Region</th><th>Purse (ZED)</th><th>INR Value</th><th>Squad</th><th>ABR</th><th>OS (Max ' + MAX_OVERSEAS + ')</th><th>Rename</th></tr></thead><tbody>'
         + acl.teams.map((t) => {
             const os = countOverseas(t);
             const abrC = t.squad.length - os;
@@ -926,7 +948,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           state.acl.records = keepRec;
           resetLot(state.acl);
           saveState(true); rerender();
-          showToast("Fresh 1000 Cr ZED Auction reset! Top 20 Countries × 15 Players ready.");
+          showToast("Fresh 500 Cr ZED Auction reset! 25-Player Squad & Half Prices ready.");
         };
       }
 
@@ -994,8 +1016,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (curP) {
         document.getElementById("btnAclBid").onclick = () => {
           if (userTeam.squad.length >= MAX_SQUAD) return showToast("Squad full (" + MAX_SQUAD + "/" + MAX_SQUAD + ")!");
-          if (userTeam.budget < nextStep) return showToast("Purse kam hai!");
-          if (isCurOS && countOverseas(userTeam) >= MAX_OVERSEAS) return showToast("10 Overseas players limit full ho chuki hai!");
+          if (maxSafeBidForTeam(userTeam) < nextStep) return showToast("Purse/Reserve kam hai! Baaki slots ke liye 25L/slot reserve hai.");
+          if (isCurOS && countOverseas(userTeam) >= MAX_OVERSEAS) return showToast(MAX_OVERSEAS + " Overseas players limit full ho chuki hai!");
           acl.currentBid = nextStep;
           acl.highestBidderId = userTeam.id;
           acl.hammerStage = 0;
@@ -1066,7 +1088,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           state.acl.records = keepRec;
           resetLot(state.acl);
           saveState(true); rerender();
-          showToast("New 6-Team ACL T10 Season & Fresh 1000 Cr ZED Auction started!");
+          showToast("New 6-Team ACL T10 Season & Fresh 500 Cr ZED Auction started!");
         };
       }
       bindRenameButtons(container, acl, saveState, showToast, rerender);
@@ -1187,9 +1209,9 @@ window.AbristanHQ = window.AbristanHQ || {};
       container.innerHTML = '<div class="table-wrap"><table><thead><tr><th>#</th><th>Team</th><th>Region</th><th>P</th><th>W</th><th>L</th><th>Pts</th><th>NRR</th><th>Rename</th></tr></thead><tbody>'
         + sorted.map((t, i) => '<tr class="' + (i < 4 ? "qual-row" : "") + (t.id === acl.userTeamId ? " host-row" : "") + '"><td><b>#' + (i + 1) + '</b></td><td><b>' + t.name + '</b></td><td class="muted">' + t.region + '</td><td>' + t.p + '</td><td>' + t.w + '</td><td>' + t.l + '</td><td><b class="gold">' + t.pts + '</b></td><td>' + (t.nrr >= 0 ? "+" : "") + t.nrr.toFixed(2) + '</td><td><button class="btn btn-sm acl-ren-btn" data-tid="' + t.id + '" type="button">Edit</button></td></tr>').join("")
         + '</tbody></table></div>'
-        + '<div class="section-title" style="margin-top:12px;"><span>6 Franchise Squads (ABR + Overseas Max 10 · Currency: ZED)</span></div>'
+        + '<div class="section-title" style="margin-top:12px;"><span>6 Franchise Squads (25 Players Max · Overseas Max ' + MAX_OVERSEAS + ' · Currency: ZED)</span></div>'
         + '<div class="row-2">'
-        + acl.teams.map((t) => '<div class="card" style="padding:9px;margin:0;"><b class="gold">' + t.name + '</b> <span class="muted" style="font-size:0.7rem;">(' + t.region + ' · Purse ' + formatZed(t.budget, true) + ' ZED · OS ' + countOverseas(t) + '/10)</span><div class="muted" style="font-size:0.7rem;margin-top:4px;line-height:1.45;">' + (t.squad.length ? t.squad.map((p) => p.name + " [" + p.countryCode + "] (" + (p.price ? formatZed(p.price, true) : "ABR") + ")").join(" · ") : "No players bought yet") + '</div></div>').join("")
+        + acl.teams.map((t) => '<div class="card" style="padding:9px;margin:0;"><b class="gold">' + t.name + '</b> <span class="muted" style="font-size:0.7rem;">(' + t.region + ' · Purse ' + formatZed(t.budget, true) + ' ZED · Sq ' + t.squad.length + '/' + MAX_SQUAD + ' · OS ' + countOverseas(t) + '/' + MAX_OVERSEAS + ')</span><div class="muted" style="font-size:0.7rem;margin-top:4px;line-height:1.45;">' + (t.squad.length ? t.squad.map((p) => p.name + " [" + p.countryCode + "] (" + (p.price ? formatZed(p.price, true) : "ABR") + ")").join(" · ") : "No players bought yet") + '</div></div>').join("")
         + '</div>';
       bindRenameButtons(container, acl, saveState, showToast, rerender);
       return;
