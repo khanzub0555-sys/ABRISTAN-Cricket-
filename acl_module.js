@@ -3,7 +3,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const HQ = window.AbristanHQ;
-  const ACL_VER = "1.01.32";
+  const ACL_VER = "1.01.33";
   const MAX_SQUAD = 25;
   const MIN_SQUAD = 18;
   const INITIAL_PURSE_CR = 1000; // 1000 Crore ZED (= ₹500 Crore INR)
@@ -871,7 +871,47 @@ window.AbristanHQ = window.AbristanHQ || {};
       });
       i++;
     }
-    return HQ.MatchEngine.sortBattingOrder(base);
+
+    // Build a BALANCED Playing XI (at least 5-6 Genuine Bowlers/All-Rounders + 1 WK + 4-5 Batters)
+    // so AI/opponent team NEVER ends up with 10 batsmen & 1 bowler in a 25-player squad!
+    const isWK = (p) => (p.role || "").toLowerCase().includes("keep") || (p.role || "").toLowerCase().includes("wk");
+    const isAll = (p) => (p.role || "").toLowerCase().includes("all");
+    const isGenBwl = (p) => !!(p.bowlingStyle && p.bowlingStyle !== "None (Non-Bowler)");
+    const isSpecBwl = (p) => isGenBwl(p) && !isAll(p) && ((p.role || "").toLowerCase().includes("bowl") || (p.role || "").toLowerCase().includes("fast") || (p.role || "").toLowerCase().includes("spin"));
+    const isBat = (p) => !isWK(p) && !isAll(p) && !isSpecBwl(p);
+
+    const xi = [];
+    const pick = (arr, limit) => {
+      for (let k = 0; k < arr.length && limit > 0 && xi.length < 11; k++) {
+        if (!xi.includes(arr[k])) { xi.push(arr[k]); limit--; }
+      }
+    };
+
+    const wks = base.filter(isWK).sort((a, b) => (b.batSkill || 0) - (a.batSkill || 0));
+    const alls = base.filter(isAll).sort((a, b) => ((b.batSkill || 0) + (b.bowlSkill || 0)) - ((a.batSkill || 0) + (a.bowlSkill || 0)));
+    const specBwls = base.filter(isSpecBwl).sort((a, b) => (b.bowlSkill || 0) - (a.bowlSkill || 0));
+    const allBwls = base.filter(isGenBwl).sort((a, b) => (b.bowlSkill || 0) - (a.bowlSkill || 0));
+    const bats = base.filter(isBat).sort((a, b) => (b.batSkill || 0) - (a.batSkill || 0));
+
+    // Guarantee Captain is in XI if set
+    if (tm.captainId) {
+      const capP = base.find((p) => p.id === tm.captainId);
+      if (capP) xi.push(capP);
+    }
+    pick(wks, 1);
+    pick(specBwls, 4);
+    pick(alls, 2);
+    // Ensure at least 5 genuine bowlers in XI before filling batters!
+    const needBwls = Math.max(0, 5 - xi.filter(isGenBwl).length);
+    if (needBwls > 0) pick(allBwls, needBwls);
+    pick(bats, 11 - xi.length);
+    // Fill any leftover spots with best remaining players
+    const restByOvr = base.filter((p) => !xi.includes(p)).sort((a, b) => Math.max(b.batSkill || 0, b.bowlSkill || 0) - Math.max(a.batSkill || 0, a.bowlSkill || 0));
+    pick(restByOvr, 11 - xi.length);
+
+    const sortedXI = HQ.MatchEngine.sortBattingOrder(xi);
+    const bench = base.filter((p) => !sortedXI.includes(p)).sort((a, b) => Math.max(b.batSkill || 0, b.bowlSkill || 0) - Math.max(a.batSkill || 0, a.bowlSkill || 0));
+    return [...sortedXI, ...bench];
   }
 
   function buildACLMatchSquad(tm, state) {

@@ -1416,6 +1416,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + (isUserBatting
           ? "<div style=\"display:flex;gap:4px;\">"
             + "<button class=\"btn btn-gold lc-action-btn\" id=\"btnPlayNextBall\" type=\"button\" style=\"flex:1;\">PLAY BALL</button>"
+            + (!session.impactUsedA ? "<button class=\"btn btn-sm\" id=\"btnBatSubQuick\" type=\"button\" title=\"Choose Substitute\">🔄Sub</button>" : "")
             + (canDeclare ? "<button class=\"btn btn-danger btn-sm\" id=\"btnDeclareInnings\" type=\"button\" title=\"Declare Test Innings\">Decl</button>" : "")
             + "</div>"
           : "<div class=\"lc-wait-pill\">" + (isFinished ? "Innings Finished" : "Bowling Turn ->") + "</div>")
@@ -1483,6 +1484,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       + (isUserBowling
           ? "<div style=\"display:flex;gap:4px;\">"
             + "<button class=\"btn btn-gold lc-action-btn\" id=\"btnBowlNextBall\" type=\"button\" style=\"flex:1;\">BOWL</button>"
+            + (!session.impactUsedA ? "<button class=\"btn btn-sm\" id=\"btnBowlSubQuick\" type=\"button\" title=\"Choose Substitute\">🔄Sub</button>" : "")
             + "<button class=\"btn btn-sm " + (fieldSetupMode ? "btn-green" : "") + "\" id=\"btnToggleFieldSetup\" type=\"button\" title=\"Set Custom Field\">" + (fieldSetupMode ? "Fld:ON" : "Field") + "</button>"
             + "<button class=\"btn btn-primary btn-sm\" id=\"btnOpenPlanner\" type=\"button\" title=\"Over-by-Over Bowling Plan\">Plan</button></div>"
           : "<div class=\"lc-wait-pill\">" + (isFinished ? "Match Finished" : "<- Batting Turn") + "</div>")
@@ -1559,20 +1561,49 @@ window.AbristanHQ = window.AbristanHQ || {};
       : "";
 
     const plannerModalHtml = (plannerOpen && isUserBowling) ? buildPlannerModalHTML(session, inn, activeBowler) : "";
-    const canImpactSub = !isFinished && !session.impactUsedA && Array.isArray(session.impactSubsA) && session.impactSubsA.length > 0 && (session.format === "T10" || session.format === "T20I");
+
+    // Gather ALL available Bench / Substitute players for user's team (works in ACL T10, T20I, ODI, TEST & resumed matches!)
+    const xiIdsA = new Set((session.squadA || []).map((p) => p.id));
+    let availSubsA = Array.isArray(session.impactSubsA) ? session.impactSubsA.filter((p) => p && !xiIdsA.has(p.id)) : [];
+    if (!availSubsA.length && appState) {
+      let fullRoster = [];
+      if (session.aclContext && appState.acl && HQ.ACLModule && HQ.ACLModule.buildACLFullSquad) {
+        const myAclTm = (appState.acl.teams || []).find((t) => t.id === session.teamA.code);
+        if (myAclTm) fullRoster = HQ.ACLModule.buildACLFullSquad(myAclTm, appState);
+      } else if (appState.playersByCountry && appState.playersByCountry[session.teamA.code]) {
+        fullRoster = appState.playersByCountry[session.teamA.code];
+      }
+      availSubsA = fullRoster.filter((p) => p && !xiIdsA.has(p.id));
+      if (availSubsA.length) session.impactSubsA = availSubsA.map((p) => ({ ...p }));
+    }
+
+    const canImpactSub = !isFinished && !session.impactUsedA && availSubsA.length > 0;
     const impactBtnHtml = canImpactSub
-      ? "<button class=\"lc-mini-btn on\" id=\"btnOpenImpactSub\" type=\"button\" title=\"IPL Impact Player (1 Sub)\">⚡Impact</button>"
-      : (session.impactUsedA ? "<span class=\"lc-mini-btn\" style=\"opacity:0.55;\">⚡Used</span>" : "");
+      ? "<button class=\"lc-mini-btn on\" id=\"btnOpenImpactSub\" type=\"button\" title=\"Choose Match Substitute / Impact Player\">🔄Sub</button>"
+      : (session.impactUsedA ? "<span class=\"lc-mini-btn\" style=\"opacity:0.65;\" title=\"" + String(session.impactSubSummaryA || "Substitute Used").replace(/"/g, "") + "\">🔄Sub✓</span>" : "");
+
     let impactModalHtml = "";
     if (impactModalOpen && canImpactSub) {
-      const subOpts = (session.impactSubsA || []).map((p) => "<option value=\"" + p.id + "\">" + (p.fullName || p.name) + " (" + p.role + " · BAT " + (p.batSkill || 70) + "/BWL " + (p.bowlSkill || 35) + ")</option>").join("");
-      const outOpts = (session.squadA || []).map((p) => "<option value=\"" + p.id + "\">" + (p.fullName || p.name) + " (" + p.role + ")</option>").join("");
-      impactModalHtml = "<div class=\"lc-overlay-modal\"><div class=\"lc-overlay-card\" style=\"max-width:440px;\">"
-        + "<div class=\"mc-panel-head\"><span>⚡ IPL IMPACT PLAYER SUBSTITUTION (1 Per Match)</span><button class=\"btn btn-sm\" id=\"btnCloseImpactModal\" type=\"button\">Close</button></div>"
-        + "<div class=\"muted\" style=\"font-size:0.72rem;margin-bottom:8px;\">Apne 5 Impact Substitutes me se 1 player andar layein (extra batter ya bowler) aur XI se 1 player bahar karein.</div>"
-        + "<div class=\"field\"><label>Bring IN (Impact Sub)</label><select id=\"impactInSel\" style=\"width:100%;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:6px;\">" + subOpts + "</select></div>"
-        + "<div class=\"field\"><label>Replace OUT (from Playing XI)</label><select id=\"impactOutSel\" style=\"width:100%;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:6px;\">" + outOpts + "</select></div>"
-        + "<div style=\"display:flex;justify-content:flex-end;gap:8px;margin-top:8px;\"><button class=\"btn btn-gold btn-sm\" id=\"btnConfirmImpactSub\" type=\"button\">⚡ Confirm Impact Player</button></div>"
+      const subOpts = availSubsA.map((p) => {
+        const bwlTag = (p.bowlingStyle && p.bowlingStyle !== "None (Non-Bowler)") ? (" · " + p.bowlingStyle.replace("Right Arm ", "RA ").replace("Left Arm ", "LA ")) : "";
+        return "<option value=\"" + p.id + "\">" + (p.fullName || p.name) + " (" + p.role + " · BAT " + (p.batSkill || 70) + "/BWL " + (p.bowlSkill || 35) + bwlTag + ")</option>";
+      }).join("");
+      const outOpts = (session.squadA || []).map((p) => {
+        const batRec = inn.teamCode === session.teamA.code ? inn.batters.find((b) => b.id === p.id) : null;
+        const bwlRec = inn.bowlTeamCode === session.teamA.code ? inn.bowlers.find((b) => b.id === p.id) : null;
+        const stTag = batRec ? (batRec.out ? " [OUT]" : batRec.balls > 0 ? (" [" + batRec.runs + "*]") : " [Yet to Bat]")
+                    : bwlRec ? (" [" + HQ.MatchEngine.fmtOvers(bwlRec.balls) + " ov]") : "";
+        return "<option value=\"" + p.id + "\">" + (p.fullName || p.name) + " (" + p.role + ")" + stTag + "</option>";
+      }).join("");
+      const subTitle = (session.format === "T10" || session.format === "T20I")
+        ? "🔄 MATCH SUBSTITUTE / IMPACT PLAYER (" + availSubsA.length + " Bench Options)"
+        : "🔄 MATCH SUBSTITUTE SELECTOR (" + availSubsA.length + " Bench Options)";
+      impactModalHtml = "<div class=\"lc-overlay-modal\"><div class=\"lc-overlay-card\" style=\"max-width:460px;\">"
+        + "<div class=\"mc-panel-head\"><span>" + subTitle + "</span><button class=\"btn btn-sm\" id=\"btnCloseImpactModal\" type=\"button\">Close</button></div>"
+        + "<div class=\"muted\" style=\"font-size:0.72rem;margin-bottom:8px;\">Match ke dauran apni Bench se kisi bhi player (extra batter ya bowler) ko andar layein aur Playing XI ke player ko replace karein.</div>"
+        + "<div class=\"field\"><label>Bring IN (Bench Substitute)</label><select id=\"impactInSel\" style=\"width:100%;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:7px;font-size:0.76rem;\">" + subOpts + "</select></div>"
+        + "<div class=\"field\"><label>Replace OUT (Playing XI Player)</label><select id=\"impactOutSel\" style=\"width:100%;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:7px;font-size:0.76rem;\">" + outOpts + "</select></div>"
+        + "<div style=\"display:flex;justify-content:flex-end;gap:8px;margin-top:10px;\"><button class=\"btn btn-sm\" id=\"btnCancelImpactSub\" type=\"button\">Cancel</button><button class=\"btn btn-gold btn-sm\" id=\"btnConfirmImpactSub\" type=\"button\">🔄 Confirm Substitute</button></div>"
         + "</div></div>";
     }
 
@@ -2016,16 +2047,31 @@ window.AbristanHQ = window.AbristanHQ || {};
         }
       };
     }
+    const openSubModal = () => {
+      if (session.impactUsedA) return showToast("Is match ka Substitute pehle hi use ho chuka hai!");
+      if (!availSubsA.length) return showToast("Bench par koi extra substitute player nahi hai!");
+      stopAutoSimLoop();
+      impactModalOpen = true;
+      rerender();
+    };
     const btnOpenImp = document.getElementById("btnOpenImpactSub");
-    if (btnOpenImp) btnOpenImp.onclick = () => { stopAutoSimLoop(); impactModalOpen = true; rerender(); };
+    if (btnOpenImp) btnOpenImp.onclick = openSubModal;
+    const btnBatSubQ = document.getElementById("btnBatSubQuick");
+    if (btnBatSubQ) btnBatSubQ.onclick = openSubModal;
+    const btnBowlSubQ = document.getElementById("btnBowlSubQuick");
+    if (btnBowlSubQ) btnBowlSubQ.onclick = openSubModal;
+
     const btnCloseImp = document.getElementById("btnCloseImpactModal");
     if (btnCloseImp) btnCloseImp.onclick = () => { impactModalOpen = false; rerender(); };
+    const btnCancelImp = document.getElementById("btnCancelImpactSub");
+    if (btnCancelImp) btnCancelImp.onclick = () => { impactModalOpen = false; rerender(); };
     const btnConfirmImp = document.getElementById("btnConfirmImpactSub");
     if (btnConfirmImp) {
       btnConfirmImp.onclick = () => {
         const inId = document.getElementById("impactInSel").value;
         const outId = document.getElementById("impactOutSel").value;
-        const res = HQ.MatchEngine.applyImpactSub ? HQ.MatchEngine.applyImpactSub(session, session.teamA.code, outId, inId) : null;
+        const pickedObj = availSubsA.find((p) => p.id === inId) || null;
+        const res = HQ.MatchEngine.applyImpactSub ? HQ.MatchEngine.applyImpactSub(session, session.teamA.code, outId, inId, pickedObj) : null;
         impactModalOpen = false;
         if (res && res.ok) {
           playSfx("four");

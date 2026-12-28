@@ -464,10 +464,30 @@ window.AbristanHQ = window.AbristanHQ || {};
       };
     });
 
-    const genuineBowlPool = bowlSquad.filter((p) => isGenuineBowler(p));
-    const usableBowlPool = genuineBowlPool.length > 0 ? genuineBowlPool : bowlSquad.slice(0, 5);
+    const xiBowl11 = bowlSquad.slice(0, 11);
+    const genuineBowlPool = xiBowl11.filter((p) => isGenuineBowler(p));
+    const usableBowlPool = [...genuineBowlPool];
+    // Guarantee at least 5 bowling options in XI so 2-over (T10) / 4-over (T20I) / 10-over (ODI) limits NEVER force 1 bowler to bowl every over!
+    if (usableBowlPool.length < 5) {
+      const partTimers = xiBowl11
+        .filter((p) => !usableBowlPool.includes(p) && !isWicketkeeper(p))
+        .sort((a, b) => (b.bowlSkill || 30) - (a.bowlSkill || 30));
+      const extras = [...partTimers, ...xiBowl11.filter((p) => !usableBowlPool.includes(p) && !partTimers.includes(p))];
+      for (let k = 0; k < extras.length && usableBowlPool.length < 5; k++) {
+        usableBowlPool.push({
+          ...extras[k],
+          bowlingStyle: "Right Arm Fast Medium",
+          bowlSkill: Math.max(44, extras[k].bowlSkill || 44),
+          _partTime: true
+        });
+      }
+    }
     const bowlers = [...usableBowlPool]
-      .sort((a, b) => (b.bowlSkill || 40) - (a.bowlSkill || 40))
+      .sort((a, b) => {
+        const ptA = a._partTime ? 1 : 0, ptB = b._partTime ? 1 : 0;
+        if (ptA !== ptB) return ptA - ptB;
+        return (b.bowlSkill || 40) - (a.bowlSkill || 40);
+      })
       .slice(0, 11)
       .map((p) => {
         const priorW = (p.career && p.career[format]) ? (p.career[format].wickets || 0) : 0;
@@ -480,6 +500,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           skillBonus: mb.bonus,
           bowlSkill: Math.max(18, Math.min(99, (p.bowlSkill || 45) + mb.bonus)),
           bowlingStyle: p.bowlingStyle || "None (Non-Bowler)",
+          _partTime: !!p._partTime,
           bowlVariations: p.bowlVariations || {},
           varList: getBowlerVariations(p),
           balls: 0, runs: 0, wickets: 0, maidens: 0, overRuns: 0,
@@ -613,7 +634,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (bIdx < 0 || bIdx >= inn.bowlers.length) return false;
     const cap = maxOversForBowler(session.format, inn.maxOvers);
     const bw = inn.bowlers[bIdx];
-    if (!isGenuineBowler(bw)) return false;
+    if (!bw || (!isGenuineBowler(bw) && !bw._partTime)) return false;
     if (Math.floor(bw.balls / 6) >= cap) return false;
     if (bIdx === inn.lastOverBowlerIdx && inn.bowlers.length > 1) return false;
     return true;
@@ -630,15 +651,35 @@ window.AbristanHQ = window.AbristanHQ || {};
       const idx = inn.bowlers.findIndex((b) => b.id === plannedId);
       if (idx !== -1 && isBowlerEligible(session, inn, idx)) return idx;
     }
-    const primaryPool = Math.min(6, inn.bowlers.length);
-    for (let step = 0; step < primaryPool; step++) {
-      const cand = (overNum - 1 + step) % primaryPool;
-      if (isBowlerEligible(session, inn, cand)) return cand;
-    }
+
+    // Collect all eligible bowlers (strictly under cap & did not bowl previous over)
+    const eligible = [];
     for (let i = 0; i < inn.bowlers.length; i++) {
-      if (isBowlerEligible(session, inn, i)) return i;
+      if (isBowlerEligible(session, inn, i)) eligible.push(i);
     }
-    return 0;
+    if (eligible.length > 0) {
+      // Rotate cleanly: prefer genuine bowlers over part-timers, then fewest overs bowled, then top skill!
+      eligible.sort((ia, ib) => {
+        const a = inn.bowlers[ia], b = inn.bowlers[ib];
+        const ptA = a._partTime ? 1 : 0, ptB = b._partTime ? 1 : 0;
+        if (ptA !== ptB) return ptA - ptB;
+        const ovA = Math.floor(a.balls / 6), ovB = Math.floor(b.balls / 6);
+        if (ovA !== ovB) return ovA - ovB;
+        return (b.bowlSkill || 40) - (a.bowlSkill || 40);
+      });
+      return eligible[0];
+    }
+
+    // Emergency fallback if somehow all bowlers hit quota: pick anyone who didn't bowl last over with fewest balls
+    let bestFallback = 0, bestBalls = 1e9;
+    for (let i = 0; i < inn.bowlers.length; i++) {
+      if (i === inn.lastOverBowlerIdx && inn.bowlers.length > 1) continue;
+      if (inn.bowlers[i].balls < bestBalls) {
+        bestBalls = inn.bowlers[i].balls;
+        bestFallback = i;
+      }
+    }
+    return bestFallback;
   }
 
   function autoFillBowlingPlan(session) {
@@ -1641,12 +1682,13 @@ window.AbristanHQ = window.AbristanHQ || {};
     const fullBenchA = Array.isArray(benchList) ? benchList : [];
     session.squadA = xi;
     session.benchA = fullBenchA.map((p) => ({ id: p.id, fullName: p.fullName, role: p.role })); // lean!
-    session.impactSubsA = fullBenchA.slice(0, 5).map((p) => ({ ...p }));
+    session.impactSubsA = fullBenchA.map((p) => ({ ...p }));
     const fullSqB = Array.isArray(session.squadB) ? session.squadB : [];
-    session.impactSubsB = fullSqB.slice(11, 16).map((p) => ({ ...p }));
+    session.impactSubsB = fullSqB.slice(11).map((p) => ({ ...p }));
     session.squadB = fullSqB.slice(0, 11);
     session.impactUsedA = false;
     session.impactUsedB = false;
+    session.subsLog = [];
 
     const dec = session.tossDecision || "Bat";
     const tossTeam = session.tossWinnerCode === session.teamA.code ? session.teamA : session.teamB;
@@ -1801,58 +1843,80 @@ window.AbristanHQ = window.AbristanHQ || {};
     return null;
   }
 
-  function applyImpactSub(session, teamCode, outPlayerId, inPlayerId) {
+  function applyImpactSub(session, teamCode, outPlayerId, inPlayerId, fallbackSubObj) {
     if (!session || session.status !== "LIVE") return { ok: false, msg: "Match live nahi hai." };
     const isSideA = teamCode === session.teamA.code;
-    if (isSideA && session.impactUsedA) return { ok: false, msg: "Impact Player pehle hi use ho chuka hai!" };
-    if (!isSideA && session.impactUsedB) return { ok: false, msg: "Impact Player pehle hi use ho chuka hai!" };
+    if (isSideA && session.impactUsedA) return { ok: false, msg: "Substitute pehle hi use ho chuka hai!" };
+    if (!isSideA && session.impactUsedB) return { ok: false, msg: "Substitute pehle hi use ho chuka hai!" };
 
     const subs = isSideA ? (session.impactSubsA || []) : (session.impactSubsB || []);
-    const subIdx = subs.findIndex((p) => p.id === inPlayerId);
-    if (subIdx === -1) return { ok: false, msg: "Impact Sub player nahi mila." };
-    const subP = subs[subIdx];
+    let subP = subs.find((p) => p.id === inPlayerId) || fallbackSubObj || null;
+    if (!subP) return { ok: false, msg: "Substitute player bench mein nahi mila." };
+    subP = { ...subP, fullName: subP.fullName || subP.name || "Substitute" };
 
     const sq = isSideA ? session.squadA : session.squadB;
     const outSqIdx = sq.findIndex((p) => p.id === outPlayerId);
     const outName = outSqIdx !== -1 ? (sq[outSqIdx].fullName || sq[outSqIdx].name) : "Player";
     if (outSqIdx !== -1) sq[outSqIdx] = { ...subP };
 
+    // Remove chosen player from bench list so they cannot be picked twice
+    if (isSideA && Array.isArray(session.impactSubsA)) {
+      session.impactSubsA = session.impactSubsA.filter((p) => p.id !== subP.id);
+    }
+
     const inn = session.innings[session.currentInningsIdx];
     const mb = calcMentalBonus(subP);
     if (inn && inn.teamCode === teamCode) {
       let bIdx = inn.batters.findIndex((b) => b.id === outPlayerId && !b.out && b.balls === 0);
       if (bIdx === -1) bIdx = inn.batters.findIndex((b, idx) => !b.out && b.balls === 0 && idx >= inn.nextBat);
-      if (bIdx === -1) bIdx = inn.batters.length - 1;
-      inn.batters[bIdx] = {
-        id: subP.id, name: subP.fullName || subP.name,
-        baseBatSkill: subP.batSkill || 75, confidence: mb.conf, formScore: mb.fScore, form: "NORMAL",
-        skillBonus: mb.bonus, batSkill: Math.max(20, Math.min(99, (subP.batSkill || 75) + mb.bonus)),
-        battingHand: subP.battingHand === "LHB" ? "LHB" : "RHB", shotSkills: subP.shotSkills || {},
-        runs: 0, balls: 0, fours: 0, sixes: 0, out: false, howOut: "NOT OUT (IMP)",
-        priorRuns: 0, targetCareerM: null, prior50Streak: 0, prior100Streak: 0,
-        streak4s: 0, streak6s: 0, htFours: 0, s6Fours: 0, htSixes: 0, s6Sixes: 0,
-        nearCareerWarned: false, hitCareerDone: false, near50Warned: false, hit50: false, ballsTo50: 0, near100Warned: false, hit100: false, ballsTo100: 0
-      };
+      if (bIdx === -1) bIdx = inn.batters.findIndex((b) => b.id === outPlayerId && !b.out);
+      if (bIdx !== -1) {
+        inn.batters[bIdx] = {
+          id: subP.id, name: subP.fullName,
+          baseBatSkill: subP.batSkill || 75, confidence: mb.conf, formScore: mb.fScore, form: "NORMAL",
+          skillBonus: mb.bonus, batSkill: Math.max(20, Math.min(99, (subP.batSkill || 75) + mb.bonus)),
+          battingHand: subP.battingHand === "LHB" ? "LHB" : "RHB", shotSkills: subP.shotSkills || {},
+          runs: 0, balls: 0, fours: 0, sixes: 0, out: false, howOut: "NOT OUT (SUB)",
+          priorRuns: 0, targetCareerM: null, prior50Streak: 0, prior100Streak: 0,
+          streak4s: 0, streak6s: 0, htFours: 0, s6Fours: 0, htSixes: 0, s6Sixes: 0,
+          nearCareerWarned: false, hitCareerDone: false, near50Warned: false, hit50: false, ballsTo50: 0, near100Warned: false, hit100: false, ballsTo100: 0
+        };
+      }
     } else if (inn && inn.bowlTeamCode === teamCode) {
-      const newBowler = {
-        id: subP.id, name: subP.fullName || subP.name,
-        baseBowlSkill: subP.bowlSkill || 74, confidence: mb.conf, formScore: mb.fScore, form: "NORMAL",
-        skillBonus: mb.bonus, bowlSkill: Math.max(18, Math.min(99, (subP.bowlSkill || 74) + mb.bonus)),
-        bowlingStyle: isGenuineBowler(subP) ? subP.bowlingStyle : "Right Arm Fast Medium",
-        bowlVariations: subP.bowlVariations || {}, varList: getBowlerVariations(subP),
-        balls: 0, runs: 0, wickets: 0, maidens: 0, overRuns: 0,
-        streakWkts: 0, streakMaidens: 0, htWickets: 0, s6Wickets: 0, htMaidens: 0, s6Maidens: 0,
-        priorW: 0, targetWktM: null, nearWktWarned: false, hitWktDone: false, near5ferWarned: false, hit5fer: false
-      };
-      const bwIdx = inn.bowlers.findIndex((b) => b.id === outPlayerId && b.balls === 0);
-      if (bwIdx !== -1) inn.bowlers[bwIdx] = newBowler;
-      else inn.bowlers.unshift(newBowler);
+      const canBowl = isGenuineBowler(subP);
+      if (canBowl) {
+        const newBowler = {
+          id: subP.id, name: subP.fullName,
+          baseBowlSkill: subP.bowlSkill || 74, confidence: mb.conf, formScore: mb.fScore, form: "NORMAL",
+          skillBonus: mb.bonus, bowlSkill: Math.max(18, Math.min(99, (subP.bowlSkill || 74) + mb.bonus)),
+          bowlingStyle: subP.bowlingStyle, _partTime: false,
+          bowlVariations: subP.bowlVariations || {}, varList: getBowlerVariations(subP),
+          balls: 0, runs: 0, wickets: 0, maidens: 0, overRuns: 0,
+          streakWkts: 0, streakMaidens: 0, htWickets: 0, s6Wickets: 0, htMaidens: 0, s6Maidens: 0,
+          priorW: 0, targetWktM: null, nearWktWarned: false, hitWktDone: false, near5ferWarned: false, hit5fer: false
+        };
+        const bwIdx = inn.bowlers.findIndex((b, idx) => b.id === outPlayerId && b.balls === 0 && idx !== inn.activeBowlerIdx && idx !== inn.lastOverBowlerIdx);
+        if (bwIdx !== -1) inn.bowlers[bwIdx] = newBowler;
+        else inn.bowlers.push(newBowler); // Push safely — never shift activeBowlerIdx / lastOverBowlerIdx!
+      }
+      if (Array.isArray(inn.fieldersRoster)) {
+        const fIdx = inn.fieldersRoster.findIndex((f) => f.id === outPlayerId);
+        if (fIdx !== -1) inn.fieldersRoster[fIdx] = { id: subP.id, name: subP.fullName, isWK: isWicketkeeper(subP), catches: 0, runOuts: 0, wkCatches: 0, stumpings: 0 };
+      }
     }
 
-    if (isSideA) session.impactUsedA = true;
-    else session.impactUsedB = true;
+    if (isSideA) {
+      session.impactUsedA = true;
+      session.impactSubSummaryA = subP.fullName + " IN · " + outName + " OUT";
+    } else {
+      session.impactUsedB = true;
+      session.impactSubSummaryB = subP.fullName + " IN · " + outName + " OUT";
+    }
+    if (!Array.isArray(session.subsLog)) session.subsLog = [];
+    session.subsLog.push({ teamCode, inName: subP.fullName, outName, overs: inn ? inn.oversText : "0.0" });
 
-    const msg = "[IMPACT PLAYER ⚡] " + (subP.fullName || subP.name) + " replaces " + outName + "!";
+    const label = (session.format === "T10" || session.format === "T20I") ? "IMPACT SUB ⚡" : "SUBSTITUTE 🔄";
+    const msg = "[" + label + "] " + subP.fullName + " replaces " + outName + "!";
     if (inn) inn.commentary.unshift({ type: "milestone-hit", text: msg });
     return { ok: true, msg };
   }
