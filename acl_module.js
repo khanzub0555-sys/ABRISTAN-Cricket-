@@ -3,7 +3,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const HQ = window.AbristanHQ;
-  const ACL_VER = "1.01.31";
+  const ACL_VER = "1.01.32";
   const MAX_SQUAD = 25;
   const MIN_SQUAD = 18;
   const INITIAL_PURSE_CR = 1000; // 1000 Crore ZED (= ₹500 Crore INR)
@@ -189,6 +189,74 @@ window.AbristanHQ = window.AbristanHQ || {};
     });
   }
 
+
+  function getCoachRolesCatalog() {
+    if (HQ.ContractsModule && Array.isArray(HQ.ContractsModule.COACH_ROLES)) {
+      return HQ.ContractsModule.COACH_ROLES;
+    }
+    return [];
+  }
+
+  function ensureTeamLeadershipAndStaff(team, teamIdx, seasonNum) {
+    if (!team) return;
+    const yr = Number(seasonNum) || 1;
+    if (!team.staff || typeof team.staff !== "object") team.staff = {};
+    const roles = getCoachRolesCatalog();
+    roles.forEach((role, rIdx) => {
+      if (!team.staff[role.key]) {
+        const pickIdx = (teamIdx + rIdx) % role.candidates.length;
+        if (HQ.ContractsModule && HQ.ContractsModule.makeStaffRecord) {
+          team.staff[role.key] = HQ.ContractsModule.makeStaffRecord(role, pickIdx, yr);
+        } else {
+          const cand = role.candidates[pickIdx] || role.candidates[0];
+          team.staff[role.key] = {
+            roleKey: role.key, roleTitle: role.title, name: cand.name, country: cand.country || "INT",
+            tier: cand.tier, rating: cand.rating, spec: cand.spec, salaryCr: cand.salaryCr,
+            startSeason: yr, endSeason: yr, durationYears: 1, status: "ACTIVE"
+          };
+        }
+      }
+    });
+    // Validate Captain & Vice-Captain IDs against current squad
+    const sq = Array.isArray(team.squad) ? team.squad : [];
+    if (team.captainId && !sq.some((p) => p.id === team.captainId)) team.captainId = null;
+    if (team.viceCaptainId && !sq.some((p) => p.id === team.viceCaptainId)) team.viceCaptainId = null;
+    if (team.captainId && team.viceCaptainId && team.captainId === team.viceCaptainId) team.viceCaptainId = null;
+    if (!team.captainId && sq.length >= 1) {
+      const best = [...sq].sort((a, b) => Math.max(b.batSkill || 0, b.bowlSkill || 0) - Math.max(a.batSkill || 0, a.bowlSkill || 0));
+      team.captainId = best[0].id;
+    }
+    if (!team.viceCaptainId && sq.length >= 2) {
+      const best2 = [...sq].filter((p) => p.id !== team.captainId).sort((a, b) => Math.max(b.batSkill || 0, b.bowlSkill || 0) - Math.max(a.batSkill || 0, a.bowlSkill || 0));
+      if (best2[0]) team.viceCaptainId = best2[0].id;
+    }
+  }
+
+  function setTeamCaptain(acl, teamId, playerId) {
+    const tm = (acl.teams || []).find((x) => x.id === teamId);
+    if (!tm || !(tm.squad || []).some((p) => p.id === playerId)) return false;
+    tm.captainId = playerId;
+    if (tm.viceCaptainId === playerId) tm.viceCaptainId = null;
+    return true;
+  }
+
+  function setTeamViceCaptain(acl, teamId, playerId) {
+    const tm = (acl.teams || []).find((x) => x.id === teamId);
+    if (!tm || !(tm.squad || []).some((p) => p.id === playerId)) return false;
+    tm.viceCaptainId = playerId;
+    if (tm.captainId === playerId) tm.captainId = null;
+    return true;
+  }
+
+  function renameAclTeamStaff(acl, teamId, roleKey, newName) {
+    const clean = String(newName || "").trim();
+    if (!clean) return false;
+    const tm = (acl.teams || []).find((x) => x.id === teamId);
+    if (!tm || !tm.staff || !tm.staff[roleKey]) return false;
+    tm.staff[roleKey].name = clean;
+    return true;
+  }
+
   function makeSixTeamACL(teams, stadiums, seasonNum) {
     const sNum = Math.max(1, Number(seasonNum) || 1);
     const isSeason1 = sNum === 1;
@@ -209,9 +277,13 @@ window.AbristanHQ = window.AbristanHQ || {};
         rating: (src && src.rating) || base.rating,
         rtmLeft: isSeason1 ? 0 : INITIAL_RTM_CARDS,
         prevSquadIds: (!isSeason1 && src && Array.isArray(src.prevSquadIds)) ? [...src.prevSquadIds] : [],
+        captainId: null,
+        viceCaptainId: null,
+        staff: (src && src.staff) ? JSON.parse(JSON.stringify(src.staff)) : {},
         squad: []
       };
     });
+    cleanTeams.forEach((tm, idx) => ensureTeamLeadershipAndStaff(tm, idx, sNum));
 
     const abrVenues = (stadiums || []).filter((s) => s.countryCode === "ABR");
     const fallbackV = abrVenues[0] ? abrVenues[0].id : "ST_SAM_01";
@@ -595,6 +667,8 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (!state.acl.uiSquadViewTeam) state.acl.uiSquadViewTeam = state.acl.userTeamId || "ACL1";
     if (!state.acl.uiPoolFilter) state.acl.uiPoolFilter = "ALL";
     if (!state.acl.uiCountryFilter) state.acl.uiCountryFilter = "ALL";
+    if (!state.acl.uiStaffViewTeam) state.acl.uiStaffViewTeam = state.acl.userTeamId || "ACL1";
+    (state.acl.teams || []).forEach((tm, idx) => ensureTeamLeadershipAndStaff(tm, idx, state.acl.seasonNumber || 1));
     getCurrentLot(state.acl);
   }
 
@@ -779,7 +853,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       id: p.id, fullName: p.name, countryCode: p.countryCode || "ABR", role: p.role,
       battingHand: p.battingHand || "RHB",
       bowlingStyle: p.bowlingStyle || "None (Non-Bowler)",
-      batSkill: p.batSkill || 72, bowlSkill: p.bowlSkill || 45, age: p.age || 24, career: {}
+      batSkill: p.batSkill || 72, bowlSkill: p.bowlSkill || 45, age: p.age || 24,
+      isCaptain: tm.captainId === p.id, isVC: tm.viceCaptainId === p.id, career: {}
     }));
     let i = base.length + 1;
     while (base.length < 16) {
@@ -1376,11 +1451,15 @@ window.AbristanHQ = window.AbristanHQ || {};
                   + '<b class="gold" style="font-size:0.8rem;">' + t.name + (t.id === acl.userTeamId ? ' (YOU)' : '') + '</b>'
                   + '<span style="font-size:0.65rem;"><b class="green">' + formatZed(t.budget, true) + '</b> · <b>' + t.squad.length + '/25</b> · ABR:' + abrC + ' OS:' + os + '</span>'
                   + '</div>'
+                  + '<div class="muted" style="font-size:0.62rem;margin-bottom:4px;">👑 Mentor: <b style="color:#fef08a;">' + ((t.staff && t.staff.mentor) ? t.staff.mentor.name : "-") + '</b> · 🎯 HC: <b>' + ((t.staff && t.staff.headCoach) ? t.staff.headCoach.name : "-") + '</b></div>'
                   + '<div style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;">'
                   + (t.squad.length
-                      ? t.squad.map((p, idx) => '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.69rem;background:rgba(255,255,255,0.03);padding:3px 6px;border-radius:5px;">'
-                          + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="muted">' + (idx + 1) + '.</span> <b>' + (p.retained ? "★" : p.viaRtm ? "⚡" : "") + p.name + '</b> <span class="muted">[' + p.countryCode + ' · ' + p.role.split(" ")[0] + ']</span></span>'
-                          + '<span class="gold" style="font-weight:700;flex-shrink:0;">' + (p.price ? formatZed(p.price, true) : "ABR") + '</span></div>').join("")
+                      ? t.squad.map((p, idx) => {
+                          const cTag = t.captainId === p.id ? ' <span class="gold">[C]</span>' : (t.viceCaptainId === p.id ? ' <span class="blue">[VC]</span>' : '');
+                          return '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.69rem;background:rgba(255,255,255,0.03);padding:3px 6px;border-radius:5px;">'
+                            + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="muted">' + (idx + 1) + '.</span> <b>' + (p.retained ? "★" : p.viaRtm ? "⚡" : "") + p.name + '</b>' + cTag + ' <span class="muted">[' + p.countryCode + ' · ' + p.role.split(" ")[0] + ']</span></span>'
+                            + '<span class="gold" style="font-weight:700;flex-shrink:0;">' + (p.price ? formatZed(p.price, true) : "ABR") + '</span></div>';
+                        }).join("")
                       : '<div class="muted" style="font-size:0.68rem;">Abhi koi player buy nahi hua.</div>')
                   + '</div></div>';
               }).join("")
@@ -1727,6 +1806,136 @@ window.AbristanHQ = window.AbristanHQ || {};
       return;
     }
 
+
+    // ==================== TAB: ACL SQUAD CAPTAIN / VICE-CAPTAIN, MENTOR & 8 LEGENDARY STAFF ====================
+    if (state.activeACLSubTab === "STAFF") {
+      const selTid = acl.uiStaffViewTeam || acl.userTeamId || "ACL1";
+      const tm = acl.teams.find((x) => x.id === selTid) || acl.teams[0];
+      const tmIdx = Math.max(0, acl.teams.indexOf(tm));
+      const sNum = acl.seasonNumber || 1;
+      ensureTeamLeadershipAndStaff(tm, tmIdx, sNum);
+
+      const capObj = (tm.squad || []).find((p) => p.id === tm.captainId) || null;
+      const vcObj  = (tm.squad || []).find((p) => p.id === tm.viceCaptainId) || null;
+      const roles = getCoachRolesCatalog();
+
+      const teamOpts = acl.teams.map((t) => '<option value="' + t.id + '"' + (t.id === tm.id ? " selected" : "") + '>' + t.name + (t.id === acl.userTeamId ? " (YOUR TEAM)" : "") + ' (' + t.squad.length + '/25)</option>').join("");
+      const sqOpts = (selPid) => '<option value="">-- Select Player --</option>'
+        + (tm.squad || []).map((p) => '<option value="' + p.id + '"' + (p.id === selPid ? " selected" : "") + '>' + p.name + ' [' + p.countryCode + ' · ' + p.role + ']</option>').join("");
+
+      const leadershipCard = '<div class="card" style="padding:11px;margin-bottom:10px;border-color:rgba(234,179,8,0.5);">'
+        + '<div class="section-title" style="margin-bottom:8px;">'
+        + '<span>ACL Franchise Captain, Vice-Captain, Mentor &amp; Staff</span>'
+        + '<select id="aclStaffTeamSel" style="background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:5px 9px;font-size:0.74rem;">' + teamOpts + '</select>'
+        + '</div>'
+        + '<div class="row-2" style="margin-bottom:10px;">'
+        + '<div class="field" style="margin:0;"><label>⭐ Captain [C] — ' + tm.name + '</label>'
+        + '<select id="aclCaptainSel" style="width:100%;background:#050e1c;color:#facc15;font-weight:800;border:1px solid rgba(234,179,8,0.5);border-radius:7px;padding:6px;">' + sqOpts(tm.captainId) + '</select></div>'
+        + '<div class="field" style="margin:0;"><label>🔷 Vice-Captain [VC] — ' + tm.name + '</label>'
+        + '<select id="aclViceCaptainSel" style="width:100%;background:#050e1c;color:#93c5fd;font-weight:800;border:1px solid rgba(56,189,248,0.5);border-radius:7px;padding:6px;">' + sqOpts(tm.viceCaptainId) + '</select></div>'
+        + '</div>'
+        + '<div class="muted" style="font-size:0.71rem;margin-bottom:8px;">Active Leaders: <b class="gold">C: ' + (capObj ? capObj.name : "Not Set") + '</b> · <b class="blue">VC: ' + (vcObj ? vcObj.name : "Not Set") + '</b> · Purse Left: <b class="green">' + formatZed(tm.budget) + '</b></div>'
+        + '<div class="table-wrap" style="max-height:230px;overflow-y:auto;"><table class="sq-list-table">'
+        + '<thead><tr><th>#</th><th>Squad Player</th><th>Role</th><th>BAT/BWL</th><th>Price</th><th>Set C / VC</th></tr></thead><tbody>'
+        + ((tm.squad || []).length
+            ? tm.squad.map((p, idx) => {
+                const isC = tm.captainId === p.id;
+                const isVC = tm.viceCaptainId === p.id;
+                const fImg = HQ.Flags ? HQ.Flags.flagImgHTML(p.countryCode, 14) : "";
+                return '<tr class="' + (isC ? "host-row" : "") + '"><td>' + (idx + 1) + '</td>'
+                  + '<td>' + fImg + ' <b>' + p.name + '</b>' + (isC ? ' <span class="gold">[C]</span>' : isVC ? ' <span class="blue">[VC]</span>' : '') + '</td>'
+                  + '<td class="muted">' + p.role + '</td>'
+                  + '<td><b>' + (p.batSkill || 70) + '</b>/' + (p.bowlSkill || 35) + '</td>'
+                  + '<td class="gold">' + (p.price ? formatZed(p.price, true) : "ABR") + '</td>'
+                  + '<td><div style="display:flex;gap:4px;">'
+                  + '<button type="button" class="lc-mini-btn ' + (isC ? "on" : "") + ' acl-set-c-btn" data-pid="' + p.id + '">C</button>'
+                  + '<button type="button" class="lc-mini-btn ' + (isVC ? "on" : "") + ' acl-set-vc-btn" data-pid="' + p.id + '">VC</button>'
+                  + '</div></td></tr>';
+              }).join("")
+            : '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px;">Pehle Auction tab me is team ke liye players kharidein — phir Captain [C] aur Vice-Captain [VC] set karein!</td></tr>')
+        + '</tbody></table></div></div>';
+
+      const staffCardsHtml = '<div class="card" style="padding:11px;border-color:rgba(16,185,129,0.4);">'
+        + '<div class="section-title" style="margin-bottom:8px;">'
+        + '<span>' + tm.name + ' — Mentor, Coaching Staff &amp; Physio (8 Roles × 5 Legends · 1 Season)</span>'
+        + '<span class="ser-tba-pill">Season ' + sNum + ' (1-Year Pact)</span>'
+        + '</div>'
+        + '<div class="ach-grid">'
+        + roles.map((role) => {
+            const c = tm.staff && tm.staff[role.key];
+            const isAct = c && c.status === "ACTIVE";
+            const fImg = (c && c.country && HQ.Flags) ? HQ.Flags.flagImgHTML(c.country, 15) : "";
+            const candOpts = role.candidates.map((cand, ci) =>
+              '<option value="' + ci + '"' + (c && c.name === cand.name ? " selected" : "") + '>' + cand.name + ' [' + cand.country + '] · ' + cand.salaryCr + ' Cr</option>'
+            ).join("");
+            return '<div class="ach-card ' + (isAct ? "unlocked" : "") + '">'
+              + '<div class="ach-head"><span class="ach-cat">' + role.icon + ' ' + role.title + '</span><span class="fmt-pill-tag ' + (isAct ? "T20I" : "ODI") + '" style="font-size:0.56rem;">' + (isAct ? ("ACTIVE S" + sNum) : "VACANT") + '</span></div>'
+              + '<b style="font-size:0.84rem;display:flex;align-items:center;gap:5px;margin-top:4px;">' + fImg + ' <span>' + (c ? c.name : "Vacant") + '</span></b>'
+              + '<div class="muted" style="font-size:0.66rem;margin:2px 0 5px;">' + (c ? (c.spec + ' · Rtg <b>' + c.rating + '</b> · <b class="gold">' + c.salaryCr + ' Cr ZED</b>') : "Select a legend") + '</div>'
+              + '<div class="green" style="font-size:0.64rem;font-weight:700;margin-bottom:6px;">' + role.bonusDesc + '</div>'
+              + '<select class="acl-staff-cand-sel" data-rk="' + role.key + '" style="width:100%;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:0.68rem;margin-bottom:6px;">' + candOpts + '</select>'
+              + '<div style="display:flex;gap:5px;">'
+              + '<button type="button" class="btn btn-gold btn-sm acl-staff-sign-btn" data-rk="' + role.key + '" style="flex:1;">Assign / Switch</button>'
+              + '<button type="button" class="btn btn-sm acl-staff-ren-btn" data-rk="' + role.key + '" title="Rename">✏️</button>'
+              + '</div></div>';
+          }).join("")
+        + '</div></div>';
+
+      container.innerHTML = leadershipCard + staffCardsHtml;
+
+      document.getElementById("aclStaffTeamSel").onchange = (e) => {
+        acl.uiStaffViewTeam = e.target.value;
+        rerender();
+      };
+      document.getElementById("aclCaptainSel").onchange = (e) => {
+        if (e.target.value) setTeamCaptain(acl, tm.id, e.target.value);
+        else tm.captainId = null;
+        saveState(true); rerender();
+        showToast(tm.name + " Captain updated!");
+      };
+      document.getElementById("aclViceCaptainSel").onchange = (e) => {
+        if (e.target.value) setTeamViceCaptain(acl, tm.id, e.target.value);
+        else tm.viceCaptainId = null;
+        saveState(true); rerender();
+        showToast(tm.name + " Vice-Captain updated!");
+      };
+      container.querySelectorAll(".acl-set-c-btn").forEach((b) => {
+        b.onclick = () => { setTeamCaptain(acl, tm.id, b.dataset.pid); saveState(true); rerender(); showToast(tm.name + " Captain [C] set!"); };
+      });
+      container.querySelectorAll(".acl-set-vc-btn").forEach((b) => {
+        b.onclick = () => { setTeamViceCaptain(acl, tm.id, b.dataset.pid); saveState(true); rerender(); showToast(tm.name + " Vice-Captain [VC] set!"); };
+      });
+      container.querySelectorAll(".acl-staff-sign-btn").forEach((b) => {
+        b.onclick = () => {
+          const rk = b.dataset.rk;
+          const role = roles.find((r) => r.key === rk);
+          const sel = container.querySelector('.acl-staff-cand-sel[data-rk="' + rk + '"]');
+          const ci = Number(sel ? sel.value : 0);
+          if (role && HQ.ContractsModule && HQ.ContractsModule.makeStaffRecord) {
+            tm.staff[rk] = HQ.ContractsModule.makeStaffRecord(role, ci, sNum);
+            saveState(true); rerender();
+            showToast(tm.name + " " + role.title + ": " + tm.staff[rk].name + " appointed!");
+          }
+        };
+      });
+      container.querySelectorAll(".acl-staff-ren-btn").forEach((b) => {
+        b.onclick = () => {
+          const rk = b.dataset.rk;
+          const c = tm.staff && tm.staff[rk];
+          if (!c) return;
+          const modal = document.getElementById("renameVenueModal");
+          if (!modal) return;
+          document.getElementById("renameVenueModalTitle").textContent = "Rename " + tm.name + " " + c.roleTitle;
+          document.getElementById("renameVenueNameInput").value = c.name;
+          document.getElementById("renameVenueCityInput").value = c.spec || c.roleTitle;
+          modal.dataset.mode = "ACL_COACH_RENAME";
+          modal.dataset.targetId = tm.id + "|" + rk;
+          modal.classList.add("open");
+        };
+      });
+      return;
+    }
+
     // ==================== TAB 3: POINTS TABLE & SQUADS ====================
     if (state.activeACLSubTab === "TABLE") {
       const sorted = [...acl.table].sort((a, b) => b.pts - a.pts || b.nrr - a.nrr);
@@ -1738,7 +1947,13 @@ window.AbristanHQ = window.AbristanHQ || {};
         + '</tbody></table></div>'
         + '<div class="section-title" style="margin-top:12px;"><span>6 Franchise Squads (25 Max · Overseas Unlimited · 1000 Cr ZED)</span></div>'
         + '<div class="row-2">'
-        + acl.teams.map((t) => '<div class="card" style="padding:9px;margin:0;"><b class="gold">' + t.name + '</b> <span class="muted" style="font-size:0.7rem;">(' + t.region + ' · Purse ' + formatZed(t.budget, true) + ' ZED · Sq ' + t.squad.length + '/25 · OS ' + countOverseas(t) + ')</span><div class="muted" style="font-size:0.7rem;margin-top:4px;line-height:1.45;">' + (t.squad.length ? t.squad.map((p) => p.name + " [" + p.countryCode + "] (" + (p.price ? formatZed(p.price, true) : "ABR") + ")").join(" · ") : "No players bought yet") + '</div></div>').join("")
+        + acl.teams.map((t) => {
+            const ment = (t.staff && t.staff.mentor) ? t.staff.mentor.name : "-";
+            const hc = (t.staff && t.staff.headCoach) ? t.staff.headCoach.name : "-";
+            return '<div class="card" style="padding:9px;margin:0;"><b class="gold">' + t.name + '</b> <span class="muted" style="font-size:0.7rem;">(' + t.region + ' · Purse ' + formatZed(t.budget, true) + ' ZED · Sq ' + t.squad.length + '/25 · OS ' + countOverseas(t) + ')</span>'
+              + '<div class="muted" style="font-size:0.66rem;margin-top:2px;">👑 Mentor: <b style="color:#fef08a;">' + ment + '</b> · 🎯 Head Coach: <b>' + hc + '</b></div>'
+              + '<div class="muted" style="font-size:0.7rem;margin-top:4px;line-height:1.45;">' + (t.squad.length ? t.squad.map((p) => p.name + (t.captainId === p.id ? " [C]" : t.viceCaptainId === p.id ? " [VC]" : "") + " [" + p.countryCode + "] (" + (p.price ? formatZed(p.price, true) : "ABR") + ")").join(" · ") : "No players bought yet") + '</div></div>';
+          }).join("")
         + '</div>';
       bindRenameButtons(container, acl, saveState, showToast, rerender);
       return;
@@ -1808,6 +2023,9 @@ window.AbristanHQ = window.AbristanHQ || {};
     buildPool,
     ensureSixTeamACL,
     syncTeamRename,
+    setTeamCaptain,
+    setTeamViceCaptain,
+    renameAclTeamStaff,
     buildACLFullSquad,
     buildACLMatchSquad,
     recordACLMatchResult,

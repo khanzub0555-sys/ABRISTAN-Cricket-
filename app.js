@@ -3695,7 +3695,14 @@
     const tid = modal.dataset.targetId || renamingStadiumId;
     const n = document.getElementById("renameVenueNameInput").value.trim();
     const c = document.getElementById("renameVenueCityInput").value.trim();
-    if (mode === "COACH_RENAME" && HQ.ContractsModule && HQ.ContractsModule.renameCoach) {
+    if (mode === "ACL_COACH_RENAME" && HQ.ACLModule && HQ.ACLModule.renameAclTeamStaff) {
+      const parts = String(tid || "").split("|");
+      if (parts.length === 2 && HQ.ACLModule.renameAclTeamStaff(state.acl, parts[0], parts[1], n)) {
+        saveState(true);
+        renderACLTab();
+        showToast("ACL Staff renamed to " + n + "!");
+      }
+    } else if (mode === "COACH_RENAME" && HQ.ContractsModule && HQ.ContractsModule.renameCoach) {
       if (HQ.ContractsModule.renameCoach(state, tid, n)) {
         saveState(true);
         renderAll();

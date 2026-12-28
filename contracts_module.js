@@ -1,4 +1,4 @@
-// File: contracts_module.js (v1.01.31 — Player Central Contracts & 5 Coaching Staff 1-Year / 1-Season Agreements!)
+// File: contracts_module.js (v1.01.32 — Player Central Contracts & 8 Legendary Staff Roles x 5 Retired World Legends Each — 1-Season/1-Year Agreements!)
 window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
@@ -12,49 +12,84 @@ window.AbristanHQ = window.AbristanHQ || {};
     "U":  { label: "Uncapped / Regional",        salaryCr: 1,  color: "#a78bfa" }
   };
 
+  // 8 Staff Roles × 5 Retired Cricket Legends / Elite Specialists from Top Countries
   const COACH_ROLES = [
+    {
+      key: "mentor",
+      title: "Team Mentor",
+      icon: "👑",
+      bonusDesc: "+3% Big-Match Composure & Team Morale",
+      candidates: [
+        { name: "MS Dhoni",          country: "IND", tier: "Legend", salaryCr: 14, rating: 96, spec: "Captain Cool · Finishing & Pressure Mastery" },
+        { name: "Sachin Tendulkar",  country: "IND", tier: "Legend", salaryCr: 15, rating: 97, spec: "Master Blaster · Batting Aura & Mentorship" },
+        { name: "Ricky Ponting",     country: "AUS", tier: "Legend", salaryCr: 13, rating: 95, spec: "Aggressive Mindset & World Cup Pedigree" },
+        { name: "Imran Khan",        country: "PAK", tier: "Legend", salaryCr: 13, rating: 95, spec: "Cornered Tigers Leadership & Grit" },
+        { name: "Kumar Sangakkara",  country: "SRL", tier: "Legend", salaryCr: 12, rating: 93, spec: "Tactical Intelligence & Calm Guidance" }
+      ]
+    },
     {
       key: "headCoach",
       title: "Head Coach",
       icon: "🎯",
-      bonusDesc: "+3% Match Confidence & Team Morale",
+      bonusDesc: "+3% Match Confidence & Tactical Discipline",
       candidates: [
-        { name: "Javed Miandad Khan",    tier: "Elite",  salaryCr: 12, rating: 92, spec: "Tactics & Big-Match Composure" },
-        { name: "Tariq Mahmood (ABR)",   tier: "Senior", salaryCr: 8,  rating: 85, spec: "ABRISTAN Home Conditions Master" },
-        { name: "Stephen Fleming Style", tier: "Pro",    salaryCr: 10, rating: 89, spec: "Calm Leadership & Chase Planner" }
+        { name: "Rahul Dravid",      country: "IND", tier: "Legend", salaryCr: 13, rating: 94, spec: "The Wall · Process & All-Format Structure" },
+        { name: "Stephen Fleming",   country: "NZL", tier: "Legend", salaryCr: 13, rating: 95, spec: "IPL / T20 Franchise Mastermind" },
+        { name: "Gary Kirsten",      country: "RSA", tier: "Legend", salaryCr: 12, rating: 93, spec: "World Cup Winning Coach · Calm Planner" },
+        { name: "Andy Flower",       country: "ZIM", tier: "Legend", salaryCr: 11, rating: 92, spec: "Match-Ups, Data & Knockout Tactics" },
+        { name: "Justin Langer",     country: "AUS", tier: "Legend", salaryCr: 11, rating: 91, spec: "High Intensity & Hard-Nosed Cricket" }
       ]
     },
     {
       key: "assistantCoach",
       title: "Assistant Coach",
       icon: "📋",
-      bonusDesc: "-12% Match Fatigue & Faster Recovery",
+      bonusDesc: "-10% Match Fatigue & Gameplan Support",
       candidates: [
-        { name: "Imran Farhat (ABR)",    tier: "Senior", salaryCr: 6, rating: 84, spec: "Workload & Fitness Management" },
-        { name: "Rashid Latif Style",    tier: "Pro",    salaryCr: 7, rating: 87, spec: "Tactical Support & Wicketkeeping" },
-        { name: "Salman Butt (ABR)",     tier: "Local",  salaryCr: 4, rating: 80, spec: "Regional Pathway Coordinator" }
+        { name: "VVS Laxman",        country: "IND", tier: "Legend", salaryCr: 9,  rating: 91, spec: "NCA Pathway & Crisis Strategy" },
+        { name: "Mike Hussey",       country: "AUS", tier: "Legend", salaryCr: 10, rating: 93, spec: "Mr. Cricket · Middle-Overs & Chase Brain" },
+        { name: "Mahela Jayawardene",country: "SRL", tier: "Legend", salaryCr: 10, rating: 93, spec: "Modern T20 Matchups & Dugout Planning" },
+        { name: "Jacques Kallis",    country: "RSA", tier: "Legend", salaryCr: 11, rating: 94, spec: "Greatest All-Rounder · Bat & Bowl Balance" },
+        { name: "Brendon McCullum",  country: "NZL", tier: "Legend", salaryCr: 10, rating: 92, spec: "Fearless Attacking Intent (Bazball)" }
       ]
     },
     {
       key: "battingCoach",
       title: "Batting Coach",
       icon: "🏏",
-      bonusDesc: "+2% Batting Form Rhythm in Nets & Matches",
+      bonusDesc: "+2% Batting Form Rhythm in Matches & Nets",
       candidates: [
-        { name: "Younis Khan Style",     tier: "Elite",  salaryCr: 9, rating: 91, spec: "Middle-Overs Anchoring & Spin Play" },
-        { name: "Fawad Alam (ABR)",      tier: "Senior", salaryCr: 6, rating: 85, spec: "Powerplay & Death-Over Hitting" },
-        { name: "Vikram Rathour Style",  tier: "Pro",    salaryCr: 8, rating: 88, spec: "Technical Shot-Map Specialist" }
+        { name: "Brian Lara",        country: "WIN", tier: "Legend", salaryCr: 13, rating: 96, spec: "Prince of Trinidad · Backlift & Big Hundreds" },
+        { name: "AB de Villiers",    country: "RSA", tier: "Legend", salaryCr: 13, rating: 96, spec: "Mr. 360° · Power Hitting & Shot Innovation" },
+        { name: "Inzamam-ul-Haq",    country: "PAK", tier: "Legend", salaryCr: 10, rating: 92, spec: "Subcontinent Spin Play & Timing" },
+        { name: "Matthew Hayden",    country: "AUS", tier: "Legend", salaryCr: 11, rating: 93, spec: "Powerplay Dominance & Bounce Handling" },
+        { name: "Kevin Pietersen",   country: "ENG", tier: "Legend", salaryCr: 11, rating: 92, spec: "Switch-Hit & Counter-Attacking Flair" }
       ]
     },
     {
-      key: "bowlingCoach",
-      title: "Bowling Coach",
-      icon: "🔥",
-      bonusDesc: "+2% Bowling Control & Variation Discipline",
+      key: "fastBowlingCoach",
+      title: "Fast Bowling Coach",
+      icon: "⚡",
+      bonusDesc: "+2% Pace, Swing & Death-Over Yorkers",
       candidates: [
-        { name: "Wasim Akram Style",     tier: "Elite",  salaryCr: 10, rating: 93, spec: "Reverse Swing & Death Yorkers" },
-        { name: "Saqlain Mushtaq Style", tier: "Pro",    salaryCr: 8,  rating: 89, spec: "Spin Variations & Doosra Master" },
-        { name: "Umar Gul (ABR)",        tier: "Senior", salaryCr: 6,  rating: 84, spec: "T10/T20I Pace Control" }
+        { name: "Shoaib Akhtar",     country: "PAK", tier: "Legend", salaryCr: 12, rating: 95, spec: "Rawalpindi Express · Express Pace & Bouncers" },
+        { name: "Wasim Akram",       country: "PAK", tier: "Legend", salaryCr: 14, rating: 97, spec: "Sultan of Swing · Reverse Swing & Yorkers" },
+        { name: "Glenn McGrath",     country: "AUS", tier: "Legend", salaryCr: 13, rating: 96, spec: "Metronome · 4th-Stump Line & Seam Trap" },
+        { name: "Dale Steyn",        country: "RSA", tier: "Legend", salaryCr: 13, rating: 95, spec: "Steyn Gun · Outswing at 150 km/h" },
+        { name: "Brett Lee",         country: "AUS", tier: "Legend", salaryCr: 11, rating: 93, spec: "High-Speed Rhythm & Death Execution" }
+      ]
+    },
+    {
+      key: "spinBowlingCoach",
+      title: "Spin Bowling Coach",
+      icon: "🌀",
+      bonusDesc: "+2% Spin Turn, Flight & Variation Control",
+      candidates: [
+        { name: "Muttiah Muralitharan", country: "SRL", tier: "Legend", salaryCr: 14, rating: 97, spec: "800 Test Wkts · Doosra & Turn Master" },
+        { name: "Shane Warne",          country: "AUS", tier: "Legend", salaryCr: 14, rating: 97, spec: "King of Spin · Flipper, Drift & Mind Games" },
+        { name: "Anil Kumble",          country: "IND", tier: "Legend", salaryCr: 12, rating: 94, spec: "Jumbo · Bounce, Accuracy & Fighting Spirit" },
+        { name: "Saqlain Mushtaq",      country: "PAK", tier: "Legend", salaryCr: 11, rating: 93, spec: "Inventor of the Doosra & White-Ball Choke" },
+        { name: "Daniel Vettori",       country: "NZL", tier: "Legend", salaryCr: 10, rating: 91, spec: "Left-Arm Orthodox Control & Economy" }
       ]
     },
     {
@@ -63,14 +98,49 @@ window.AbristanHQ = window.AbristanHQ || {};
       icon: "🧤",
       bonusDesc: "Sharper Catching, Ground Saves & Direct Hits",
       candidates: [
-        { name: "Jonty Rhodes Style",    tier: "Elite",  salaryCr: 8, rating: 92, spec: "Inner-Ring Agility & Direct Hits" },
-        { name: "T. Dilip Style",        tier: "Pro",    salaryCr: 6, rating: 87, spec: "High-Catching & Slip Cordon" },
-        { name: "Kamran Akmal (ABR)",    tier: "Local",  salaryCr: 4, rating: 81, spec: "Boundary Relay & WK Drills" }
+        { name: "Jonty Rhodes",         country: "RSA", tier: "Legend", salaryCr: 11, rating: 97, spec: "Greatest Fielder · Backward Point & Run-Outs" },
+        { name: "Suresh Raina",         country: "IND", tier: "Legend", salaryCr: 9,  rating: 92, spec: "Inner-Ring Agility, Slip Catching & Energy" },
+        { name: "Paul Collingwood",     country: "ENG", tier: "Legend", salaryCr: 9,  rating: 91, spec: "Flying Catches & Tactical Fielding Angles" },
+        { name: "Andrew Symonds",       country: "AUS", tier: "Legend", salaryCr: 10, rating: 93, spec: "Rocket Arm Direct Hits & Boundary Saving" },
+        { name: "Tillakaratne Dilshan", country: "SRL", tier: "Legend", salaryCr: 8,  rating: 90, spec: "Close-In Reflexes & Safe Outfield Hands" }
+      ]
+    },
+    {
+      key: "physio",
+      title: "Team Physio",
+      icon: "🩺",
+      bonusDesc: "-18% Match Fatigue & Rapid Injury/Fitness Recovery",
+      candidates: [
+        { name: "Patrick Farhart",  country: "AUS", tier: "Elite",  salaryCr: 8, rating: 95, spec: "Ex-India & IPL Lead Physio · Workload Pro" },
+        { name: "Nitin Patel",      country: "IND", tier: "Elite",  salaryCr: 8, rating: 94, spec: "NCA Sports Science & Fast Rehab Specialist" },
+        { name: "Alex Kountouris",  country: "AUS", tier: "Elite",  salaryCr: 8, rating: 94, spec: "Cricket Australia Fast-Bowler Load Expert" },
+        { name: "Andrew Leipus",    country: "AUS", tier: "Senior", salaryCr: 7, rating: 91, spec: "Long-Tour Stamina & Recovery Architecture" },
+        { name: "Tommy Simsek",     country: "NZL", tier: "Senior", salaryCr: 7, rating: 90, spec: "High-Performance Conditioning & Mobility" }
       ]
     }
   ];
 
   let activeSub = "COACHES"; // "COACHES" | "PLAYERS"
+
+  function makeStaffRecord(role, candIdx, seasonYear) {
+    const idx = Math.max(0, Math.min((role.candidates.length - 1), Number(candIdx) || 0));
+    const cand = role.candidates[idx];
+    const yr = Number(seasonYear) || 1;
+    return {
+      roleKey: role.key,
+      roleTitle: role.title,
+      name: cand.name,
+      country: cand.country || "INT",
+      tier: cand.tier,
+      rating: cand.rating,
+      spec: cand.spec,
+      salaryCr: cand.salaryCr,
+      startSeason: yr,
+      endSeason: yr,
+      durationYears: 1,
+      status: "ACTIVE"
+    };
+  }
 
   function suggestGradeForPlayer(p, isUncapped) {
     if (isUncapped) return "U";
@@ -100,27 +170,21 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (!bc.coaches) bc.coaches = {};
     if (!bc.players) bc.players = {};
 
-    // Seed default 1-Year Agreements for all 5 Coaching Staff roles if empty
+    // Cleanly migrate legacy single 'bowlingCoach' key if present
+    if (bc.coaches.bowlingCoach && !bc.coaches.fastBowlingCoach) {
+      delete bc.coaches.bowlingCoach;
+    }
+
+    // Seed all 8 Staff Roles (Mentor, Head, Assistant, Batting, Fast Bowling, Spin Bowling, Fielding, Physio)
     COACH_ROLES.forEach((role) => {
       if (!bc.coaches[role.key]) {
-        const defC = role.candidates[0];
-        bc.coaches[role.key] = {
-          roleKey: role.key,
-          roleTitle: role.title,
-          name: defC.name,
-          tier: defC.tier,
-          rating: defC.rating,
-          spec: defC.spec,
-          salaryCr: defC.salaryCr,
-          startSeason: bc.seasonYear,
-          endSeason: bc.seasonYear, // 1 Season = 1 Year Agreement
-          durationYears: 1,
-          status: "ACTIVE"
-        };
+        bc.coaches[role.key] = makeStaffRecord(role, 0, bc.seasonYear);
+      } else if (!bc.coaches[role.key].country) {
+        const match = role.candidates.find((x) => x.name === bc.coaches[role.key].name);
+        bc.coaches[role.key].country = match ? match.country : "INT";
       }
     });
 
-    // Sync every ABRISTAN National + Uncapped Academy player into Central Contracts
     const abrNat = (state.playersByCountry && state.playersByCountry["ABR"]) || [];
     const abrAca = (state.academyPool || []).filter((ap) => !abrNat.some((np) => np.id === ap.id));
 
@@ -129,15 +193,9 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (!bc.players[p.id]) {
         const g = suggestGradeForPlayer(p, false);
         bc.players[p.id] = {
-          playerId: p.id,
-          name: p.fullName,
-          isUncapped: false,
-          grade: g,
-          salaryCr: CONTRACT_GRADES[g].salaryCr,
-          startSeason: bc.seasonYear,
-          endSeason: bc.seasonYear,
-          durationYears: 1,
-          status: "ACTIVE"
+          playerId: p.id, name: p.fullName, isUncapped: false,
+          grade: g, salaryCr: CONTRACT_GRADES[g].salaryCr,
+          startSeason: bc.seasonYear, endSeason: bc.seasonYear, durationYears: 1, status: "ACTIVE"
         };
       } else {
         bc.players[p.id].name = p.fullName;
@@ -149,15 +207,9 @@ window.AbristanHQ = window.AbristanHQ || {};
       if (!p || !p.id) return;
       if (!bc.players[p.id]) {
         bc.players[p.id] = {
-          playerId: p.id,
-          name: p.fullName,
-          isUncapped: true,
-          grade: "U",
-          salaryCr: CONTRACT_GRADES["U"].salaryCr,
-          startSeason: bc.seasonYear,
-          endSeason: bc.seasonYear,
-          durationYears: 1,
-          status: "ACTIVE"
+          playerId: p.id, name: p.fullName, isUncapped: true,
+          grade: "U", salaryCr: CONTRACT_GRADES["U"].salaryCr,
+          startSeason: bc.seasonYear, endSeason: bc.seasonYear, durationYears: 1, status: "ACTIVE"
         };
       } else {
         bc.players[p.id].name = p.fullName;
@@ -172,15 +224,18 @@ window.AbristanHQ = window.AbristanHQ || {};
     const yr = bc.seasonYear;
     const isAct = (k) => bc.coaches[k] && bc.coaches[k].status === "ACTIVE" && bc.coaches[k].endSeason >= yr;
     return {
+      mentorActive: isAct("mentor"),
       headActive: isAct("headCoach"),
       assistantActive: isAct("assistantCoach"),
       battingActive: isAct("battingCoach"),
-      bowlingActive: isAct("bowlingCoach"),
+      fastBowlingActive: isAct("fastBowlingCoach"),
+      spinBowlingActive: isAct("spinBowlingCoach"),
       fieldingActive: isAct("fieldingCoach"),
-      confBonus: isAct("headCoach") ? 3 : 0,
-      fatigueDiscountPct: isAct("assistantCoach") ? 12 : 0,
+      physioActive: isAct("physio"),
+      confBonus: (isAct("headCoach") ? 2 : 0) + (isAct("mentor") ? 2 : 0),
+      fatigueDiscountPct: (isAct("assistantCoach") ? 10 : 0) + (isAct("physio") ? 18 : 0),
       batFormBonus: isAct("battingCoach") ? 2 : 0,
-      bowlFormBonus: isAct("bowlingCoach") ? 2 : 0
+      bowlFormBonus: (isAct("fastBowlingCoach") ? 1 : 0) + (isAct("spinBowlingCoach") ? 1 : 0)
     };
   }
 
@@ -188,7 +243,8 @@ window.AbristanHQ = window.AbristanHQ || {};
     const bc = ensureContractsState(state);
     const yr = bc.seasonYear;
     let coachTotal = 0, playerTotal = 0, activeCoaches = 0, activePlayers = 0;
-    Object.values(bc.coaches).forEach((c) => {
+    COACH_ROLES.forEach((role) => {
+      const c = bc.coaches[role.key];
       if (c && c.status === "ACTIVE" && c.endSeason >= yr) {
         coachTotal += Number(c.salaryCr) || 0;
         activeCoaches++;
@@ -215,14 +271,15 @@ window.AbristanHQ = window.AbristanHQ || {};
     const bc = ensureContractsState(state);
     bc.seasonYear += 1;
     const yr = bc.seasonYear;
-    Object.values(bc.coaches).forEach((c) => {
+    COACH_ROLES.forEach((role) => {
+      const c = bc.coaches[role.key];
       if (c && c.status === "ACTIVE" && c.endSeason < yr) c.status = "EXPIRED";
     });
     Object.values(bc.players).forEach((p) => {
       if (p && p.status === "ACTIVE" && p.endSeason < yr) p.status = "EXPIRED";
     });
     if (showToast) {
-      showToast("Naya Contract Year (" + formatSeasonRange(yr) + ") shuru! Expired Coaches & Players ke 1-Year Agreements renew karein.");
+      showToast("Naya Contract Year (" + formatSeasonRange(yr) + ") shuru! Expired Staff & Players ke 1-Year Agreements renew karein.");
     }
   }
 
@@ -231,7 +288,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const bc = ensureContractsState(state);
     const yr = bc.seasonYear;
     const pay = computeAnnualPayroll(state);
-    const inrGrand = Number((pay.grandTotal * 0.5).toFixed(1)); // 100 ZED = 50 INR
+    const inrGrand = Number((pay.grandTotal * 0.5).toFixed(1));
     const rerender = () => render({ container, state, saveState, showToast, renderAll });
 
     const chargeFund = (label, costCr) => {
@@ -245,58 +302,57 @@ window.AbristanHQ = window.AbristanHQ || {};
     };
 
     const headHtml = '<div class="section-title" style="margin-bottom:8px;">'
-      + '<span>Board Central Contracts &amp; Coaching Staff (1-Season / 1-Year Agreements)</span>'
+      + '<span>Board Central Contracts &amp; Legendary Coaching Staff (8 Roles × 5 Legends · 1-Year Pact)</span>'
       + '<div style="display:flex;gap:5px;flex-wrap:wrap;">'
       + '<span class="ser-tba-pill">' + formatSeasonRange(yr) + '</span>'
       + '<button class="btn btn-gold btn-sm" id="btnContractNextYear" type="button">Next Season Year →</button>'
       + '</div></div>'
       + '<div class="kpi-grid" style="margin-bottom:10px;">'
-      + '<div class="kpi-box"><div class="k-label">Coaches Signed</div><div class="k-val green">' + pay.activeCoaches + ' / 5</div><div class="k-sub">' + pay.coachTotal + ' Cr ZED/yr</div></div>'
+      + '<div class="kpi-box"><div class="k-label">Staff Signed</div><div class="k-val green">' + pay.activeCoaches + ' / ' + COACH_ROLES.length + '</div><div class="k-sub">' + pay.coachTotal + ' Cr ZED/yr</div></div>'
       + '<div class="kpi-box"><div class="k-label">Players Contracted</div><div class="k-val gold">' + pay.activePlayers + '</div><div class="k-sub">' + pay.playerTotal + ' Cr ZED/yr</div></div>'
       + '<div class="kpi-box"><div class="k-label">Total Annual Payroll</div><div class="k-val blue">' + pay.grandTotal + ' Cr ZED</div><div class="k-sub">≈ ₹' + inrGrand + ' Cr INR</div></div>'
-      + '<div class="kpi-box"><div class="k-label">Agreement Term</div><div class="k-val">1 Season</div><div class="k-sub">1 Year Auto-Track</div></div>'
+      + '<div class="kpi-box"><div class="k-label">Physio &amp; Staff Boost</div><div class="k-val green">-' + getActiveStaffBonuses(state).fatigueDiscountPct + '% Fat</div><div class="k-sub">+' + getActiveStaffBonuses(state).confBonus + '% Conf</div></div>'
       + '</div>'
       + '<div class="pill-row" id="contractSubPills" style="margin-bottom:10px;">'
-      + '<button class="pill ' + (activeSub === "COACHES" ? "active" : "") + '" data-cs="COACHES" type="button">1. Coaching Staff Agreements (5 Roles)</button>'
+      + '<button class="pill ' + (activeSub === "COACHES" ? "active" : "") + '" data-cs="COACHES" type="button">1. Mentor, Coaches &amp; Physio (8 Roles × 5 Legends)</button>'
       + '<button class="pill ' + (activeSub === "PLAYERS" ? "active" : "") + '" data-cs="PLAYERS" type="button">2. Player Central Contracts (' + Object.keys(bc.players).length + ')</button>'
       + '</div>';
 
     let bodyHtml = "";
 
-    // ==================== SUB 1: 5 COACHING STAFF 1-YEAR AGREEMENTS ====================
     if (activeSub === "COACHES") {
       bodyHtml = '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">'
-        + '<span class="muted" style="font-size:0.71rem;">Har coach (Head, Assistant, Batting, Bowling, Fielding) ka <b>1 Season / 1 Year</b> official agreement hai — active coaches match aur training me real boost dete hain!</span>'
-        + '<button class="btn btn-primary btn-sm" id="btnRenewAllCoaches" type="button">Renew All 5 Coaches (1 Yr)</button>'
+        + '<span class="muted" style="font-size:0.71rem;">Har staff role (Mentor, Head, Assistant, Batting, <b>Fast Bowling</b>, <b>Spin Bowling</b>, Fielding, <b>Physio</b>) me <b>5 Retired World Legends / Specialists</b> ke options hain (1-Season / 1-Year Agreement).</span>'
+        + '<button class="btn btn-primary btn-sm" id="btnRenewAllCoaches" type="button">Renew All 8 Staff (1 Yr)</button>'
         + '</div>'
         + '<div class="ach-grid">'
         + COACH_ROLES.map((role) => {
             const c = bc.coaches[role.key];
             const isAct = c && c.status === "ACTIVE" && c.endSeason >= yr;
             const statusBadge = isAct
-              ? '<span class="fmt-pill-tag T20I" style="font-size:0.6rem;">ACTIVE · S' + c.endSeason + ' (1 YR)</span>'
-              : '<span class="fmt-pill-tag" style="background:rgba(239,68,68,0.25);color:#fca5a5;font-size:0.6rem;">EXPIRED / VACANT</span>';
+              ? '<span class="fmt-pill-tag T20I" style="font-size:0.58rem;">ACTIVE · S' + c.endSeason + ' (1 YR)</span>'
+              : '<span class="fmt-pill-tag" style="background:rgba(239,68,68,0.25);color:#fca5a5;font-size:0.58rem;">EXPIRED / VACANT</span>';
+            const fImg = (c && c.country && HQ.Flags) ? HQ.Flags.flagImgHTML(c.country, 15) : "";
             const candOpts = role.candidates.map((cand, ci) =>
-              '<option value="' + ci + '"' + (c && c.name === cand.name ? " selected" : "") + '>' + cand.name + ' (' + cand.tier + ' · ' + cand.salaryCr + ' Cr ZED/yr)</option>'
+              '<option value="' + ci + '"' + (c && c.name === cand.name ? " selected" : "") + '>' + cand.name + ' [' + cand.country + '] · ' + cand.salaryCr + ' Cr ZED/yr</option>'
             ).join("");
             return '<div class="ach-card ' + (isAct ? "unlocked" : "") + '">'
               + '<div class="ach-head"><span class="ach-cat">' + role.icon + ' ' + role.title + '</span>' + statusBadge + '</div>'
-              + '<b style="font-size:0.86rem;display:block;margin-top:4px;">' + (c ? c.name : "Vacant") + '</b>'
-              + '<div class="muted" style="font-size:0.68rem;margin:2px 0 6px;">' + (c ? (c.spec + ' · Rating <b>' + c.rating + '</b> · Fee: <b class="gold">' + c.salaryCr + ' Cr ZED/yr</b> (₹' + (c.salaryCr * 0.5) + ' Cr)') : "No coach signed") + '</div>'
-              + '<div class="green" style="font-size:0.66rem;font-weight:700;margin-bottom:7px;">Boost: ' + role.bonusDesc + '</div>'
+              + '<b style="font-size:0.85rem;display:flex;align-items:center;gap:5px;margin-top:4px;">' + fImg + ' <span>' + (c ? c.name : "Vacant") + '</span></b>'
+              + '<div class="muted" style="font-size:0.67rem;margin:2px 0 6px;">' + (c ? (c.spec + ' · Rtg <b>' + c.rating + '</b> · <b class="gold">' + c.salaryCr + ' Cr ZED/yr</b> (₹' + (c.salaryCr * 0.5) + ' Cr)') : "No staff signed") + '</div>'
+              + '<div class="green" style="font-size:0.65rem;font-weight:700;margin-bottom:7px;">Boost: ' + role.bonusDesc + '</div>'
               + '<div style="display:flex;gap:5px;margin-bottom:6px;">'
               + '<select class="coach-cand-sel" data-rk="' + role.key + '" style="flex:1;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:0.68rem;">' + candOpts + '</select>'
               + '</div>'
               + '<div style="display:flex;gap:5px;flex-wrap:wrap;">'
               + '<button class="btn btn-gold btn-sm coach-sign-btn" data-rk="' + role.key + '" type="button" style="flex:1;">' + (isAct ? "Renew / Switch (1 Yr)" : "Sign 1-Year Pact") + '</button>'
-              + '<button class="btn btn-sm coach-rename-btn" data-rk="' + role.key + '" type="button" title="Rename Coach">✏️</button>'
-              + (isAct ? '<button class="btn btn-danger btn-sm coach-rel-btn" data-rk="' + role.key + '" type="button">Release</button>' : '')
+              + '<button class="btn btn-sm coach-rename-btn" data-rk="' + role.key + '" type="button" title="Rename Staff">✏️</button>'
+              + (isAct ? '<button class="btn btn-danger btn-sm coach-rel-btn" data-rk="' + role.key + '" type="button">×</button>' : '')
               + '</div></div>';
           }).join("")
         + '</div>';
     }
 
-    // ==================== SUB 2: PLAYER CENTRAL CONTRACTS (1-SEASON / 1-YEAR) ====================
     if (activeSub === "PLAYERS") {
       const abrNat = (state.playersByCountry && state.playersByCountry["ABR"]) || [];
       const abrAca = (state.academyPool || []).filter((ap) => !abrNat.some((np) => np.id === ap.id));
@@ -337,7 +393,6 @@ window.AbristanHQ = window.AbristanHQ || {};
 
     container.innerHTML = headHtml + bodyHtml;
 
-    // Wire Sub-Pills & Rollover
     container.querySelectorAll("#contractSubPills .pill").forEach((b) => {
       b.onclick = () => { activeSub = b.dataset.cs; rerender(); };
     });
@@ -353,24 +408,12 @@ window.AbristanHQ = window.AbristanHQ || {};
           const rk = btn.dataset.rk;
           const role = COACH_ROLES.find((r) => r.key === rk);
           const sel = container.querySelector('.coach-cand-sel[data-rk="' + rk + '"]');
-          const cand = role && role.candidates[Number(sel ? sel.value : 0)] || role.candidates[0];
-          bc.coaches[rk] = {
-            roleKey: rk,
-            roleTitle: role.title,
-            name: cand.name,
-            tier: cand.tier,
-            rating: cand.rating,
-            spec: cand.spec,
-            salaryCr: cand.salaryCr,
-            startSeason: yr,
-            endSeason: yr,
-            durationYears: 1,
-            status: "ACTIVE"
-          };
-          chargeFund("Coach 1-Yr Pact: " + role.title + " (" + cand.name + ")", cand.salaryCr);
+          const ci = Number(sel ? sel.value : 0);
+          bc.coaches[rk] = makeStaffRecord(role, ci, yr);
+          chargeFund("Staff 1-Yr Pact: " + role.title + " (" + bc.coaches[rk].name + ")", bc.coaches[rk].salaryCr);
           saveState(true);
           if (renderAll) renderAll(); else rerender();
-          showToast(role.title + " Agreement Signed: " + cand.name + " (1 Year · " + cand.salaryCr + " Cr ZED)!");
+          showToast(role.title + " Signed: " + bc.coaches[rk].name + " (1 Year · " + bc.coaches[rk].salaryCr + " Cr ZED)!");
         };
       });
       container.querySelectorAll(".coach-rel-btn").forEach((btn) => {
@@ -378,7 +421,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           const rk = btn.dataset.rk;
           if (bc.coaches[rk]) bc.coaches[rk].status = "EXPIRED";
           saveState(true); rerender();
-          showToast("Coach released! Naya coach sign kar sakte hain.");
+          showToast("Staff released! Naya legend sign kar sakte hain.");
         };
       });
       container.querySelectorAll(".coach-rename-btn").forEach((btn) => {
@@ -409,10 +452,10 @@ window.AbristanHQ = window.AbristanHQ || {};
               totalFee += Number(c.salaryCr) || 0;
             }
           });
-          chargeFund("All 5 Coaching Staff 1-Yr Agreements (S" + yr + ")", totalFee);
+          chargeFund("All 8 Coaching & Physio Staff 1-Yr Pacts (S" + yr + ")", totalFee);
           saveState(true);
           if (renderAll) renderAll(); else rerender();
-          showToast("Sabhi 5 Coaches ka 1-Year Agreement sign/renew ho gaya (" + totalFee + " Cr ZED)!");
+          showToast("Sabhi 8 Staff (Mentor, Coaches & Physio) ke 1-Year Agreements renew ho gaye (" + totalFee + " Cr ZED)!");
         };
       }
     }
@@ -425,20 +468,15 @@ window.AbristanHQ = window.AbristanHQ || {};
           if (bc.players[pid] && CONTRACT_GRADES[g]) {
             bc.players[pid].grade = g;
             bc.players[pid].salaryCr = CONTRACT_GRADES[g].salaryCr;
-            saveState(true);
-            rerender();
+            saveState(true); rerender();
           }
         };
       });
       container.querySelectorAll(".pl-sign-btn").forEach((btn) => {
         btn.onclick = () => {
-          const pid = btn.dataset.pid;
-          const ct = bc.players[pid];
+          const ct = bc.players[btn.dataset.pid];
           if (!ct) return;
-          ct.startSeason = yr;
-          ct.endSeason = yr;
-          ct.durationYears = 1;
-          ct.status = "ACTIVE";
+          ct.startSeason = yr; ct.endSeason = yr; ct.durationYears = 1; ct.status = "ACTIVE";
           chargeFund("Central Contract (1 Yr): " + ct.name + " [" + ct.grade + "]", ct.salaryCr);
           saveState(true);
           if (renderAll) renderAll(); else rerender();
@@ -474,11 +512,8 @@ window.AbristanHQ = window.AbristanHQ || {};
           let cnt = 0, fee = 0;
           Object.values(bc.players).forEach((ct) => {
             if (ct.status !== "ACTIVE" || ct.endSeason < yr) {
-              ct.startSeason = yr;
-              ct.endSeason = yr;
-              ct.status = "ACTIVE";
-              fee += Number(ct.salaryCr) || 0;
-              cnt++;
+              ct.startSeason = yr; ct.endSeason = yr; ct.status = "ACTIVE";
+              fee += Number(ct.salaryCr) || 0; cnt++;
             }
           });
           if (cnt === 0) return showToast("Sabhi players ke 1-Year Central Contracts pehle se Active hain!");
@@ -494,6 +529,7 @@ window.AbristanHQ = window.AbristanHQ || {};
   window.AbristanHQ.ContractsModule = {
     CONTRACT_GRADES,
     COACH_ROLES,
+    makeStaffRecord,
     ensureContractsState,
     getActiveStaffBonuses,
     computeAnnualPayroll,
