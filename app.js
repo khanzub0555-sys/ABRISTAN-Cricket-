@@ -307,7 +307,13 @@
       if (!curList.length) {
         st.playersByCountry[cc] = clone(defList);
       } else {
-        st.playersByCountry[cc] = curList.map((pl, idx) => {
+        const mergedList = [...curList];
+        defList.forEach((dp) => {
+          if (!mergedList.some((x) => x.id === dp.id || (x.fullName && dp.fullName && x.fullName.toLowerCase() === dp.fullName.toLowerCase()))) {
+            mergedList.push(clone(dp));
+          }
+        });
+        st.playersByCountry[cc] = mergedList.map((pl, idx) => {
           const dp = defList.find((x) => x.id === pl.id) || defList[idx];
           const np = normalizePlayer(pl);
           if (dp) {
@@ -349,6 +355,7 @@
     if (st.matchDifficulty === "NORMAL") st.matchDifficulty = "MEDIUM";
     HQ._activeDifficulty = st.matchDifficulty;
     if (HQ.AcademyModule) HQ.AcademyModule.ensureAcademyState(st);
+    if (HQ.ContractsModule) HQ.ContractsModule.ensureContractsState(st);
     st.rosterSyncVersion = ROSTER_SYNC_VER;
     return st;
   }
@@ -605,7 +612,7 @@
     "fundMillions", "controlledCountry", "activeSquadCountry", "activeVenueCountry",
     "activeTeamRecCountry", "wcHostCode", "wcExcludedCode", "countries", "stadiums",
     "playersByCountry", "worldCup", "tournaments", "acl", "seriesList", "incomingOffers",
-    "seriesBuilder", "trophies", "financeLog", "seriesAwards", "streakLog", "matchLedger", "h2h", "history",
+    "seriesBuilder", "trophies", "financeLog", "seriesAwards", "boardContracts", "academyPool", "streakLog", "matchLedger", "h2h", "history",
     "lastMatch", "activeLiveMatch"
   ];
 
@@ -1196,7 +1203,9 @@
           });
         }
       });
-      const fatGain = fmt === "TEST" ? 28 : fmt === "ODI" ? 18 : 12;
+      const staffB = (HQ.ContractsModule && HQ.ContractsModule.getActiveStaffBonuses) ? HQ.ContractsModule.getActiveStaffBonuses(state) : { confBonus: 0, fatigueDiscountPct: 0, batFormBonus: 0, bowlFormBonus: 0 };
+      const rawFatGain = fmt === "TEST" ? 28 : fmt === "ODI" ? 18 : 12;
+      const fatGain = Math.max(4, Math.round(rawFatGain * (1 - (staffB.fatigueDiscountPct || 0) / 100)));
       (state.playersByCountry[uC] || []).forEach((pl) => {
         normalizePlayer(pl);
         if (abrPlayedIds.has(pl.id)) {
@@ -1217,8 +1226,10 @@
           else if (r >= 50 || w >= 3) { cd = 7; fd = 10; }
           else if (r >= 25 || w >= 1) { cd = 3; fd = 4; }
           else if ((batted && wasOut && r <= 10) && w === 0) { cd = -4; fd = -5; }
-          pl.confidence = Math.max(0, Math.min(100, cNow + cd));
-          pl.formScore = Math.max(0, Math.min(100, fNow + fd));
+          const coachConfAdd = staffB.confBonus ? 1 : 0;
+          const coachFormAdd = (batted && staffB.batFormBonus ? 1 : 0) + (isGenBowl && staffB.bowlFormBonus ? 1 : 0);
+          pl.confidence = Math.max(0, Math.min(100, cNow + cd + coachConfAdd));
+          pl.formScore = Math.max(0, Math.min(100, fNow + fd + coachFormAdd));
           pl.form = pl.formScore >= 85 ? "ON FIRE" : pl.formScore >= 70 ? "HOT" : pl.formScore < 35 ? "COLD" : "NORMAL";
 
           // Permanent Batting Skill Growth: ONLY from consecutive good match runs + good form!
@@ -1449,6 +1460,10 @@
         saveState(true);
         showToast("Match Difficulty set to: " + state.matchDifficulty);
       };
+    }
+    const contractsBox = document.getElementById("hqContractsBox");
+    if (contractsBox && HQ.ContractsModule) {
+      HQ.ContractsModule.render({ container: contractsBox, state, saveState, showToast, renderAll });
     }
     const hqAcaBtn = document.getElementById("btnHqOpenAcademy");
     if (hqAcaBtn) {
@@ -3680,7 +3695,13 @@
     const tid = modal.dataset.targetId || renamingStadiumId;
     const n = document.getElementById("renameVenueNameInput").value.trim();
     const c = document.getElementById("renameVenueCityInput").value.trim();
-    if (mode === "ACADEMY_PLAYER" && HQ.AcademyModule && HQ.AcademyModule.renameAcademyPlayer) {
+    if (mode === "COACH_RENAME" && HQ.ContractsModule && HQ.ContractsModule.renameCoach) {
+      if (HQ.ContractsModule.renameCoach(state, tid, n)) {
+        saveState(true);
+        renderAll();
+        showToast("Coach renamed to " + n + "!");
+      }
+    } else if (mode === "ACADEMY_PLAYER" && HQ.AcademyModule && HQ.AcademyModule.renameAcademyPlayer) {
       if (HQ.AcademyModule.renameAcademyPlayer(state, tid, n, c)) {
         saveState(true);
         renderAll();

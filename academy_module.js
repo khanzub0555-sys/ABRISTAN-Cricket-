@@ -92,9 +92,64 @@ window.AbristanHQ = window.AbristanHQ || {};
     };
   }
 
+  const DEFAULT_10_REGIONAL_TRAINEES = [
+    { id: "ACA_REG_01", fullName: "Saad Mirza",      age: 18, role: "Opening Batter",     region: "Samayun",   city: "Samayun City",     battingHand: "LHB", bowlingStyle: "None (Non-Bowler)",      batSkill: 76, bowlSkill: 25, potential: 91 },
+    { id: "ACA_REG_02", fullName: "Bilal Qureshi",   age: 19, role: "Fast Bowler",        region: "Samayun",   city: "Abriyah",          battingHand: "RHB", bowlingStyle: "Right Arm Fast",         batSkill: 36, bowlSkill: 77, potential: 92 },
+    { id: "ACA_REG_03", fullName: "Danish Siddiqui", age: 18, role: "Batsman",            region: "Paristan",  city: "Mohammaddan",      battingHand: "RHB", bowlingStyle: "None (Non-Bowler)",      batSkill: 75, bowlSkill: 26, potential: 90 },
+    { id: "ACA_REG_04", fullName: "Huzaifa Ansari",  age: 20, role: "Spin Bowler",        region: "Paristan",  city: "Saba",             battingHand: "LHB", bowlingStyle: "Left Arm Orthodox",      batSkill: 42, bowlSkill: 77, potential: 91 },
+    { id: "ACA_REG_05", fullName: "Haris Pathan",    age: 19, role: "Fast Bowler",        region: "Kohistan",  city: "Koh-E-Qaf",        battingHand: "RHB", bowlingStyle: "Right Arm Fast",         batSkill: 34, bowlSkill: 78, potential: 93 },
+    { id: "ACA_REG_06", fullName: "Ahsan Malik",     age: 20, role: "Bowling Allrounder", region: "Kohistan",  city: "Koh-e-Nidah",      battingHand: "RHB", bowlingStyle: "Right Arm Fast Medium",  batSkill: 66, bowlSkill: 75, potential: 89 },
+    { id: "ACA_REG_07", fullName: "Rayyan Shaikh",   age: 17, role: "Wicketkeeper",       region: "Al Nooriz", city: "Madinat-Ul-Fatah", battingHand: "RHB", bowlingStyle: "None (Non-Bowler)",      batSkill: 74, bowlSkill: 22, potential: 90 },
+    { id: "ACA_REG_08", fullName: "Taha Farooqui",   age: 19, role: "Batting Allrounder", region: "Al Nooriz", city: "Al Noor City",     battingHand: "LHB", bowlingStyle: "Right Arm Off Break",    batSkill: 74, bowlSkill: 68, potential: 91 },
+    { id: "ACA_REG_09", fullName: "Subhan Chishti",  age: 18, role: "Spin Bowler",        region: "Zanooriz",  city: "Arabian City",     battingHand: "RHB", bowlingStyle: "Right Arm Leg Break",    batSkill: 38, bowlSkill: 76, potential: 92 },
+    { id: "ACA_REG_10", fullName: "Zohaib Baig",     age: 20, role: "Fast Bowler",        region: "Zanooriz",  city: "Zariz",            battingHand: "LHB", bowlingStyle: "Left Arm Fast Medium",   batSkill: 40, bowlSkill: 76, potential: 90 }
+  ];
+
+  function buildSeededRegionalTrainees() {
+    return DEFAULT_10_REGIONAL_TRAINEES.map((tpl, idx) => {
+      const shotSkills = {};
+      for (let i = 1; i <= 12; i++) shotSkills[String(i)] = Math.min(95, Math.max(30, tpl.batSkill + ((i % 3) - 1) * 4));
+      const bowlVariations = {};
+      const grp = HQ.getBowlingGroup ? HQ.getBowlingGroup(tpl.bowlingStyle) : "NONE";
+      if (grp !== "NONE" && HQ.BOWLING_VARIATION_CATALOG && HQ.BOWLING_VARIATION_CATALOG[grp]) {
+        HQ.BOWLING_VARIATION_CATALOG[grp].variations.forEach((v) => {
+          bowlVariations[String(v.num)] = Math.min(95, Math.max(35, tpl.bowlSkill + ((v.num % 3) - 1) * 4));
+        });
+      }
+      return {
+        ...tpl,
+        countryCode: "ABR",
+        jerseyName: tpl.fullName.split(" ").pop().toUpperCase().slice(0, 14),
+        jerseyNumber: 70 + idx,
+        confidence: 72,
+        formScore: 65,
+        form: "NORMAL",
+        fatigue: 0,
+        trainingSessions: 0,
+        campSessions: 0,
+        stage: "ACADEMY",
+        underTraining: true,
+        promotedToNational: false,
+        shotSkills,
+        bowlVariations,
+        domesticStats: { matches: 0, runs: 0, hs: 0, wickets: 0, bestW: 0, bestR: 0 }
+      };
+    });
+  }
+
   function ensureAcademyState(state) {
     if (!Array.isArray(state.scoutedProspects)) state.scoutedProspects = [];
     if (!Array.isArray(state.academyPool)) state.academyPool = [];
+    // Guarantee 10 ABRISTAN under-training regional players exist for Uncapped Squad, Domestic Trophy & ACL Pool 6!
+    if (state.academyPool.length < 10 && !state._regional10Seeded) {
+      const existingIds = new Set(state.academyPool.map((p) => p.id));
+      buildSeededRegionalTrainees().forEach((p) => {
+        if (!existingIds.has(p.id) && state.academyPool.length < 10) {
+          state.academyPool.push(p);
+        }
+      });
+      state._regional10Seeded = true;
+    }
     if (!state.domesticCup || state.domesticCup.version !== "1.01.25") {
       state.domesticCup = makeDomesticTournament("T20I", state.stadiums);
     }

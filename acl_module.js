@@ -3,7 +3,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const HQ = window.AbristanHQ;
-  const ACL_VER = "1.01.30";
+  const ACL_VER = "1.01.31";
   const MAX_SQUAD = 25;
   const MIN_SQUAD = 18;
   const INITIAL_PURSE_CR = 1000; // 1000 Crore ZED (= ₹500 Crore INR)
@@ -17,6 +17,8 @@ window.AbristanHQ = window.AbristanHQ || {};
   let cheerBurstTimer = null;
   let poolDisplayLimit = 36;
   let quickPickQuery = "";
+  let armedAutoAction = null; // "POOL" | "ALL" | null (2-Tap Safety Lock!)
+  let armedAutoTimer = null;
 
   // Exact 6 teams in requested order (IDs synced with flags.js: SM, AB, KH, AN, ZN, PR)
   const CANONICAL_ACL_TEAMS = [
@@ -305,7 +307,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       : 0;
   }
 
-  function getTop20OverseasCodes(playersByCountry, countries) {
+  function getTop12OverseasCodes(playersByCountry, countries) {
     const cList = (Array.isArray(countries) && countries.length)
       ? countries
       : (Array.isArray(HQ.DEFAULT_COUNTRIES) ? HQ.DEFAULT_COUNTRIES : []);
@@ -319,15 +321,16 @@ window.AbristanHQ = window.AbristanHQ || {};
       })
       .map((c) => c.code);
 
-    const out = ranked.slice(0, 20);
-    if (out.length < 20 && playersByCountry) {
+    const out = ranked.slice(0, 12);
+    if (out.length < 12 && playersByCountry) {
       Object.keys(playersByCountry).forEach((cc) => {
-        if (cc !== "ABR" && out.length < 20 && !out.includes(cc)) out.push(cc);
+        if (cc !== "ABR" && out.length < 12 && !out.includes(cc)) out.push(cc);
       });
     }
     return out;
   }
 
+  // Exact ACL Pool: Top 12 Countries x 20 Players (240 Overseas) + 23 ABRISTAN National + 10 ABRISTAN Under-Training Regional = 273 Players!
   function buildPool(playersByCountry, excludeIds, academyPool, countries) {
     const skip = new Set(excludeIds || []);
     const seen = new Set();
@@ -361,15 +364,20 @@ window.AbristanHQ = window.AbristanHQ || {};
       });
     };
 
-    const top20Codes = getTop20OverseasCodes(playersByCountry, countries);
-    top20Codes.forEach((cc) => {
+    // 1. Top 12 Nations x 20 Players = 240 Overseas Players
+    const top12Codes = getTop12OverseasCodes(playersByCountry, countries);
+    top12Codes.forEach((cc) => {
       const list = (playersByCountry && playersByCountry[cc]) || [];
-      list.slice(0, 15).forEach((p) => addCandidate(p, false));
+      list.slice(0, 20).forEach((p) => addCandidate(p, false));
     });
 
+    // 2. 23 ABRISTAN National Players
     const abrList = (playersByCountry && playersByCountry["ABR"]) || [];
-    abrList.forEach((p) => addCandidate(p, false));
-    (academyPool || []).forEach((p) => addCandidate(p, true));
+    abrList.slice(0, 23).forEach((p) => addCandidate(p, false));
+
+    // 3. 10 ABRISTAN Under-Training Regional / Academy Players
+    const regionalPool = (academyPool || []).filter((p) => !p.promotedToNational).slice(0, 10);
+    regionalPool.forEach((p) => addCandidate(p, true));
 
     const orderedPool = [];
     [1, 2, 3, 4, 5, 6].forEach((k) => {
@@ -549,7 +557,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       }
       if (isS1) state.acl.pendingRtmOffer = null;
       const assigned = state.acl.teams.flatMap((t) => (t.squad || []).map((p) => p.id));
-      if (!Array.isArray(state.acl.auctionPool) || state.acl.auctionPool.length < 200) {
+      const noAuctionSalesYet = !state.acl.teams.some((t) => (t.squad || []).length > 0);
+      if (!Array.isArray(state.acl.auctionPool) || state.acl.auctionPool.length < 200 || (prevVer !== ACL_VER && noAuctionSalesYet)) {
         state.acl.auctionPool = buildPool(state.playersByCountry, assigned, state.academyPool, state.countries);
         state.acl.activePoolOrder = 1;
         state.acl.currentLotId = null;
@@ -1182,16 +1191,26 @@ window.AbristanHQ = window.AbristanHQ || {};
           + '<div class="gold" style="font-size:1.3rem;font-weight:900;">' + formatZed(acl.currentBid) + ' <span class="muted" style="font-size:0.7rem;font-weight:600;">(' + formatInrFromZed(acl.currentBid) + ')</span></div>'
           + '<div style="font-size:0.74rem;color:#6ee7b7;font-weight:800;">' + (highTeam ? (highTeam.name + (highTeam.id === acl.userTeamId ? " (YOU)" : " (AI)")) : "Opening Bid — No Bidder Yet") + '</div>'
           + '</div>'
-          + '<div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;margin-top:6px;">'
-          + '<button class="btn btn-gold" id="btnAclBid" type="button"' + (bidDisabled ? " disabled" : "") + '>' + bidBtnLabel + '</button>'
-          + '<button class="btn btn-primary btn-sm" id="btnAclAiBattle" type="button"' + (rtmPending ? " disabled" : "") + '>AI Counter / Hammer</button>'
-          + '<button class="btn btn-danger btn-sm" id="btnAclPass" type="button"' + (rtmPending ? " disabled" : "") + '>Pass &amp; Settle</button>'
-          + '</div>'
-          + '<div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;margin-top:6px;">'
-          + '<button class="btn btn-sm" id="btnAclDeferLot" type="button"' + (rtmPending ? " disabled" : "") + ' title="Is player ko baad me auction karein">Next Player ↻</button>'
-          + '<button class="btn btn-sm" id="btnAclSkipPool" type="button"' + (rtmPending ? " disabled" : "") + ' title="Current pool skip karein — baad me pill tap karke resume karein">Skip Pool ' + curPoolOrd + ' →</button>'
-          + '<button class="btn btn-sm" id="btnAclAutoPool" type="button"' + (rtmPending ? " disabled" : "") + '>Auto Pool ' + curPoolOrd + '</button>'
-          + '<button class="btn btn-sm" id="btnAclAutoAuction" type="button"' + (rtmPending ? " disabled" : "") + '>Auto All</button>'
+          + '<div class="acl-ctrl-zone">'
+          + '  <button class="btn btn-gold acl-bid-main-btn" id="btnAclBid" type="button"' + (bidDisabled ? " disabled" : "") + '>🔨 ' + bidBtnLabel + '</button>'
+          + '  <div class="acl-ctrl-row">'
+          + '    <button class="btn btn-primary acl-ctrl-btn" id="btnAclAiBattle" type="button"' + (rtmPending ? " disabled" : "") + '>AI Counter / Hammer</button>'
+          + '    <button class="btn btn-danger acl-ctrl-btn" id="btnAclPass" type="button"' + (rtmPending ? " disabled" : "") + '>Pass &amp; Settle</button>'
+          + '  </div>'
+          + '  <div class="acl-nav-zone">'
+          + '    <div class="acl-zone-lbl">POOL NAVIGATION (SAFE ZONE)</div>'
+          + '    <div class="acl-ctrl-row">'
+          + '      <button class="btn acl-ctrl-btn" id="btnAclDeferLot" type="button"' + (rtmPending ? " disabled" : "") + '>Next Player ↻</button>'
+          + '      <button class="btn acl-ctrl-btn" id="btnAclSkipPool" type="button"' + (rtmPending ? " disabled" : "") + '>Skip Pool ' + curPoolOrd + ' →</button>'
+          + '    </div>'
+          + '  </div>'
+          + '  <div class="acl-auto-danger-zone">'
+          + '    <div class="acl-zone-lbl" style="color:#fca5a5;">🔒 AUTO-SIM ZONE (2-TAP SAFETY LOCK — ACCIDENTAL TAP PROOF)</div>'
+          + '    <div class="acl-ctrl-row">'
+          + '      <button class="btn btn-sm acl-ctrl-btn ' + (armedAutoAction === "POOL" ? "acl-btn-armed" : "") + '" id="btnAclAutoPool" type="button"' + (rtmPending ? " disabled" : "") + '>' + (armedAutoAction === "POOL" ? ("⚠️ Confirm Auto Pool " + curPoolOrd + "?") : ("Auto Pool " + curPoolOrd)) + '</button>'
+          + '      <button class="btn btn-sm acl-ctrl-btn ' + (armedAutoAction === "ALL" ? "acl-btn-armed" : "") + '" id="btnAclAutoAuction" type="button"' + (rtmPending ? " disabled" : "") + '>' + (armedAutoAction === "ALL" ? "⚠️ Confirm Auto ALL?" : "Auto All Pools") + '</button>'
+          + '    </div>'
+          + '  </div>'
           + '</div>'
           + '<div class="commentary-box" style="max-height:84px;margin-top:7px;text-align:left;">' + (logHtml || '<div class="muted">Fast Auction Live! Bid karein, Pool skip karein ya upar se koi bhi player pick karein.</div>') + '</div>'
           + '</div>';
@@ -1270,7 +1289,23 @@ window.AbristanHQ = window.AbristanHQ || {};
           else showToast("Aur koi pending pool nahi bacha!");
         };
 
+        const armAuto = (kind, msg) => {
+          armedAutoAction = kind;
+          clearTimeout(armedAutoTimer);
+          armedAutoTimer = setTimeout(() => {
+            if (armedAutoAction === kind) { armedAutoAction = null; updateStage(); }
+          }, 4500);
+          updateStage();
+          showToast(msg);
+        };
+
         document.getElementById("btnAclAutoPool").onclick = () => {
+          if (armedAutoAction !== "POOL") {
+            armAuto("POOL", "🔒 Safety Lock: Auto Pool " + curPoolOrd + " chalane ke liye 4 sec ke andar dobara tap karein!");
+            return;
+          }
+          armedAutoAction = null;
+          clearTimeout(armedAutoTimer);
           const targetOrd = curPoolOrd;
           let cnt = 0, soldCnt = 0;
           while (true) {
@@ -1289,6 +1324,12 @@ window.AbristanHQ = window.AbristanHQ || {};
         };
 
         document.getElementById("btnAclAutoAuction").onclick = () => {
+          if (armedAutoAction !== "ALL") {
+            armAuto("ALL", "🔒 Safety Lock: Poora Auction Auto-Sim karne ke liye 4 sec ke andar dobara tap karein!");
+            return;
+          }
+          armedAutoAction = null;
+          clearTimeout(armedAutoTimer);
           let soldCnt = 0;
           while (getCurrentLot(acl)) {
             let loops = 0;
@@ -1378,7 +1419,7 @@ window.AbristanHQ = window.AbristanHQ || {};
             + '<option value="7"' + (String(poolFilter) === "7" ? " selected" : "") + '>Accelerated Unsold</option>'
             + '</select>'
             + '<select id="aclCountryListFilter" style="background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:4px 7px;font-size:0.7rem;">'
-            + '<option value="ALL"' + (countryFilter === "ALL" ? " selected" : "") + '>All Top 20 + ABR</option>'
+            + '<option value="ALL"' + (countryFilter === "ALL" ? " selected" : "") + '>All Top 12 + ABR (273)</option>'
             + poolCountries.map((cc) => '<option value="' + cc + '"' + (countryFilter === cc ? " selected" : "") + '>' + getCountryName(cc) + ' (' + cc + ')</option>').join("")
             + '</select></div></div>'
             + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:5px;">'
