@@ -2756,3 +2756,63 @@ body.match-arena-open {
   border-color: #facc15 !important;
   animation: aclCheerPop 0.25s ease-out;
 }
+
+
+/* ==================== v1.01.34: ACL PLAYER LIST SHORTLIST SELECTOR ==================== */
+.acl-sl-actions-top {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.acl-sl-filters {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+@media (min-width: 600px) {
+  .acl-sl-filters {
+    grid-template-columns: 1.3fr 1fr 1fr;
+  }
+}
+.acl-sl-filters input, .acl-sl-filters select {
+  width: 100%;
+  background: #050e1c;
+  color: #fff;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 0.74rem;
+}
+.acl-sl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.acl-sl-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #071325;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 8px;
+  font-size: 0.71rem;
+  cursor: pointer;
+  user-select: none;
+}
+.acl-sl-item.checked {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: #10b981;
+}
+.acl-sl-chk {
+  width: 17px;
+  height: 17px;
+  accent-color: #10b981;
+  flex-shrink: 0;
+  cursor: pointer;
+}

@@ -3,9 +3,9 @@ window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const HQ = window.AbristanHQ;
-  const ACL_VER = "1.01.33";
-  const MAX_SQUAD = 25;
-  const MIN_SQUAD = 18;
+  const ACL_VER = "1.01.34";
+  const MAX_SQUAD = 16;
+  const MIN_SQUAD = 11;
   const INITIAL_PURSE_CR = 1000; // 1000 Crore ZED (= ₹500 Crore INR)
   const ZED_TO_INR = 0.5;        // 100 ZED = 50 INR
   const MAX_RETENTIONS = 4;
@@ -17,6 +17,11 @@ window.AbristanHQ = window.AbristanHQ || {};
   let cheerBurstTimer = null;
   let poolDisplayLimit = 36;
   let quickPickQuery = "";
+  let shortlistSearch = "";
+  let shortlistCountry = "ALL";
+  let shortlistPool = "ALL";
+  let shortlistDisplayLimit = 50;
+  let shortlistDraftIds = null;
   let armedAutoAction = null; // "POOL" | "ALL" | null (2-Tap Safety Lock!)
   let armedAutoTimer = null;
 
@@ -344,7 +349,8 @@ window.AbristanHQ = window.AbristanHQ || {};
       userPassedLot: false,
       auctionDone: false,
       lastSoldEvent: null,
-      uiAuctionPanel: "SQUADS", // "SQUADS" | "PICKER" | "PURSE" | "TOOLS"
+      uiAuctionPanel: "SHORTLIST", // "SHORTLIST" | "SQUADS" | "PICKER" | "PURSE" | "TOOLS"
+      shortlistMode: false,
       uiSquadViewTeam: "ACL1",
       uiPoolFilter: "ALL",
       uiCountryFilter: "ALL",
@@ -706,8 +712,8 @@ window.AbristanHQ = window.AbristanHQ || {};
     else if (star >= 75) ideal = 1.5 + (Math.floor(Math.random() * 9) * 0.5);
     else ideal = 0.5 + (Math.floor(Math.random() * 6) * 0.5);
 
-    const paceCap = Math.max(player.basePrice, roundZed((team.budget / slotsLeft) * 2.1));
-    const hardCap = 85;
+    const paceCap = Math.max(player.basePrice, roundZed((team.budget / slotsLeft) * 1.9));
+    const hardCap = 100;
     return Math.min(maxSpend, hardCap, paceCap, Math.max(player.basePrice, roundZed(ideal + needBonus)));
   }
 
@@ -1094,19 +1100,22 @@ window.AbristanHQ = window.AbristanHQ || {};
         state.acl = makeSixTeamACL(keepNames, state.stadiums, targetSeason);
         state.acl.userTeamId = keepUser;
         state.acl.uiSquadViewTeam = keepUser;
-        state.acl.auctionPool = buildPool(state.playersByCountry, [], state.academyPool, state.countries);
+        state.acl.auctionPool = [];
+        state.acl.shortlistMode = true;
+        state.acl.uiAuctionPanel = "SHORTLIST";
         state.acl.records = { ...state.acl.records, champions: keepRec.champions || [] };
+        shortlistDraftIds = new Set();
         resetLot(state.acl);
         saveState(true);
         rerender();
         showToast(targetSeason === 1
-          ? "Season 1 Fresh Mega Auction shuru! (No Retention / No RTM · 1000 Cr ZED)"
-          : ("Season " + targetSeason + " Auction shuru! Retention (4) & RTM (2) Unlocked!"));
+          ? "Season 1 Fresh Ready! Neeche Player List se apni pasand ke players select karke Auction me daalein (16-Player Squad)!"
+          : ("Season " + targetSeason + " Ready! Players select karke Auction me daalein (Retention & RTM Unlocked)!"));
       };
 
       // Build lightweight shell once — sub-slots update independently for 60fps speed!
       container.innerHTML = '<div class="acl-zed-bar">'
-        + '<div><b class="gold">ACL T10 · SEASON ' + sNum + '</b> <span class="muted">· <b>100 ZED = ₹50 INR</b> · Purse: <b class="green">1000 Cr ZED</b> · Squad: <b>25</b> · OS: <b class="green">∞</b></span>'
+        + '<div><b class="gold">ACL T10 · SEASON ' + sNum + '</b> <span class="muted">· <b>100 ZED = ₹50 INR</b> · Purse: <b class="green">1000 Cr ZED</b> · Squad: <b>16 Max</b> · OS: <b class="green">∞</b></span>'
         + '<div class="muted" style="font-size:0.65rem;margin-top:2px;">'
         + (isSeason1
             ? 'Season 1 Rule: <b>No Retention · No RTM</b> (Season 2 se unlock honge) · Base: High <b>5 Cr</b> / Med <b>1 Cr</b> / Low <b>50L</b>'
@@ -1114,6 +1123,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         + '</div></div>'
         + '<div style="display:flex;gap:5px;flex-wrap:wrap;">'
         + '<button class="btn btn-sm ' + (cheersSoundOn ? "btn-green" : "") + '" id="btnAclToggleCheers" type="button">' + (cheersSoundOn ? "🔊 Cheers" : "🔇 Muted") + '</button>'
+        + '<button class="btn btn-gold btn-sm" id="btnAclOpenShortlist" type="button" title="Player List se auction players select karein">📋 Select Players</button>'
         + '<button class="btn btn-danger btn-sm" id="btnAclFreshS1" type="button" title="Reset to Season 1 Fresh Auction">Fresh S1</button>'
         + '<button class="btn btn-primary btn-sm" id="btnAclNextSeason" type="button" title="Start Next Season with Retentions & RTM">Start S' + (sNum + 1) + '</button>'
         + '</div></div>'
@@ -1125,6 +1135,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         + '<div id="aclQuickPickResults" class="acl-quickpick-results"></div>'
         + '</div>'
         + '<div class="pill-row" id="aclBottomTabPills" style="margin:10px 0 8px;">'
+        + '<button class="pill ' + (acl.uiAuctionPanel === "SHORTLIST" ? "active" : "") + '" data-ap="SHORTLIST" type="button">📋 Select Auction Players</button>'
         + '<button class="pill ' + (acl.uiAuctionPanel === "SQUADS" ? "active" : "") + '" data-ap="SQUADS" type="button">6 Team Squads</button>'
         + '<button class="pill ' + (acl.uiAuctionPanel === "PICKER" ? "active" : "") + '" data-ap="PICKER" type="button">All Pools &amp; Pick Player</button>'
         + '<button class="pill ' + (acl.uiAuctionPanel === "PURSE" ? "active" : "") + '" data-ap="PURSE" type="button">Purse &amp; Rename</button>'
@@ -1139,7 +1150,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         el.innerHTML = acl.teams.map((t) => {
           const isMe = t.id === acl.userTeamId;
           return '<button type="button" class="acl-purse-chip ' + (isMe ? "me" : "") + '" data-viewtid="' + t.id + '">'
-            + '<b>' + t.name + '</b> <span>' + formatZed(t.budget, true) + ' · ' + t.squad.length + '/25</span></button>';
+            + '<b>' + t.name + '</b> <span>' + formatZed(t.budget, true) + ' · ' + t.squad.length + '/16</span></button>';
         }).join("");
         el.querySelectorAll(".acl-purse-chip").forEach((b) => {
           b.onclick = () => {
@@ -1238,7 +1249,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         const rtmPending = !!acl.pendingRtmOffer && !isSeason1;
         const bidDisabled = rtmPending || !curP || userMaxSafe < nextStep || acl.highestBidderId === userTeam.id || sqFull;
         const bidBtnLabel = sqFull
-          ? ("Squad Full (25/25)")
+          ? ("Squad Full (16/16)")
           : reserveBlocked
           ? ("Max Safe: " + formatZed(userMaxSafe, true))
           : ("Bid " + formatZed(nextStep) + " (" + userTeam.name + ")");
@@ -1273,13 +1284,24 @@ window.AbristanHQ = window.AbristanHQ || {};
         const curPoolRem = curP ? acl.auctionPool.filter((x) => (x.poolOrder || 1) === curPoolOrd && !x.soldTo).length : 0;
 
         if (!curP) {
+          const isEmptySetup = !acl.auctionPool || acl.auctionPool.length === 0;
+          if (isEmptySetup) {
+            slot.innerHTML = '<div class="card" style="text-align:center;padding:14px;border-color:var(--gold);">'
+              + '<b class="gold" style="font-size:0.9rem;">📋 Step 1: Select Players for ACL Auction (16-Player Squad Limit)</b>'
+              + '<div class="muted" style="font-size:0.75rem;margin-top:4px;">Neeche <b>Select Auction Players</b> list se apni pasand ke players tick karein aur <b>🚀 Put Selected in Auction</b> dabayein!</div>'
+              + '</div>';
+            return;
+          }
           slot.innerHTML = '<div class="card" style="text-align:center;padding:15px;">' + soldCheerHtml
             + '<b class="gold">ACL Season ' + sNum + ' Auction Complete!</b><br/>'
-            + '<span class="muted" style="font-size:0.76rem;">Schedule tab me jakar 30 League Matches + IPL Playoffs khelein.</span><br/><br/>'
+            + '<span class="muted" style="font-size:0.76rem;">Schedule tab me jakar 30 League Matches + IPL Playoffs khelein, ya <b>Select Players</b> se aur players add karein.</span><br/><br/>'
             + '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">'
             + (unsoldCount > 0 && anyOpenSlot ? '<button class="btn btn-primary btn-sm" id="btnAclAccelRound" type="button">⚡ Accelerated Unsold Round (' + unsoldCount + ' @ 50L)</button>' : '')
+            + '<button class="btn btn-sm" id="btnAclAddMoreFromList" type="button">📋 Add More Players from List</button>'
             + '<button class="btn btn-gold btn-sm" id="btnAclStartNextS" type="button">Start Season ' + (sNum + 1) + ' (Unlock Retain &amp; RTM)</button>'
             + '</div></div>';
+          const btnAddM = document.getElementById("btnAclAddMoreFromList");
+          if (btnAddM) btnAddM.onclick = () => { acl.uiAuctionPanel = "SHORTLIST"; syncBottomTabPills(); updateBottomPanel(); };
           const btnAc = document.getElementById("btnAclAccelRound");
           if (btnAc) btnAc.onclick = () => { const c = startAcceleratedUnsoldRound(acl); saveState(true); updatePoolStrip(); updateStage(); showToast("⚡ " + c + " Unsold players back @ 50L ZED!"); };
           const btnNs = document.getElementById("btnAclStartNextS");
@@ -1347,7 +1369,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         };
 
         document.getElementById("btnAclBid").onclick = () => {
-          if (userTeam.squad.length >= MAX_SQUAD) return showToast("Squad full (25/25)!");
+          if (userTeam.squad.length >= MAX_SQUAD) return showToast("Squad full (16/16)!");
           if (maxSafeBidForTeam(userTeam) < nextStep) return showToast("Purse/Reserve kam hai (50L/slot reserve)!");
           acl.currentBid = nextStep;
           acl.highestBidderId = userTeam.id;
@@ -1471,16 +1493,203 @@ window.AbristanHQ = window.AbristanHQ || {};
         const userTeam = acl.teams.find((t) => t.id === acl.userTeamId) || acl.teams[0];
         const panel = acl.uiAuctionPanel || "SQUADS";
 
+        // PANEL 0: SELECT PLAYERS FOR AUCTION (FULL MASTER LIST WITH CHECKBOXES, COUNTRY/ROLE FILTER & INSTANT ADD!)
+        if (panel === "SHORTLIST") {
+          const soldIds = new Set(acl.teams.flatMap((t) => (t.squad || []).map((p) => p.id)));
+          const inPoolIds = new Set((acl.auctionPool || []).filter((p) => !p.soldTo).map((p) => p.id));
+          const masterAll = buildPool(state.playersByCountry, Array.from(soldIds), state.academyPool, state.countries);
+          const masterById = new Map(masterAll.map((p) => [p.id, p]));
+
+          if (!shortlistDraftIds) {
+            shortlistDraftIds = new Set();
+            inPoolIds.forEach((id) => { if (masterById.has(id)) shortlistDraftIds.add(id); });
+          } else {
+            Array.from(shortlistDraftIds).forEach((id) => {
+              if (!masterById.has(id)) shortlistDraftIds.delete(id);
+            });
+          }
+
+          const allCountries = Array.from(new Set(masterAll.map((p) => p.countryCode)));
+          const q = shortlistSearch.trim().toLowerCase();
+          const filteredMaster = masterAll.filter((p) => {
+            if (shortlistCountry !== "ALL" && p.countryCode !== shortlistCountry) return false;
+            if (shortlistPool !== "ALL" && String(p.poolOrder || 1) !== String(shortlistPool)) return false;
+            if (q && !(p.name.toLowerCase().includes(q) || p.countryCode.toLowerCase().includes(q) || (p.role || "").toLowerCase().includes(q))) return false;
+            return true;
+          });
+
+          const selCount = shortlistDraftIds.size;
+          const newOnlyCount = Array.from(shortlistDraftIds).filter((id) => !inPoolIds.has(id)).length;
+          const hasLivePool = inPoolIds.size > 0;
+          const shownMaster = filteredMaster.slice(0, shortlistDisplayLimit);
+
+          slot.innerHTML = '<div class="card" style="padding:10px;border-color:rgba(234,179,8,0.55);">'
+            + '<div class="section-title" style="margin-bottom:6px;">'
+            + '<span>📋 Player List — Select Players for Auction (<b class="gold">' + selCount + ' Selected</b> / ' + masterAll.length + ' Available)</span>'
+            + '<span class="muted" style="font-size:0.66rem;">6 Teams × 16 Max = 96 Total Slots</span>'
+            + '</div>'
+            + '<div class="acl-sl-actions-top">'
+            + '<button type="button" class="btn btn-gold" id="btnSlStartAuction"' + (selCount === 0 ? " disabled" : "") + ' style="flex:2;min-width:180px;">🚀 Put Selected in Auction (' + selCount + ')</button>'
+            + (hasLivePool ? '<button type="button" class="btn btn-primary btn-sm" id="btnSlAppendAuction"' + (newOnlyCount === 0 ? " disabled" : "") + '>➕ Add ' + newOnlyCount + ' New to Live Pool</button>' : '')
+            + '</div>'
+            + '<div class="acl-sl-filters">'
+            + '<input type="text" id="slSearchInput" value="' + shortlistSearch.replace(/"/g, "&quot;") + '" placeholder="🔍 Search player name / role..." />'
+            + '<select id="slCountrySel">'
+            + '<option value="ALL"' + (shortlistCountry === "ALL" ? " selected" : "") + '>All Top 12 + ABR (' + masterAll.length + ')</option>'
+            + allCountries.map((cc) => {
+                const cnt = masterAll.filter((x) => x.countryCode === cc).length;
+                return '<option value="' + cc + '"' + (shortlistCountry === cc ? " selected" : "") + '>' + getCountryName(cc) + ' (' + cc + ' · ' + cnt + ')</option>';
+              }).join("")
+            + '</select>'
+            + '<select id="slPoolSel">'
+            + '<option value="ALL"' + (shortlistPool === "ALL" ? " selected" : "") + '>All Roles / Pools</option>'
+            + POOL_META.map((pm) => '<option value="' + pm.order + '"' + (String(shortlistPool) === String(pm.order) ? " selected" : "") + '>' + pm.label + '</option>').join("")
+            + '</select>'
+            + '</div>'
+            + '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;">'
+            + '<button type="button" class="btn btn-sm btn-green" id="btnSlSelectFiltered">✓ Select Filtered (' + filteredMaster.length + ')</button>'
+            + '<button type="button" class="btn btn-sm" id="btnSlSelectTop120">★ Top 120 Stars</button>'
+            + '<button type="button" class="btn btn-sm" id="btnSlSelectAll">Select All (' + masterAll.length + ')</button>'
+            + '<button type="button" class="btn btn-sm btn-danger" id="btnSlClearFiltered">Deselect Filtered</button>'
+            + '<button type="button" class="btn btn-sm btn-danger" id="btnSlClearAll">Clear All</button>'
+            + '</div>'
+            + '<div class="acl-sl-grid">'
+            + shownMaster.map((p) => {
+                const isChecked = shortlistDraftIds.has(p.id);
+                const alreadyInPool = inPoolIds.has(p.id);
+                return '<label class="acl-sl-item ' + (isChecked ? "checked" : "") + '" data-pid="' + p.id + '">'
+                  + '<input type="checkbox" class="acl-sl-chk" data-pid="' + p.id + '"' + (isChecked ? " checked" : "") + ' />'
+                  + '<span style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
+                  + '<b>' + p.name + '</b> <span class="muted">[' + p.countryCode + ']</span>'
+                  + (alreadyInPool ? ' <span class="green" style="font-size:0.58rem;font-weight:800;">IN POOL</span>' : '')
+                  + '<br/><span class="muted" style="font-size:0.61rem;">' + p.role.split(" ")[0] + ' · BAT ' + p.batSkill + ' / BWL ' + p.bowlSkill + ' · Base <b class="gold">' + formatZed(p.basePrice, true) + '</b></span>'
+                  + '</span></label>';
+              }).join("")
+            + '</div>'
+            + (filteredMaster.length > shortlistDisplayLimit ? '<div style="text-align:center;margin-top:8px;"><button type="button" class="btn btn-sm" id="btnSlShowMore">Show More (' + (filteredMaster.length - shortlistDisplayLimit) + ' more)</button></div>' : '')
+            + '</div>';
+
+          const rebuildLivePoolFromDraft = (appendOnly) => {
+            const pickedIds = Array.from(shortlistDraftIds);
+            if (!pickedIds.length) return showToast("Kam se kam 1 player select karein!");
+            if (appendOnly) {
+              const curExistingIds = new Set((acl.auctionPool || []).map((x) => x.id));
+              let added = 0;
+              pickedIds.forEach((id) => {
+                if (!curExistingIds.has(id) && masterById.has(id)) {
+                  acl.auctionPool.push({ ...masterById.get(id), soldTo: null, soldPrice: 0 });
+                  added++;
+                }
+              });
+              if (added === 0) return showToast("Saare selected players pehle se auction pool mein hain!");
+              acl.auctionDone = false;
+              acl.shortlistMode = false;
+              if (!getCurrentLot(acl)) resetLot(acl);
+              acl.bidLog.unshift("📋 Added " + added + " selected players into Live Auction Pool!");
+              saveState(true);
+              updatePoolStrip(); updateStage(); updateBottomPanel();
+              showToast("➕ " + added + " players Live Auction Pool mein add ho gaye!");
+            } else {
+              const alreadySettled = (acl.auctionPool || []).filter((x) => x.soldTo && x.soldTo !== "UNSOLD");
+              const settledIds = new Set(alreadySettled.map((x) => x.id));
+              const newLots = pickedIds
+                .filter((id) => !settledIds.has(id) && masterById.has(id))
+                .map((id) => ({ ...masterById.get(id), soldTo: null, soldPrice: 0 }))
+                .sort((a, b) => (a.poolOrder - b.poolOrder) || (Math.max(b.batSkill, b.bowlSkill) - Math.max(a.batSkill, a.bowlSkill)));
+              acl.auctionPool = [...alreadySettled, ...newLots];
+              acl.skippedPools = [];
+              acl.currentLotId = newLots[0] ? newLots[0].id : null;
+              acl.activePoolOrder = newLots[0] ? (newLots[0].poolOrder || 1) : 1;
+              acl.shortlistMode = false;
+              acl.uiAuctionPanel = "SQUADS";
+              acl.bidLog.unshift("🚀 CUSTOM AUCTION POOL READY! " + newLots.length + " Selected Players loaded!");
+              resetLot(acl, newLots[0] || null);
+              saveState(true);
+              syncBottomTabPills();
+              updateMiniPurseBar(); updatePoolStrip(); updateStage(); updateBottomPanel();
+              const stageEl = document.getElementById("aclStageSlot");
+              if (stageEl) stageEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              showToast("🚀 " + newLots.length + " selected players Auction mein daal diye gaye! Bidding shuru karein!");
+            }
+          };
+
+          const btnStart = document.getElementById("btnSlStartAuction");
+          if (btnStart) btnStart.onclick = () => rebuildLivePoolFromDraft(false);
+          const btnAppend = document.getElementById("btnSlAppendAuction");
+          if (btnAppend) btnAppend.onclick = () => rebuildLivePoolFromDraft(true);
+
+          const srch = document.getElementById("slSearchInput");
+          if (srch) {
+            srch.oninput = (e) => {
+              shortlistSearch = e.target.value;
+              shortlistDisplayLimit = 50;
+              updateBottomPanel();
+              const re = document.getElementById("slSearchInput");
+              if (re) { re.focus(); re.setSelectionRange(re.value.length, re.value.length); }
+            };
+          }
+          document.getElementById("slCountrySel").onchange = (e) => { shortlistCountry = e.target.value; shortlistDisplayLimit = 50; updateBottomPanel(); };
+          document.getElementById("slPoolSel").onchange = (e) => { shortlistPool = e.target.value; shortlistDisplayLimit = 50; updateBottomPanel(); };
+
+          document.getElementById("btnSlSelectFiltered").onclick = () => {
+            filteredMaster.forEach((p) => shortlistDraftIds.add(p.id));
+            updateBottomPanel();
+          };
+          document.getElementById("btnSlClearFiltered").onclick = () => {
+            filteredMaster.forEach((p) => shortlistDraftIds.delete(p.id));
+            updateBottomPanel();
+          };
+          document.getElementById("btnSlSelectAll").onclick = () => {
+            masterAll.forEach((p) => shortlistDraftIds.add(p.id));
+            updateBottomPanel();
+          };
+          document.getElementById("btnSlClearAll").onclick = () => {
+            shortlistDraftIds.clear();
+            updateBottomPanel();
+          };
+          document.getElementById("btnSlSelectTop120").onclick = () => {
+            shortlistDraftIds.clear();
+            const sortedStars = [...masterAll].sort((a, b) => Math.max(b.batSkill, b.bowlSkill) - Math.max(a.batSkill, a.bowlSkill));
+            sortedStars.slice(0, 120).forEach((p) => shortlistDraftIds.add(p.id));
+            updateBottomPanel();
+            showToast("Top 120 Star Players selected! 'Put Selected in Auction' dabayein.");
+          };
+          const btnMoreSl = document.getElementById("btnSlShowMore");
+          if (btnMoreSl) btnMoreSl.onclick = () => { shortlistDisplayLimit += 60; updateBottomPanel(); };
+
+          slot.querySelectorAll(".acl-sl-chk").forEach((chk) => {
+            chk.onchange = (e) => {
+              const pid = chk.dataset.pid;
+              if (e.target.checked) shortlistDraftIds.add(pid);
+              else shortlistDraftIds.delete(pid);
+              const lbl = chk.closest(".acl-sl-item");
+              if (lbl) lbl.classList.toggle("checked", e.target.checked);
+              const bS = document.getElementById("btnSlStartAuction");
+              if (bS) {
+                bS.disabled = shortlistDraftIds.size === 0;
+                bS.textContent = "🚀 Put Selected in Auction (" + shortlistDraftIds.size + ")";
+              }
+              const bA = document.getElementById("btnSlAppendAuction");
+              if (bA) {
+                const nNew = Array.from(shortlistDraftIds).filter((id) => !inPoolIds.has(id)).length;
+                bA.disabled = nNew === 0;
+                bA.textContent = "➕ Add " + nNew + " New to Live Pool";
+              }
+            };
+          });
+          return;
+        }
+
         // PANEL 1: FAST 6-TEAM SQUADS VIEWER (Single Team or Compact 6-Grid — zero heavy flag spam!)
         if (panel === "SQUADS") {
           const selId = acl.uiSquadViewTeam || acl.userTeamId || "ALL";
           const teamsToShow = selId === "ALL" ? acl.teams : acl.teams.filter((t) => t.id === selId);
           slot.innerHTML = '<div class="card" style="padding:10px;border-color:rgba(16,185,129,0.4);">'
             + '<div class="section-title" style="margin-bottom:8px;">'
-            + '<span>Live Squad Viewer (25 Max · Overseas Unlimited)</span>'
+            + '<span>Live Squad Viewer (16 Max · Overseas Unlimited)</span>'
             + '<select id="aclLiveSquadFilter" style="background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:5px 8px;font-size:0.72rem;">'
             + '<option value="ALL"' + (selId === "ALL" ? " selected" : "") + '>All 6 Teams (Grid)</option>'
-            + acl.teams.map((t) => '<option value="' + t.id + '"' + (selId === t.id ? " selected" : "") + '>' + t.name + ' (' + t.squad.length + '/25 · ' + formatZed(t.budget, true) + ')</option>').join("")
+            + acl.teams.map((t) => '<option value="' + t.id + '"' + (selId === t.id ? " selected" : "") + '>' + t.name + ' (' + t.squad.length + '/16 · ' + formatZed(t.budget, true) + ')</option>').join("")
             + '</select></div>'
             + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;">'
             + teamsToShow.map((t) => {
@@ -1489,7 +1698,7 @@ window.AbristanHQ = window.AbristanHQ || {};
                 return '<div style="background:#071325;border:1px solid ' + (t.id === acl.userTeamId ? "var(--gold)" : "var(--border)") + ';border-radius:9px;padding:8px;">'
                   + '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.08);padding-bottom:4px;margin-bottom:5px;">'
                   + '<b class="gold" style="font-size:0.8rem;">' + t.name + (t.id === acl.userTeamId ? ' (YOU)' : '') + '</b>'
-                  + '<span style="font-size:0.65rem;"><b class="green">' + formatZed(t.budget, true) + '</b> · <b>' + t.squad.length + '/25</b> · ABR:' + abrC + ' OS:' + os + '</span>'
+                  + '<span style="font-size:0.65rem;"><b class="green">' + formatZed(t.budget, true) + '</b> · <b>' + t.squad.length + '/16</b> · ABR:' + abrC + ' OS:' + os + '</span>'
                   + '</div>'
                   + '<div class="muted" style="font-size:0.62rem;margin-bottom:4px;">👑 Mentor: <b style="color:#fef08a;">' + ((t.staff && t.staff.mentor) ? t.staff.mentor.name : "-") + '</b> · 🎯 HC: <b>' + ((t.staff && t.staff.headCoach) ? t.staff.headCoach.name : "-") + '</b></div>'
                   + '<div style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;">'
@@ -1585,7 +1794,7 @@ window.AbristanHQ = window.AbristanHQ || {};
             + acl.teams.map((t) => {
                 const os = countOverseas(t);
                 const abrC = t.squad.length - os;
-                return '<tr class="' + (t.id === acl.userTeamId ? "host-row" : "") + '"><td><b>' + t.name + '</b></td><td class="green"><b>' + formatZed(t.budget) + '</b></td><td class="muted">' + formatInrFromZed(t.budget) + '</td><td>' + t.squad.length + '/25</td><td class="blue"><b>' + abrC + '</b></td><td class="gold"><b>' + os + '</b></td>' + (isSeason1 ? '' : ('<td>' + (t.rtmLeft || 0) + '</td>')) + '<td><button class="btn btn-sm acl-ren-btn" data-tid="' + t.id + '" type="button">Rename</button></td></tr>';
+                return '<tr class="' + (t.id === acl.userTeamId ? "host-row" : "") + '"><td><b>' + t.name + '</b></td><td class="green"><b>' + formatZed(t.budget) + '</b></td><td class="muted">' + formatInrFromZed(t.budget) + '</td><td>' + t.squad.length + '/16</td><td class="blue"><b>' + abrC + '</b></td><td class="gold"><b>' + os + '</b></td>' + (isSeason1 ? '' : ('<td>' + (t.rtmLeft || 0) + '</td>')) + '<td><button class="btn btn-sm acl-ren-btn" data-tid="' + t.id + '" type="button">Rename</button></td></tr>';
               }).join("")
             + '</tbody></table></div>';
           bindRenameButtons(slot, acl, saveState, showToast, rerender);
@@ -1629,7 +1838,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           + (unassignedAbr.length ? unassignedAbr.map((p) => '<option value="' + p.id + '">' + p.fullName + ' (' + p.role + ')</option>').join("") : '<option value="">All ABR Assigned</option>')
           + '</select>'
           + '<select id="aclDistTeamSel" style="min-width:120px;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:5px;font-size:0.72rem;">'
-          + acl.teams.map((t) => '<option value="' + t.id + '">' + t.name + ' (' + t.squad.length + '/25)</option>').join("")
+          + acl.teams.map((t) => '<option value="' + t.id + '">' + t.name + ' (' + t.squad.length + '/16)</option>').join("")
           + '</select>'
           + '<button class="btn btn-primary btn-sm" id="btnAclAssignOneAbr" type="button"' + (unassignedAbr.length ? "" : " disabled") + '>Assign ABR</button>'
           + '</div></div>';
@@ -1674,7 +1883,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           const p = abrAll.find((x) => x.id === pid);
           const tm = acl.teams.find((x) => x.id === tid);
           if (!p || !tm) return;
-          if (tm.squad.length >= MAX_SQUAD) return showToast(tm.name + " squad full (25/25)!");
+          if (tm.squad.length >= MAX_SQUAD) return showToast(tm.name + " squad full (16/16)!");
           tm.squad.push({ id: p.id, name: p.fullName, countryCode: "ABR", role: p.role, battingHand: p.battingHand || "RHB", bowlingStyle: p.bowlingStyle || "None (Non-Bowler)", batSkill: p.batSkill || 75, bowlSkill: p.bowlSkill || 40, age: p.age || 22, price: 0, manualAbr: true });
           const ri = acl.auctionPool.findIndex((x) => x.id === p.id);
           if (ri !== -1) { acl.auctionPool.splice(ri, 1); if (acl.currentLotId === p.id) resetLot(acl); }
@@ -1702,6 +1911,14 @@ window.AbristanHQ = window.AbristanHQ || {};
         const btn = document.getElementById("btnAclToggleCheers");
         btn.textContent = cheersSoundOn ? "🔊 Cheers" : "🔇 Muted";
         btn.classList.toggle("btn-green", cheersSoundOn);
+      };
+      document.getElementById("btnAclOpenShortlist").onclick = () => {
+        acl.uiAuctionPanel = "SHORTLIST";
+        shortlistDisplayLimit = 50;
+        syncBottomTabPills();
+        updateBottomPanel();
+        const bp = document.getElementById("aclBottomPanelSlot");
+        if (bp) bp.scrollIntoView({ behavior: "smooth", block: "nearest" });
       };
       document.getElementById("btnAclFreshS1").onclick = () => startNewSeason(1);
       document.getElementById("btnAclNextSeason").onclick = () => startNewSeason(sNum + 1);
@@ -1859,7 +2076,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       const vcObj  = (tm.squad || []).find((p) => p.id === tm.viceCaptainId) || null;
       const roles = getCoachRolesCatalog();
 
-      const teamOpts = acl.teams.map((t) => '<option value="' + t.id + '"' + (t.id === tm.id ? " selected" : "") + '>' + t.name + (t.id === acl.userTeamId ? " (YOUR TEAM)" : "") + ' (' + t.squad.length + '/25)</option>').join("");
+      const teamOpts = acl.teams.map((t) => '<option value="' + t.id + '"' + (t.id === tm.id ? " selected" : "") + '>' + t.name + (t.id === acl.userTeamId ? " (YOUR TEAM)" : "") + ' (' + t.squad.length + '/16)</option>').join("");
       const sqOpts = (selPid) => '<option value="">-- Select Player --</option>'
         + (tm.squad || []).map((p) => '<option value="' + p.id + '"' + (p.id === selPid ? " selected" : "") + '>' + p.name + ' [' + p.countryCode + ' · ' + p.role + ']</option>').join("");
 
@@ -1985,12 +2202,12 @@ window.AbristanHQ = window.AbristanHQ || {};
             return '<tr class="' + (i < 4 ? "qual-row" : "") + (t.id === acl.userTeamId ? " host-row" : "") + '"><td><b>#' + (i + 1) + '</b></td><td><b>' + t.name + '</b></td><td>' + zTag + '</td><td>' + t.p + '</td><td>' + t.w + '</td><td>' + t.l + '</td><td><b class="gold">' + t.pts + '</b></td><td>' + (t.nrr >= 0 ? "+" : "") + t.nrr.toFixed(2) + '</td><td><button class="btn btn-sm acl-ren-btn" data-tid="' + t.id + '" type="button">Edit</button></td></tr>';
           }).join("")
         + '</tbody></table></div>'
-        + '<div class="section-title" style="margin-top:12px;"><span>6 Franchise Squads (25 Max · Overseas Unlimited · 1000 Cr ZED)</span></div>'
+        + '<div class="section-title" style="margin-top:12px;"><span>6 Franchise Squads (16 Max · Overseas Unlimited · 1000 Cr ZED)</span></div>'
         + '<div class="row-2">'
         + acl.teams.map((t) => {
             const ment = (t.staff && t.staff.mentor) ? t.staff.mentor.name : "-";
             const hc = (t.staff && t.staff.headCoach) ? t.staff.headCoach.name : "-";
-            return '<div class="card" style="padding:9px;margin:0;"><b class="gold">' + t.name + '</b> <span class="muted" style="font-size:0.7rem;">(' + t.region + ' · Purse ' + formatZed(t.budget, true) + ' ZED · Sq ' + t.squad.length + '/25 · OS ' + countOverseas(t) + ')</span>'
+            return '<div class="card" style="padding:9px;margin:0;"><b class="gold">' + t.name + '</b> <span class="muted" style="font-size:0.7rem;">(' + t.region + ' · Purse ' + formatZed(t.budget, true) + ' ZED · Sq ' + t.squad.length + '/16 · OS ' + countOverseas(t) + ')</span>'
               + '<div class="muted" style="font-size:0.66rem;margin-top:2px;">👑 Mentor: <b style="color:#fef08a;">' + ment + '</b> · 🎯 Head Coach: <b>' + hc + '</b></div>'
               + '<div class="muted" style="font-size:0.7rem;margin-top:4px;line-height:1.45;">' + (t.squad.length ? t.squad.map((p) => p.name + (t.captainId === p.id ? " [C]" : t.viceCaptainId === p.id ? " [VC]" : "") + " [" + p.countryCode + "] (" + (p.price ? formatZed(p.price, true) : "ABR") + ")").join(" · ") : "No players bought yet") + '</div></div>';
           }).join("")
