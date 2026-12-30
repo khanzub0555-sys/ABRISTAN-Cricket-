@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>ABRISTAN Cricket HQ v1.01.34 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
-  <link rel="stylesheet" href="./style.css?v=10134" />
+  <title>ABRISTAN Cricket HQ v1.01.35 — TV Broadcast, 6-Team ACL, Real Records &amp; Team Nets</title>
+  <link rel="stylesheet" href="./style.css?v=10135" />
 </head>
 <body>
 
@@ -13,7 +13,7 @@
     <div class="brand-wrap">
       <div class="brand-logo-box" id="headerBoardLogo">ACB</div>
       <div class="brand">
-        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.34</span></h1>
+        <h1>ABRISTAN CRICKET HQ <span class="ver-pill">v1.01.35</span></h1>
         <p id="headerModeSub">Men's Cricket · Managing ABRISTAN · Milestones · Broadcast</p>
       </div>
     </div>
@@ -190,7 +190,7 @@
         <button class="pill active" data-sf="ALL" type="button">All Upcoming</button>
         <button class="pill" data-sf="SERIES" type="button">Series &amp; Tours</button>
         <button class="pill" data-sf="CUPS" type="button">World Cup &amp; Cups</button>
-        <button class="pill" data-sf="ACL" type="button">ACL T10</button>
+        <button class="pill" data-sf="ACL" type="button">ICL 25-Over</button>
         <button class="pill" data-sf="DOMESTIC" type="button">Regional Domestic</button>
       </div>
       <div id="scheduleTabList"></div>
@@ -266,11 +266,11 @@
     <div id="extraTournamentBox" style="display:none;"></div>
   </section>
 
-  <!-- TAB 3: DEDICATED ACL T10 (AUCTION, SCHEDULE, POINTS TABLE/RANKINGS, RECORDS) -->
+  <!-- TAB 3: DEDICATED ICL 25-Over (AUCTION, SCHEDULE, POINTS TABLE/RANKINGS, RECORDS) -->
   <section id="tab-acl" class="tab-panel">
     <div class="card">
       <div class="section-title">
-        <span>ABRISTAN Champions League (ACL T10)</span>
+        <span>ABRISTAN Champions League (ICL 25-Over)</span>
         <select id="aclUserTeamSelect" style="background:#071222;color:#fff;border:1px solid var(--border);padding:5px 8px;border-radius:7px;font-size:0.76rem;"></select>
       </div>
       <div class="pill-row" id="aclSubPills">
@@ -588,7 +588,7 @@
   </div>
 </div>
 
-<!-- CAREER RESET MODAL (v1.01.34 — Clean Career Restart without Breaking Auto-Save!) -->
+<!-- CAREER RESET MODAL (v1.01.35 — Clean Career Restart without Breaking Auto-Save!) -->
 <div class="modal-backdrop" id="careerResetModal">
   <div class="dialog-modal" style="max-width:460px;">
     <h3>Reset Career &amp; Start Fresh?</h3>
@@ -644,7 +644,7 @@
   <button class="nav-btn" data-tab="tab-schedule">Schedule</button>
   <button class="nav-btn" data-tab="tab-series">Series</button>
   <button class="nav-btn" data-tab="tab-worldcup">Cups</button>
-  <button class="nav-btn" data-tab="tab-acl">ACL T10</button>
+  <button class="nav-btn" data-tab="tab-acl">ICL 25-Over</button>
   <button class="nav-btn" data-tab="tab-rankings">Ranks</button>
   <button class="nav-btn" data-tab="tab-records">Records</button>
   <button class="nav-btn" data-tab="tab-history">History</button>
@@ -659,32 +659,32 @@
     var box = document.getElementById("bootWarning");
     if (box) {
       box.style.display = "block";
-      box.innerHTML = "<b>App Error (v1.01.34):</b> " + (e.message || "Script error") + " — verify all 18 files are uploaded in the same root folder.";
+      box.innerHTML = "<b>App Error (v1.01.35):</b> " + (e.message || "Script error") + " — verify all 18 files are uploaded in the same root folder.";
     }
   });
 </script>
-<script src="./flags.js?v=10134"></script>
-<script src="./abristan_data.js?v=10134"></script>
-<script src="./womens_data.js?v=10134"></script>
-<script src="./asset_db.js?v=10134"></script>
-<script src="./cloud_sync.js?v=10134"></script>
-<script src="./match_engine.js?v=10134"></script>
-<script src="./broadcast_ui.js?v=10134"></script>
-<script src="./contracts_module.js?v=10134"></script>
-<script src="./acl_module.js?v=10134"></script>
-<script src="./pdf_export.js?v=10134"></script>
-<script src="./live_match_ui.js?v=10134"></script>
-<script src="./tournaments_series.js?v=10134"></script>
-<script src="./training_nets.js?v=10134"></script>
-<script src="./milestones.js?v=10134"></script>
-<script src="./academy_module.js?v=10134"></script>
-<script src="./app.js?v=10134"></script>
+<script src="./flags.js?v=10135"></script>
+<script src="./abristan_data.js?v=10135"></script>
+<script src="./womens_data.js?v=10135"></script>
+<script src="./asset_db.js?v=10135"></script>
+<script src="./cloud_sync.js?v=10135"></script>
+<script src="./match_engine.js?v=10135"></script>
+<script src="./broadcast_ui.js?v=10135"></script>
+<script src="./contracts_module.js?v=10135"></script>
+<script src="./acl_module.js?v=10135"></script>
+<script src="./pdf_export.js?v=10135"></script>
+<script src="./live_match_ui.js?v=10135"></script>
+<script src="./tournaments_series.js?v=10135"></script>
+<script src="./training_nets.js?v=10135"></script>
+<script src="./milestones.js?v=10135"></script>
+<script src="./academy_module.js?v=10135"></script>
+<script src="./app.js?v=10135"></script>
 <script>
   window.addEventListener("DOMContentLoaded", function () {
     if (!window.__ABRISTAN_BOOTED__) {
       var box = document.getElementById("bootWarning");
       box.style.display = "block";
-      box.innerHTML = "<b>Missing / Cached Files (v1.01.34):</b> Upload all 18 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
+      box.innerHTML = "<b>Missing / Cached Files (v1.01.35):</b> Upload all 18 files (index.html, style.css, flags.js, abristan_data.js, womens_data.js, asset_db.js, cloud_sync.js, match_engine.js, broadcast_ui.js, acl_module.js, pdf_export.js, live_match_ui.js, tournaments_series.js, training_nets.js, milestones.js, app.js) in root folder and reload.";
     }
   });
 </script>

@@ -11,8 +11,8 @@ window.AbristanHQ = window.AbristanHQ || {};
   const TEST_MATCH_BALLS = 2700;   // 450 overs total
   const MAX_COMM_LOG = 65;         // Hard cap to guarantee zero lag even after 400+ overs
   const MAX_SHOT_EVENTS = 45;      // Keep canvas redraw lightning-fast on 100+ overs
-  const MAX_TEAM_SCORE = { T10: 250, T20I: 500, ODI: 800, TEST: 1100 };
-  const SOFT_CAP_SCORE = { T10: 175, T20I: 360, ODI: 560, TEST: 820 };
+  const MAX_TEAM_SCORE = { T10: 250, T20I: 500, T25: 560, ODI: 800, TEST: 1100 };
+  const SOFT_CAP_SCORE = { T10: 175, T20I: 360, T25: 400, ODI: 560, TEST: 820 };
 
   const BATTING_PLANS = {
     standard:       { label: "Normal Approach",         w: 0.000,  r: 0.00 },
@@ -404,6 +404,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
   function maxOversForBowler(format, maxInningsOvers) {
     if (format === "T20I") return 4;
+    if (format === "T25") return 5;
     if (format === "T10") return 2;
     if (format === "ODI") return 10;
     return maxInningsOvers || 450;
@@ -436,6 +437,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     }
     const overIdx = Math.floor((ballNumberInInn - 1) / 6) + 1;
     if (format === "T10") return overIdx <= 2 ? "pp" : overIdx <= 7 ? "mid" : "death";
+    if (format === "T25") return overIdx <= 5 ? "pp" : overIdx <= 19 ? "mid" : "death";
     if (format === "T20I") return overIdx <= 6 ? "pp" : overIdx <= 15 ? "mid" : "death";
     return overIdx <= 10 ? "pp" : overIdx <= 40 ? "mid" : "death"; // ODI
   }
@@ -885,7 +887,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       const nextBowlTeam = prevBatIsA ? session.teamA : session.teamB;
       const nextBatSq = prevBatIsA ? session.squadB : session.squadA;
       const nextBowlSq = prevBatIsA ? session.squadA : session.squadB;
-      const nextOvers = session.format === "T10" ? 10 : session.format === "T20I" ? 20 : 50;
+      const nextOvers = session.format === "T10" ? 10 : session.format === "T25" ? 25 : session.format === "T20I" ? 20 : 50;
       session.innings.push(buildInningsState({
         teamObj: nextBatTeam, bowlTeamObj: nextBowlTeam, batSquad: nextBatSq, bowlSquad: nextBowlSq,
         format: session.format, maxOvers: nextOvers, target: session.innings[0].runs + 1
@@ -1144,9 +1146,9 @@ window.AbristanHQ = window.AbristanHQ || {};
     const confRunBonus = ((typeof cur.confidence === "number" ? cur.confidence : 70) - 60) * 0.0010;
     const confWktControl = ((typeof bowler.confidence === "number" ? bowler.confidence : 70) - 60) * 0.00030 - ((typeof cur.confidence === "number" ? cur.confidence : 70) - 60) * 0.00022;
 
-    const planScale = session.format === "T10" ? 0.028 : session.format === "T20I" ? 0.025 : session.format === "ODI" ? 0.0125 : 0.0105;
-    const baseW = session.format === "T10" ? 0.030 : session.format === "T20I" ? 0.025 : session.format === "ODI" ? 0.014 : 0.0125;
-    const presScale = session.format === "T10" ? 0.016 : session.format === "T20I" ? 0.015 : session.format === "ODI" ? 0.009 : 0.007;
+    const planScale = session.format === "T10" ? 0.028 : session.format === "T20I" ? 0.025 : session.format === "T25" ? 0.020 : session.format === "ODI" ? 0.0125 : 0.0105;
+    const baseW = session.format === "T10" ? 0.030 : session.format === "T20I" ? 0.025 : session.format === "T25" ? 0.021 : session.format === "ODI" ? 0.014 : 0.0125;
+    const presScale = session.format === "T10" ? 0.016 : session.format === "T20I" ? 0.015 : session.format === "T25" ? 0.012 : session.format === "ODI" ? 0.009 : 0.007;
     const dotPres = Number(inn.dotPressure) || 0;
     const pressureW = (dotPres / 100) * (presScale * (0.35 + 0.90 * planSynergy));
     const planW = (isTest ? -0.004 : -0.005) + (planScale * planSynergy);
@@ -1597,7 +1599,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const session = {
       id: "LIVE_" + Date.now(),
       userCode: activeUserCode,
-      matchLabel: matchLabel || (seriesContext ? seriesContext.seriesName : (tournamentContext ? tournamentContext.badge : (aclContext ? "ACL T10" : "INTERNATIONAL MATCH"))),
+      matchLabel: matchLabel || (seriesContext ? seriesContext.seriesName : (tournamentContext ? tournamentContext.badge : (aclContext ? "ICL 25-OVER" : "INTERNATIONAL MATCH"))),
       seriesContext: seriesContext || null,
       tournamentContext: tournamentContext || null,
       aclContext: aclContext || null,
@@ -1683,6 +1685,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     session.squadA = xi;
     session.benchA = fullBenchA.map((p) => ({ id: p.id, fullName: p.fullName, role: p.role })); // lean!
     session.impactSubsA = fullBenchA.map((p) => ({ ...p }));
+    if (Array.isArray(session.impactSubsA) && session.impactSubsA.length > 0) session.impactCandidatesA = session.impactSubsA.slice(0, 5).map((p) => p.id);
     const fullSqB = Array.isArray(session.squadB) ? session.squadB : [];
     session.impactSubsB = fullSqB.slice(11).map((p) => ({ ...p }));
     session.squadB = fullSqB.slice(0, 11);
@@ -1697,7 +1700,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     const second = first.code === session.teamA.code ? session.teamB : session.teamA;
     const firstSq = first.code === session.teamA.code ? session.squadA : session.squadB;
     const secondSq = second.code === session.teamA.code ? session.squadA : session.squadB;
-    const overs = session.format === "T10" ? 10 : session.format === "T20I" ? 20 : session.format === "ODI" ? 50 : 450;
+    const overs = session.format === "T10" ? 10 : session.format === "T25" ? 25 : session.format === "T20I" ? 20 : session.format === "ODI" ? 50 : 450;
 
     session.innings = [buildInningsState({
       teamObj: first, bowlTeamObj: second, batSquad: firstSq, bowlSquad: secondSq,
@@ -1915,7 +1918,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (!Array.isArray(session.subsLog)) session.subsLog = [];
     session.subsLog.push({ teamCode, inName: subP.fullName, outName, overs: inn ? inn.oversText : "0.0" });
 
-    const label = (session.format === "T10" || session.format === "T20I") ? "IMPACT SUB ⚡" : "SUBSTITUTE 🔄";
+    const label = (session.format === "T10" || session.format === "T25" || session.format === "T20I") ? "IMPACT SUB ⚡" : "SUBSTITUTE 🔄";
     const msg = "[" + label + "] " + subP.fullName + " replaces " + outName + "!";
     if (inn) inn.commentary.unshift({ type: "milestone-hit", text: msg });
     return { ok: true, msg };

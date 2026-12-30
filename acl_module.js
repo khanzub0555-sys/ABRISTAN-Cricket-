@@ -3,7 +3,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const HQ = window.AbristanHQ;
-  const ACL_VER = "1.01.34";
+  const ACL_VER = "1.01.35";
   const MAX_SQUAD = 16;
   const MIN_SQUAD = 11;
   const INITIAL_PURSE_CR = 1000; // 1000 Crore ZED (= ₹500 Crore INR)
@@ -1022,7 +1022,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           const eid = "ACL_" + matchObj.id + "_" + ev.kind + "_" + ev.tier + "_" + ev.playerName + "_" + ev.overs;
           if (!appState.streakLog.some((x) => x.id === eid)) {
             appState.streakLog.unshift({
-              id: eid, date: dt, format: "T10",
+              id: eid, date: dt, format: "T25",
               match: res.teamA.name + " vs " + res.teamB.name + " (ACL)",
               venue: venueTxt, playerName: ev.playerName, countryCode: "ABR",
               tier: ev.tier, kind: ev.kind, title: ev.title, detail: ev.detail, overs: ev.overs
@@ -1961,7 +1961,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           + '<div style="min-width:0;flex:1;"><span class="gold" style="font-size:0.72rem;font-weight:800;">' + label + '</span> <span class="muted" style="font-size:0.65rem;">(' + subNote + ')</span> · <b>' + teamName(m.a) + ' vs ' + teamName(m.b) + '</b>'
           + (m.played ? ('<div class="green" style="font-size:0.7rem;">' + m.result + '</div>') : ('<div style="margin-top:4px;"><select class="acl-po-ven" data-rk="' + rk + '" style="width:100%;max-width:290px;background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px;font-size:0.68rem;">' + venueOptionsHTML(m.venueId) + '</select></div>'))
           + '</div>'
-          + (!m.played ? '<div style="display:flex;gap:4px;">' + (involves ? '<button class="btn btn-gold btn-sm acl-po-live" data-rk="' + rk + '" type="button">Play Live</button>' : '') + '<button class="btn btn-sm acl-po-sim" data-rk="' + rk + '" type="button">Sim</button></div>' : '<span class="green" style="font-size:0.7rem;font-weight:800;">Done</span>')
+          + (!m.played ? '<div style="display:flex;gap:4px;">' + (involves ? '<button class="btn btn-gold btn-sm acl-po-live" data-rk="' + rk + '" type="button">▶ Play Live</button>' : '<button class="btn btn-sm acl-po-sim" data-rk="' + rk + '" type="button">Sim AI</button>') + '</div>' : '<span class="green" style="font-size:0.7rem;font-weight:800;">Done</span>')
           + '</div>'
         );
       };
@@ -1979,11 +1979,11 @@ window.AbristanHQ = window.AbristanHQ || {};
 
       container.innerHTML = capStrip
         + '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px;">'
-        + '<button class="btn btn-gold btn-sm" id="btnAclNextMatch" type="button">Sim Next Match (' + rem.length + ' left)</button>'
-        + '<button class="btn btn-primary btn-sm" id="btnAclSimAll" type="button">Sim All League Matches</button>'
+        + '<button class="btn btn-gold btn-sm" id="btnAclPlayMyNext" type="button">▶ Play My Next Match Live</button>'
+        + '<button class="btn btn-primary btn-sm" id="btnAclSimAIOnly" type="button">Sim AI Matches Only (Other Teams)</button>'
         + '</div>'
-        + (playoffRows.length ? ('<div class="card" style="padding:10px;margin-bottom:10px;border-color:var(--gold);"><div class="gold" style="font-weight:800;font-size:0.8rem;margin-bottom:6px;">IPL-STYLE ACL T10 PLAYOFFS (Q1 · Eliminator · Q2 · Final)</div><div class="ser-fix-list">' + playoffRows.join("") + '</div></div>') : "")
-        + '<div class="muted" style="font-size:0.72rem;margin-bottom:6px;">Season ' + (acl.seasonNumber || 1) + ' · 30 Home &amp; Away Matches · IPL Live Rules Active (Impact Player · 2 DRS · Free Hit · 2 Bouncers/Ov · Super Over)</div>'
+        + (playoffRows.length ? ('<div class="card" style="padding:10px;margin-bottom:10px;border-color:var(--gold);"><div class="gold" style="font-weight:800;font-size:0.8rem;margin-bottom:6px;">IPL-STYLE ICL 25-OVER PLAYOFFS (Q1 · Eliminator · Q2 · Final)</div><div class="ser-fix-list">' + playoffRows.join("") + '</div></div>') : "")
+        + '<div class="muted" style="font-size:0.72rem;margin-bottom:6px;">Season ' + (acl.seasonNumber || 1) + ' · <b>25 Overs/Side (5 ov/bowler)</b> · 30 Home &amp; Away Matches · Aapki team ke saare matches <b>Play Live</b> (Toss → XI &amp; Impact Sub → Match)</div>'
         + '<div class="ser-fix-list">'
         + acl.schedule.map((m, idx) => {
             const involves = (m.a === acl.userTeamId || m.b === acl.userTeamId);
@@ -1996,8 +1996,7 @@ window.AbristanHQ = window.AbristanHQ || {};
               + '</div>'
               + (!m.played
                   ? '<div style="display:flex;gap:4px;flex-shrink:0;">'
-                    + (involves ? '<button class="btn btn-gold btn-sm acl-play-live" data-idx="' + idx + '" type="button">Play Live</button>' : '')
-                    + '<button class="btn btn-sm acl-sim-one" data-idx="' + idx + '" type="button">Sim</button>'
+                    + (involves ? '<button class="btn btn-gold btn-sm acl-play-live" data-idx="' + idx + '" type="button">▶ Play Live</button>' : '<button class="btn btn-sm acl-sim-one" data-idx="' + idx + '" type="button">Sim AI</button>')
                     + '</div>'
                   : '<span class="green" style="font-size:0.68rem;font-weight:800;">Done</span>')
               + '</div>';
@@ -2021,7 +2020,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         const tB = acl.teams.find((x) => x.id === m.b);
         const st = state.stadiums.find((s) => s.id === m.venueId) || abrVenues[0] || state.stadiums[0];
         const res = HQ.MatchEngine.simulateMatch({
-          format: "T10",
+          format: "T25",
           teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name },
           squadA: buildACLMatchSquad(tA, state), squadB: buildACLMatchSquad(tB, state), stadium: st,
           difficulty: state.matchDifficulty || "MEDIUM"
@@ -2036,20 +2035,23 @@ window.AbristanHQ = window.AbristanHQ || {};
       container.querySelectorAll(".acl-po-sim").forEach((btn) => {
         btn.onclick = () => simOne(acl.playoffs[btn.dataset.rk], true, btn.dataset.rk);
       });
-      document.getElementById("btnAclNextMatch").onclick = () => {
-        const nx = acl.schedule.find((m) => !m.played);
-        if (nx) simOne(nx, false, "");
-        else showToast("Saare 30 league matches ho chuke! IPL Playoffs khelein.");
+      document.getElementById("btnAclPlayMyNext").onclick = () => {
+        const myIdx = acl.schedule.findIndex((m) => !m.played && (m.a === acl.userTeamId || m.b === acl.userTeamId));
+        if (myIdx !== -1) {
+          launchACLLiveMatch({ isPlayoff: false, matchIdx: myIdx });
+        } else {
+          showToast("Aapki team ke saare league matches ho chuke! Playoffs check karein.");
+        }
       };
-      document.getElementById("btnAclSimAll").onclick = () => {
+      document.getElementById("btnAclSimAIOnly").onclick = () => {
         let cnt = 0;
         acl.schedule.forEach((m) => {
-          if (m.played) return;
+          if (m.played || m.a === acl.userTeamId || m.b === acl.userTeamId) return;
           const tA = acl.teams.find((x) => x.id === m.a);
           const tB = acl.teams.find((x) => x.id === m.b);
           const st = state.stadiums.find((s) => s.id === m.venueId) || abrVenues[0];
           const res = HQ.MatchEngine.simulateMatch({
-            format: "T10",
+            format: "T25",
             teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name },
             squadA: buildACLMatchSquad(tA, state), squadB: buildACLMatchSquad(tB, state), stadium: st,
             difficulty: state.matchDifficulty || "MEDIUM"
@@ -2058,7 +2060,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           cnt++;
         });
         saveState(true); rerender();
-        showToast(cnt + " ACL league matches simulated! Qualifier 1 & Eliminator unlocked.");
+        showToast(cnt + " AI-only matches simulated! Aapke saare matches Play Live ke liye safe hain.");
       };
       return;
     }

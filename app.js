@@ -914,7 +914,7 @@
 
   function recordInternationalResult(res, compMeta) {
     const fmt = res.format;
-    if (fmt === "T10") return;
+    if (fmt === "T10" || fmt === "T25") return;
     const cA = res.teamA.code, cB = res.teamB.code;
 
     // 1. Update 4-Part Career Stats (Batting, Bowling, Fielding, Wicketkeeping) + Rating Points!
@@ -1714,7 +1714,7 @@
             const ac = sess.aclContext;
             const mObj = ac.isPlayoff ? state.acl.playoffs[ac.roundKey] : state.acl.schedule[ac.matchIdx];
             if (mObj) HQ.ACLModule.recordACLMatchResult(state.acl, mObj, res, ac.isPlayoff, ac.roundKey, state);
-            pushMatchToLedger(res, { compKey: "ACL", compName: "ACL T10 League" });
+            pushMatchToLedger(res, { compKey: "ACL", compName: "ICL 25-Over League" });
           } else if (sess && sess.domesticContext && HQ.AcademyModule) {
             const dc = sess.domesticContext;
             const cup = state.domesticCup;
@@ -2275,7 +2275,7 @@
     switchTab("tab-match");
     if (HQ.LiveMatchUI) { HQ.LiveMatchUI.resetUI(); HQ.LiveMatchUI.openArena(); }
     const session = Engine.createLiveSession({
-      format: "T10",
+      format: "T25",
       teamA: { code: uTeam.id, name: uTeam.name },
       teamB: { code: oTeam.id, name: oTeam.name },
       squadA: (HQ.ACLModule.buildACLFullSquad ? HQ.ACLModule.buildACLFullSquad(uTeam, state) : HQ.ACLModule.buildACLMatchSquad(uTeam, state)),
@@ -2283,13 +2283,13 @@
       stadium: st,
       aclContext: { ...ac, userTeamId: acl.userTeamId },
       difficulty: state.matchDifficulty || "MEDIUM",
-      matchLabel: `ACL T10 · ${m.id}`,
+      matchLabel: `ICL 25-Over · ${m.id}`,
       showIntro: true
     });
     state.activeLiveMatch = session;
     saveState(true);
     renderLiveMatch();
-    showToast(`ACL T10 ${m.id}: ${uTeam.name} vs ${oTeam.name} Live!`);
+    showToast(`ICL 25-Over ${m.id}: ${uTeam.name} vs ${oTeam.name} Live!`);
   }
 
 
@@ -2426,7 +2426,7 @@
       const addAclPO = (lbl, rk, m) => {
         if (!m || m.played) return;
         items.push({
-          cat: "ACL", fmt: "T10", comp: "ACL T10 Playoffs", label: lbl,
+          cat: "ACL", fmt: "T25", comp: "ICL 25-Over Playoffs", label: lbl,
           matchHtml: `<b>${tName(m.a)}</b> vs <b>${tName(m.b)}</b>`,
           venue: vName(m.venueId),
           canLive: (m.a === acl.userTeamId || m.b === acl.userTeamId),
@@ -2434,7 +2434,7 @@
           onSim: () => {
             const tA = acl.teams.find((x) => x.id === m.a), tB = acl.teams.find((x) => x.id === m.b);
             const st = state.stadiums.find((x) => x.id === m.venueId) || state.stadiums[0];
-            const res = Engine.simulateMatch({ format: "T10", teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name }, squadA: HQ.ACLModule.buildACLMatchSquad(tA, state), squadB: HQ.ACLModule.buildACLMatchSquad(tB, state), stadium: st, difficulty: state.matchDifficulty || "MEDIUM" });
+            const res = Engine.simulateMatch({ format: "T25", teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name }, squadA: HQ.ACLModule.buildACLMatchSquad(tA, state), squadB: HQ.ACLModule.buildACLMatchSquad(tB, state), stadium: st, difficulty: state.matchDifficulty || "MEDIUM" });
             HQ.ACLModule.recordACLMatchResult(acl, m, res, true, rk, state);
             saveState(true); renderAll(); showToast(res.summary);
           }
@@ -2444,7 +2444,7 @@
       acl.schedule.forEach((m, idx) => {
         if (m.played || (m.a !== acl.userTeamId && m.b !== acl.userTeamId)) return;
         items.push({
-          cat: "ACL", fmt: "T10", comp: "ACL T10 League", label: m.id + " · " + m.leg,
+          cat: "ACL", fmt: "T25", comp: "ICL 25-Over League", label: m.id + " · " + m.leg,
           matchHtml: `<b>${tName(m.a)}</b> vs <b>${tName(m.b)}</b>`,
           venue: vName(m.venueId),
           canLive: true,
@@ -2452,7 +2452,7 @@
           onSim: () => {
             const tA = acl.teams.find((x) => x.id === m.a), tB = acl.teams.find((x) => x.id === m.b);
             const st = state.stadiums.find((x) => x.id === m.venueId) || state.stadiums[0];
-            const res = Engine.simulateMatch({ format: "T10", teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name }, squadA: HQ.ACLModule.buildACLMatchSquad(tA, state), squadB: HQ.ACLModule.buildACLMatchSquad(tB, state), stadium: st, difficulty: state.matchDifficulty || "MEDIUM" });
+            const res = Engine.simulateMatch({ format: "T25", teamA: { code: tA.id, name: tA.name }, teamB: { code: tB.id, name: tB.name }, squadA: HQ.ACLModule.buildACLMatchSquad(tA, state), squadB: HQ.ACLModule.buildACLMatchSquad(tB, state), stadium: st, difficulty: state.matchDifficulty || "MEDIUM" });
             HQ.ACLModule.recordACLMatchResult(acl, m, res, false, "", state);
             saveState(true); renderAll(); showToast(res.summary);
           }

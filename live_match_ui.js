@@ -1517,7 +1517,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (fieldSetupMode && isUserBowling) {
       const fList = (inn.fieldPositions && inn.fieldPositions.length === 9) ? inn.fieldPositions : BASE_FIELDERS;
       const counts = HQ.MatchEngine.countFieldersInsideCircle(fList);
-      const isPowerplayNow = (session.format === "T10" && inn.balls < 18) || (session.format === "T20I" && inn.balls < 36) || (session.format === "ODI" && inn.balls < 60);
+      const isPowerplayNow = (session.format === "T10" && inn.balls < 18) || (session.format === "T25" && inn.balls < 30) || (session.format === "T20I" && inn.balls < 36) || (session.format === "ODI" && inn.balls < 60);
       const nonPpWarn = !isPowerplayNow && session.format !== "TEST" && counts.outside > 5;
       const ppWarn = (isPowerplayNow && counts.outside > 2) || nonPpWarn;
       const presetBtns = Object.entries(HQ.MatchEngine.FIELD_PRESETS).map(([k, pr]) => {
@@ -1595,7 +1595,7 @@ window.AbristanHQ = window.AbristanHQ || {};
                     : bwlRec ? (" [" + HQ.MatchEngine.fmtOvers(bwlRec.balls) + " ov]") : "";
         return "<option value=\"" + p.id + "\">" + (p.fullName || p.name) + " (" + p.role + ")" + stTag + "</option>";
       }).join("");
-      const subTitle = (session.format === "T10" || session.format === "T20I")
+      const subTitle = (session.format === "T10" || session.format === "T25" || session.format === "T20I")
         ? "🔄 MATCH SUBSTITUTE / IMPACT PLAYER (" + availSubsA.length + " Bench Options)"
         : "🔄 MATCH SUBSTITUTE SELECTOR (" + availSubsA.length + " Bench Options)";
       impactModalHtml = "<div class=\"lc-overlay-modal\"><div class=\"lc-overlay-card\" style=\"max-width:460px;\">"
