@@ -4187,7 +4187,7 @@
       return;
     }
     // 2. Check any open in-app modal
-    const openModalIds = ["historyDetailModal", "careerResetModal", "cloudSyncModal", "playerModal", "confirmModal", "renameVenueModal"];
+    const openModalIds = ["aclPlayerActionModal", "historyDetailModal", "careerResetModal", "cloudSyncModal", "playerModal", "confirmModal", "renameVenueModal"];
     for (const mid of openModalIds) {
       const el = document.getElementById(mid);
       if (el && el.classList.contains("open")) {

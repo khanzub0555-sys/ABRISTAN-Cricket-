@@ -3,7 +3,7 @@ window.AbristanHQ = window.AbristanHQ || {};
 
 (function () {
   const HQ = window.AbristanHQ;
-  const ACL_VER = "1.01.35";
+  const ACL_VER = "1.01.36";
   const MAX_SQUAD = 16;
   const MIN_SQUAD = 11;
   const INITIAL_PURSE_CR = 1000; // 1000 Crore ZED (= ₹500 Crore INR)
@@ -261,6 +261,394 @@ window.AbristanHQ = window.AbristanHQ || {};
     tm.staff[roleKey].name = clean;
     return true;
   }
+  function ensureTransfersLog(acl) {
+    if (!Array.isArray(acl.transfersLog)) acl.transfersLog = [];
+    return acl.transfersLog;
+  }
+
+  function removeSquadPlayer(acl, teamId, playerId, mode, refundPurse) {
+    const tmIdx = (acl.teams || []).findIndex((x) => x.id === teamId);
+    if (tmIdx === -1) return { ok: false, msg: "Team nahi mili." };
+    const tm = acl.teams[tmIdx];
+    const pIdx = (tm.squad || []).findIndex((p) => p.id === playerId);
+    if (pIdx === -1) return { ok: false, msg: "Player squad mein nahi mila." };
+
+    const removed = tm.squad.splice(pIdx, 1)[0];
+    const doRefund = refundPurse !== false;
+    const paidPrice = roundZed(Number(removed.price) || 0);
+    const refundAmt = doRefund ? paidPrice : 0;
+    if (refundAmt > 0) {
+      tm.budget = roundZed((Number(tm.budget) || 0) + refundAmt);
+    }
+
+    const isDelete = mode === "DELETE";
+    const poolIdx = (acl.auctionPool || []).findIndex((x) => x.id === playerId);
+    if (isDelete) {
+      if (poolIdx !== -1) acl.auctionPool.splice(poolIdx, 1);
+      if (acl.currentLotId === playerId) acl.currentLotId = null;
+      if (shortlistDraftIds && shortlistDraftIds.has(playerId)) shortlistDraftIds.delete(playerId);
+    } else {
+      // RELEASE back into live auction pool as available for bidding again!
+      if (poolIdx !== -1) {
+        acl.auctionPool[poolIdx].soldTo = null;
+        acl.auctionPool[poolIdx].soldPrice = 0;
+        acl.auctionPool[poolIdx].isAccelerated = false;
+      } else {
+        const star = Math.max(removed.batSkill || 65, removed.bowlSkill || 35);
+        const ti = getPlayerTierAndBase(star, !!removed.manualAbr && star < 80);
+        const cat = classifyAuctionPool({
+          role: removed.role,
+          bowlingStyle: removed.bowlingStyle,
+          countryCode: removed.countryCode,
+          batSkill: removed.batSkill,
+          bowlSkill: removed.bowlSkill
+        });
+        acl.auctionPool.push({
+          id: removed.id,
+          name: removed.name,
+          countryCode: removed.countryCode || "ABR",
+          role: removed.role || "Batsman",
+          battingHand: removed.battingHand || "RHB",
+          bowlingStyle: removed.bowlingStyle || "None (Non-Bowler)",
+          batSkill: removed.batSkill || 65,
+          bowlSkill: removed.bowlSkill || 35,
+          age: removed.age || 24,
+          isUncappedAcademy: false,
+          poolOrder: cat.order,
+          poolLabel: cat.label,
+          perfTier: ti.tier,
+          perfLabel: ti.tierLabel,
+          basePrice: ti.basePrice,
+          soldTo: null,
+          soldPrice: 0
+        });
+      }
+      acl.auctionDone = false;
+    }
+
+    if (tm.captainId === playerId) tm.captainId = null;
+    if (tm.viceCaptainId === playerId) tm.viceCaptainId = null;
+    ensureTeamLeadershipAndStaff(tm, tmIdx, acl.seasonNumber || 1);
+    resetLot(acl);
+
+    const logText = isDelete
+      ? ("DELETED 🗑 " + removed.name + " from " + tm.name + (refundAmt > 0 ? (" (+" + formatZed(refundAmt, true) + " refund)") : ""))
+      : ("RELEASED ↩ " + removed.name + " from " + tm.name + " -> Auction Pool" + (refundAmt > 0 ? (" (+" + formatZed(refundAmt, true) + " refund)") : ""));
+    if (!Array.isArray(acl.bidLog)) acl.bidLog = [];
+    acl.bidLog.unshift(logText);
+    if (acl.bidLog.length > 24) acl.bidLog.length = 24;
+
+    ensureTransfersLog(acl).unshift({
+      ts: Date.now(),
+      type: isDelete ? "DELETE" : "RELEASE",
+      player: removed.name,
+      countryCode: removed.countryCode || "ABR",
+      fromTeam: tm.name,
+      toTeam: isDelete ? "Deleted" : "Auction Pool",
+      fee: refundAmt
+    });
+    if (acl.transfersLog.length > 40) acl.transfersLog.length = 40;
+
+    return { ok: true, removed, refunded: refundAmt, mode: isDelete ? "DELETE" : "RELEASE", msg: logText };
+  }
+
+  function transferSquadPlayer(acl, fromTeamId, playerId, toTeamId, feeCr, swapPlayerId) {
+    if (fromTeamId === toTeamId) return { ok: false, msg: "Do alag teams select karein!" };
+    const fromIdx = (acl.teams || []).findIndex((x) => x.id === fromTeamId);
+    const toIdx = (acl.teams || []).findIndex((x) => x.id === toTeamId);
+    if (fromIdx === -1 || toIdx === -1) return { ok: false, msg: "Team nahi mili." };
+
+    const fromTm = acl.teams[fromIdx];
+    const toTm = acl.teams[toIdx];
+    const pIdx = (fromTm.squad || []).findIndex((p) => p.id === playerId);
+    if (pIdx === -1) return { ok: false, msg: "Player selling team mein nahi mila." };
+
+    const fee = Math.max(0, roundZed(Number(feeCr) || 0));
+    const hasSwap = !!(swapPlayerId && String(swapPlayerId).trim());
+
+    if (!hasSwap && toTm.squad.length >= MAX_SQUAD) {
+      return { ok: false, msg: toTm.name + " squad full (" + MAX_SQUAD + "/" + MAX_SQUAD + ")! Swap option use karein ya pehle wahan se 1 player remove karein." };
+    }
+    if ((Number(toTm.budget) || 0) < fee) {
+      return { ok: false, msg: toTm.name + " ke paas " + formatZed(fee) + " purse nahi hai! (Available: " + formatZed(toTm.budget) + ")" };
+    }
+
+    let swapObj = null;
+    if (hasSwap) {
+      const sIdx = (toTm.squad || []).findIndex((p) => p.id === swapPlayerId);
+      if (sIdx === -1) return { ok: false, msg: "Swap player target team mein nahi mila." };
+      swapObj = toTm.squad.splice(sIdx, 1)[0];
+    }
+
+    const movingPlayer = fromTm.squad.splice(pIdx, 1)[0];
+    movingPlayer.retained = false;
+    movingPlayer.viaRtm = false;
+    movingPlayer.viaTransfer = true;
+    movingPlayer.price = hasSwap ? (Number(movingPlayer.price) || 0) : fee;
+    toTm.squad.push(movingPlayer);
+
+    if (swapObj) {
+      swapObj.retained = false;
+      swapObj.viaRtm = false;
+      swapObj.viaTransfer = true;
+      fromTm.squad.push(swapObj);
+    }
+
+    if (fee > 0) {
+      toTm.budget = Math.max(0, roundZed((Number(toTm.budget) || 0) - fee));
+      fromTm.budget = roundZed((Number(fromTm.budget) || 0) + fee);
+    }
+
+    // Sync auctionPool soldTo/soldPrice
+    const pPool = (acl.auctionPool || []).find((x) => x.id === movingPlayer.id);
+    if (pPool) {
+      pPool.soldTo = toTm.id;
+      if (!hasSwap) pPool.soldPrice = fee;
+    }
+    if (swapObj) {
+      const sPool = (acl.auctionPool || []).find((x) => x.id === swapObj.id);
+      if (sPool) sPool.soldTo = fromTm.id;
+    }
+
+    // Sync season playerStats team label if player has already played matches
+    if (acl.records && acl.records.playerStats) {
+      if (acl.records.playerStats[movingPlayer.name]) {
+        acl.records.playerStats[movingPlayer.name].teamId = toTm.id;
+        acl.records.playerStats[movingPlayer.name].teamName = toTm.name;
+      }
+      if (swapObj && acl.records.playerStats[swapObj.name]) {
+        acl.records.playerStats[swapObj.name].teamId = fromTm.id;
+        acl.records.playerStats[swapObj.name].teamName = fromTm.name;
+      }
+    }
+
+    if (fromTm.captainId === movingPlayer.id) fromTm.captainId = null;
+    if (fromTm.viceCaptainId === movingPlayer.id) fromTm.viceCaptainId = null;
+    if (swapObj) {
+      if (toTm.captainId === swapObj.id) toTm.captainId = null;
+      if (toTm.viceCaptainId === swapObj.id) toTm.viceCaptainId = null;
+    }
+    ensureTeamLeadershipAndStaff(fromTm, fromIdx, acl.seasonNumber || 1);
+    ensureTeamLeadershipAndStaff(toTm, toIdx, acl.seasonNumber || 1);
+
+    const logText = swapObj
+      ? ("SWAP ⇄ " + movingPlayer.name + " (" + fromTm.name + "→" + toTm.name + ") ⇄ " + swapObj.name + (fee > 0 ? (" + " + formatZed(fee, true)) : " (Direct)"))
+      : ("TRANSFER ⇄ " + movingPlayer.name + ": " + fromTm.name + " → " + toTm.name + " (" + (fee > 0 ? formatZed(fee, true) : "Free") + ")");
+
+    if (!Array.isArray(acl.bidLog)) acl.bidLog = [];
+    acl.bidLog.unshift(logText);
+    if (acl.bidLog.length > 24) acl.bidLog.length = 24;
+
+    ensureTransfersLog(acl).unshift({
+      ts: Date.now(),
+      type: swapObj ? "SWAP" : "TRANSFER",
+      player: movingPlayer.name + (swapObj ? (" ⇄ " + swapObj.name) : ""),
+      countryCode: movingPlayer.countryCode || "ABR",
+      fromTeam: fromTm.name,
+      toTeam: toTm.name,
+      fee
+    });
+    if (acl.transfersLog.length > 40) acl.transfersLog.length = 40;
+
+    return { ok: true, msg: logText, moved: movingPlayer, swapped: swapObj };
+  }
+
+  function openPlayerActionModal({ acl, teamId, playerId, initialMode, saveState, showToast, onDone }) {
+    const modal = document.getElementById("aclPlayerActionModal");
+    if (!modal) return;
+    const fromTm = (acl.teams || []).find((x) => x.id === teamId);
+    if (!fromTm) return;
+    const p = (fromTm.squad || []).find((x) => x.id === playerId);
+    if (!p) return;
+
+    const otherTeams = (acl.teams || []).filter((x) => x.id !== teamId);
+    if (!otherTeams.length) return;
+
+    let activeMode = initialMode === "REMOVE" ? "REMOVE" : "TRANSFER";
+    const boughtPrice = roundZed(Number(p.price) || 0);
+    const fImg = HQ.Flags ? HQ.Flags.flagImgHTML(p.countryCode || "ABR", 22) : "";
+
+    const renderModalBody = () => {
+      const targetSelPrev = document.getElementById("aclPaTargetTeam");
+      const selToId = (targetSelPrev && otherTeams.some((x) => x.id === targetSelPrev.value))
+        ? targetSelPrev.value
+        : (otherTeams.find((x) => x.squad.length < MAX_SQUAD)?.id || otherTeams[0].id);
+      const toTm = otherTeams.find((x) => x.id === selToId) || otherTeams[0];
+
+      const titleEl = document.getElementById("aclPaTitle");
+      if (titleEl) titleEl.textContent = "Manage Bought Player — " + p.name;
+
+      const infoEl = document.getElementById("aclPaPlayerInfo");
+      if (infoEl) {
+        infoEl.innerHTML = '<div style="display:flex;align-items:center;gap:8px;">'
+          + fImg
+          + '<div style="min-width:0;flex:1;">'
+          + '<b style="font-size:0.9rem;color:#fff;">' + p.name + '</b> '
+          + '<span class="muted" style="font-size:0.7rem;">[' + (p.countryCode || "ABR") + ' · ' + (p.role || "Player") + ']</span>'
+          + '<div class="muted" style="font-size:0.7rem;margin-top:2px;">Team: <b class="gold">' + fromTm.name + '</b> · Bought: <b class="green">' + (boughtPrice > 0 ? formatZed(boughtPrice) : "Free / ABR") + '</b> · BAT ' + (p.batSkill || 70) + ' / BWL ' + (p.bowlSkill || 35) + '</div>'
+          + '</div></div>';
+      }
+
+      const modePills = document.getElementById("aclPaModePills");
+      if (modePills) {
+        modePills.querySelectorAll(".pill").forEach((b) => {
+          b.classList.toggle("active", b.dataset.pam === activeMode);
+        });
+      }
+
+      const pane = document.getElementById("aclPaBody");
+      if (!pane) return;
+
+      if (activeMode === "TRANSFER") {
+        const feeInputPrev = document.getElementById("aclPaFeeInput");
+        const swapPrev = document.getElementById("aclPaSwapSel");
+        const curFeeVal = feeInputPrev ? feeInputPrev.value : String(boughtPrice);
+        const curSwapVal = (swapPrev && (toTm.squad || []).some((x) => x.id === swapPrev.value)) ? swapPrev.value : "";
+
+        const teamOpts = otherTeams.map((t) =>
+          '<option value="' + t.id + '"' + (t.id === toTm.id ? " selected" : "") + '>'
+          + t.name + ' (Sq ' + t.squad.length + '/' + MAX_SQUAD + ' · Purse ' + formatZed(t.budget, true) + ' ZED)</option>'
+        ).join("");
+        const swapOpts = '<option value="">None — Straight Transfer (Cash/Free)</option>'
+          + (toTm.squad || []).map((sp) =>
+              '<option value="' + sp.id + '"' + (sp.id === curSwapVal ? " selected" : "") + '>'
+              + sp.name + ' [' + sp.countryCode + ' · ' + (sp.role || "").split(" ")[0] + ' · ' + (sp.price ? formatZed(sp.price, true) : "ABR") + ']</option>'
+            ).join("");
+
+        const feeNum = Math.max(0, roundZed(Number(curFeeVal) || 0));
+        const destFullNoSwap = !curSwapVal && toTm.squad.length >= MAX_SQUAD;
+        const lowPurse = feeNum > (Number(toTm.budget) || 0);
+        const canConfirm = !destFullNoSwap && !lowPurse;
+
+        pane.innerHTML = '<div class="field"><label>Transfer To Franchise (Destination Team)</label>'
+          + '<select id="aclPaTargetTeam">' + teamOpts + '</select></div>'
+          + '<div class="field"><label>Swap Player (Optional — 1-for-1 Swap)</label>'
+          + '<select id="aclPaSwapSel">' + swapOpts + '</select></div>'
+          + '<div class="field"><label>' + (curSwapVal ? ('Extra Cash Fee Paid by ' + toTm.name + ' → ' + fromTm.name + ' (Cr ZED)') : ('Transfer Fee (Cr ZED) — Paid by ' + toTm.name)) + '</label>'
+          + '<input type="number" id="aclPaFeeInput" min="0" step="0.25" value="' + curFeeVal + '" />'
+          + '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">'
+          + '<button type="button" class="btn btn-sm acl-pa-qf" data-fee="0">Free (0 Cr)</button>'
+          + '<button type="button" class="btn btn-sm acl-pa-qf" data-fee="' + roundZed(boughtPrice * 0.5) + '">Half (' + formatZed(boughtPrice * 0.5, true) + ')</button>'
+          + '<button type="button" class="btn btn-sm acl-pa-qf" data-fee="' + boughtPrice + '">Bought (' + formatZed(boughtPrice, true) + ')</button>'
+          + '</div></div>'
+          + '<div class="acl-pa-preview">'
+          + '<div><b>' + fromTm.name + ':</b> ' + formatZed(fromTm.budget, true) + ' → <b class="green">' + formatZed(roundZed(fromTm.budget + feeNum), true) + '</b> (Sq ' + (curSwapVal ? fromTm.squad.length : Math.max(0, fromTm.squad.length - 1)) + '/' + MAX_SQUAD + ')</div>'
+          + '<div><b>' + toTm.name + ':</b> ' + formatZed(toTm.budget, true) + ' → <b class="' + (lowPurse ? "red" : "gold") + '">' + formatZed(roundZed(toTm.budget - feeNum), true) + '</b> (Sq ' + (curSwapVal ? toTm.squad.length : toTm.squad.length + 1) + '/' + MAX_SQUAD + ')</div>'
+          + (destFullNoSwap ? '<div class="red" style="font-weight:800;margin-top:4px;">⚠ ' + toTm.name + ' squad full (16/16)! Swap chunein ya dusri team.</div>' : '')
+          + (lowPurse ? '<div class="red" style="font-weight:800;margin-top:4px;">⚠ ' + toTm.name + ' ke paas itna purse nahi hai!</div>' : '')
+          + '</div>'
+          + '<div class="dialog-actions" style="margin-top:12px;">'
+          + '<button type="button" class="btn" id="btnAclPaCancel">Cancel</button>'
+          + '<button type="button" class="btn btn-gold" id="btnAclPaConfirmTransfer"' + (canConfirm ? "" : " disabled") + '>' + (curSwapVal ? "⇄ Confirm Swap" : "⇄ Confirm Transfer") + '</button>'
+          + '</div>';
+
+        document.getElementById("aclPaTargetTeam").onchange = () => {
+          const sw = document.getElementById("aclPaSwapSel");
+          if (sw) sw.value = "";
+          renderModalBody();
+        };
+        document.getElementById("aclPaSwapSel").onchange = () => {
+          const sw = document.getElementById("aclPaSwapSel");
+          const fi = document.getElementById("aclPaFeeInput");
+          if (sw && fi) {
+            if (sw.value) fi.value = "0";
+            else if (fi.value === "0") fi.value = String(boughtPrice);
+          }
+          renderModalBody();
+        };
+        document.getElementById("aclPaFeeInput").oninput = () => {
+          const fNum = Math.max(0, roundZed(Number(document.getElementById("aclPaFeeInput").value) || 0));
+          const swVal = document.getElementById("aclPaSwapSel").value;
+          const fullNoSwap = !swVal && toTm.squad.length >= MAX_SQUAD;
+          const lPurse = fNum > (Number(toTm.budget) || 0);
+          const prevBox = pane.querySelector(".acl-pa-preview");
+          if (prevBox) {
+            prevBox.innerHTML = '<div><b>' + fromTm.name + ':</b> ' + formatZed(fromTm.budget, true) + ' → <b class="green">' + formatZed(roundZed(fromTm.budget + fNum), true) + '</b> (Sq ' + (swVal ? fromTm.squad.length : Math.max(0, fromTm.squad.length - 1)) + '/' + MAX_SQUAD + ')</div>'
+              + '<div><b>' + toTm.name + ':</b> ' + formatZed(toTm.budget, true) + ' → <b class="' + (lPurse ? "red" : "gold") + '">' + formatZed(roundZed(toTm.budget - fNum), true) + '</b> (Sq ' + (swVal ? toTm.squad.length : toTm.squad.length + 1) + '/' + MAX_SQUAD + ')</div>'
+              + (fullNoSwap ? '<div class="red" style="font-weight:800;margin-top:4px;">⚠ ' + toTm.name + ' squad full (16/16)! Swap chunein ya dusri team.</div>' : '')
+              + (lPurse ? '<div class="red" style="font-weight:800;margin-top:4px;">⚠ ' + toTm.name + ' ke paas itna purse nahi hai!</div>' : '');
+          }
+          const cBtn = document.getElementById("btnAclPaConfirmTransfer");
+          if (cBtn) cBtn.disabled = fullNoSwap || lPurse;
+        };
+        pane.querySelectorAll(".acl-pa-qf").forEach((b) => {
+          b.onclick = () => {
+            document.getElementById("aclPaFeeInput").value = b.dataset.fee;
+            document.getElementById("aclPaFeeInput").oninput();
+          };
+        });
+        document.getElementById("btnAclPaCancel").onclick = () => modal.classList.remove("open");
+        document.getElementById("btnAclPaConfirmTransfer").onclick = () => {
+          const destId = document.getElementById("aclPaTargetTeam").value;
+          const swId = document.getElementById("aclPaSwapSel").value || "";
+          const feeVal = Number(document.getElementById("aclPaFeeInput").value) || 0;
+          const out = transferSquadPlayer(acl, teamId, playerId, destId, feeVal, swId);
+          if (out.ok) {
+            modal.classList.remove("open");
+            saveState(true);
+            showToast(out.msg);
+            if (typeof onDone === "function") onDone();
+          } else {
+            showToast(out.msg);
+          }
+        };
+      } else {
+        // REMOVE / DELETE PANE
+        pane.innerHTML = '<div style="background:rgba(15,23,42,0.85);border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:10px;">'
+          + '<label style="display:flex;align-items:center;gap:8px;font-size:0.78rem;cursor:pointer;">'
+          + '<input type="checkbox" id="aclPaRefundChk" checked style="width:16px;height:16px;accent-color:#10b981;" />'
+          + '<span><b>Purse Refund karein</b> (' + fromTm.name + ' ko <b class="green">+' + formatZed(boughtPrice) + '</b> wapas milega)</span>'
+          + '</label></div>'
+          + '<div class="acl-pa-choice-box">'
+          + '<div><b class="gold">↩ Release to Auction Pool</b><div class="muted" style="font-size:0.7rem;">Player <b>' + fromTm.name + '</b> squad se hat jayega aur wapas Auction Pool me aa jayega (dubara bid kar sakte hain).</div></div>'
+          + '<button type="button" class="btn btn-gold btn-sm" id="btnAclPaRelease" style="width:100%;margin-top:7px;">↩ Release Player to Pool</button>'
+          + '</div>'
+          + '<div class="acl-pa-choice-box danger">'
+          + '<div><b class="red">🗑 Permanent Delete from ACL</b><div class="muted" style="font-size:0.7rem;">Player squad aur live Auction Pool dono se delete hoga (baad me <b>Select Players</b> list se wapas la sakte hain; international stats safe rahenge).</div></div>'
+          + '<button type="button" class="btn btn-danger btn-sm" id="btnAclPaDelete" style="width:100%;margin-top:7px;">🗑 Delete Player from ACL</button>'
+          + '</div>'
+          + '<div class="dialog-actions" style="margin-top:10px;">'
+          + '<button type="button" class="btn" id="btnAclPaCancel">Cancel</button>'
+          + '</div>';
+
+        document.getElementById("btnAclPaCancel").onclick = () => modal.classList.remove("open");
+        document.getElementById("btnAclPaRelease").onclick = () => {
+          const doRef = document.getElementById("aclPaRefundChk").checked;
+          const out = removeSquadPlayer(acl, teamId, playerId, "RELEASE", doRef);
+          if (out.ok) {
+            modal.classList.remove("open");
+            saveState(true);
+            showToast(out.msg);
+            if (typeof onDone === "function") onDone();
+          } else showToast(out.msg);
+        };
+        document.getElementById("btnAclPaDelete").onclick = () => {
+          const doRef = document.getElementById("aclPaRefundChk").checked;
+          const out = removeSquadPlayer(acl, teamId, playerId, "DELETE", doRef);
+          if (out.ok) {
+            modal.classList.remove("open");
+            saveState(true);
+            showToast(out.msg);
+            if (typeof onDone === "function") onDone();
+          } else showToast(out.msg);
+        };
+      }
+    };
+
+    const modePills = document.getElementById("aclPaModePills");
+    if (modePills) {
+      modePills.querySelectorAll(".pill").forEach((b) => {
+        b.onclick = () => { activeMode = b.dataset.pam; renderModalBody(); };
+      });
+    }
+    const closeX = document.getElementById("btnAclPaClose");
+    if (closeX) closeX.onclick = () => modal.classList.remove("open");
+
+    renderModalBody();
+    modal.classList.add("open");
+  }
+
+
 
   function makeSixTeamACL(teams, stadiums, seasonNum) {
     const sNum = Math.max(1, Number(seasonNum) || 1);
@@ -345,6 +733,7 @@ window.AbristanHQ = window.AbristanHQ || {};
       highestBidderId: null,
       pendingRtmOffer: null,
       bidLog: [],
+      transfersLog: [],
       hammerStage: 0,
       userPassedLot: false,
       auctionDone: false,
@@ -658,6 +1047,7 @@ window.AbristanHQ = window.AbristanHQ || {};
     if (!Array.isArray(state.acl.skippedPools)) state.acl.skippedPools = [];
     if (!state.acl.activePoolOrder) state.acl.activePoolOrder = 1;
     if (!state.acl.bidLog) state.acl.bidLog = [];
+    if (!Array.isArray(state.acl.transfersLog)) state.acl.transfersLog = [];
     if (!state.acl.playoffs) state.acl.playoffs = { q1: null, elim: null, q2: null, final: null };
     if (state.acl.playoffs.q1 === undefined) state.acl.playoffs.q1 = null;
     if (state.acl.playoffs.elim === undefined) state.acl.playoffs.elim = null;
@@ -1686,7 +2076,7 @@ window.AbristanHQ = window.AbristanHQ || {};
           const teamsToShow = selId === "ALL" ? acl.teams : acl.teams.filter((t) => t.id === selId);
           slot.innerHTML = '<div class="card" style="padding:10px;border-color:rgba(16,185,129,0.4);">'
             + '<div class="section-title" style="margin-bottom:8px;">'
-            + '<span>Live Squad Viewer (16 Max · Overseas Unlimited)</span>'
+            + '<span>Live Squad Viewer (16 Max · ⇄ Transfer · 🗑 Remove/Delete)</span>'
             + '<select id="aclLiveSquadFilter" style="background:#050e1c;color:#fff;border:1px solid var(--border);border-radius:7px;padding:5px 8px;font-size:0.72rem;">'
             + '<option value="ALL"' + (selId === "ALL" ? " selected" : "") + '>All 6 Teams (Grid)</option>'
             + acl.teams.map((t) => '<option value="' + t.id + '"' + (selId === t.id ? " selected" : "") + '>' + t.name + ' (' + t.squad.length + '/16 · ' + formatZed(t.budget, true) + ')</option>').join("")
@@ -1705,9 +2095,14 @@ window.AbristanHQ = window.AbristanHQ || {};
                   + (t.squad.length
                       ? t.squad.map((p, idx) => {
                           const cTag = t.captainId === p.id ? ' <span class="gold">[C]</span>' : (t.viceCaptainId === p.id ? ' <span class="blue">[VC]</span>' : '');
-                          return '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.69rem;background:rgba(255,255,255,0.03);padding:3px 6px;border-radius:5px;">'
-                            + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="muted">' + (idx + 1) + '.</span> <b>' + (p.retained ? "★" : p.viaRtm ? "⚡" : "") + p.name + '</b>' + cTag + ' <span class="muted">[' + p.countryCode + ' · ' + p.role.split(" ")[0] + ']</span></span>'
-                            + '<span class="gold" style="font-weight:700;flex-shrink:0;">' + (p.price ? formatZed(p.price, true) : "ABR") + '</span></div>';
+                          const badge = p.retained ? "★" : p.viaRtm ? "⚡" : p.viaTransfer ? "⇄" : "";
+                          return '<div class="acl-sq-item-row">'
+                            + '<span class="acl-sq-name"><span class="muted">' + (idx + 1) + '.</span> <b>' + badge + p.name + '</b>' + cTag + ' <span class="muted">[' + p.countryCode + ' · ' + (p.role || "").split(" ")[0] + ']</span></span>'
+                            + '<span class="acl-sq-right">'
+                            + '<span class="gold" style="font-weight:700;font-size:0.66rem;">' + (p.price ? formatZed(p.price, true) : "ABR") + '</span>'
+                            + '<button type="button" class="acl-sq-act-btn tr acl-open-transfer" data-tid="' + t.id + '" data-pid="' + p.id + '" title="Transfer / Swap Player">⇄</button>'
+                            + '<button type="button" class="acl-sq-act-btn del acl-open-remove" data-tid="' + t.id + '" data-pid="' + p.id + '" title="Remove / Delete Player">🗑</button>'
+                            + '</span></div>';
                         }).join("")
                       : '<div class="muted" style="font-size:0.68rem;">Abhi koi player buy nahi hua.</div>')
                   + '</div></div>';
@@ -1715,6 +2110,13 @@ window.AbristanHQ = window.AbristanHQ || {};
             + '</div></div>';
 
           document.getElementById("aclLiveSquadFilter").onchange = (e) => { acl.uiSquadViewTeam = e.target.value; updateBottomPanel(); };
+          const onSquadChanged = () => { updateMiniPurseBar(); updatePoolStrip(); updateStage(); updateBottomPanel(); };
+          slot.querySelectorAll(".acl-open-transfer").forEach((b) => {
+            b.onclick = () => openPlayerActionModal({ acl, teamId: b.dataset.tid, playerId: b.dataset.pid, initialMode: "TRANSFER", saveState, showToast, onDone: onSquadChanged });
+          });
+          slot.querySelectorAll(".acl-open-remove").forEach((b) => {
+            b.onclick = () => openPlayerActionModal({ acl, teamId: b.dataset.tid, playerId: b.dataset.pid, initialMode: "REMOVE", saveState, showToast, onDone: onSquadChanged });
+          });
           return;
         }
 
@@ -2095,7 +2497,7 @@ window.AbristanHQ = window.AbristanHQ || {};
         + '</div>'
         + '<div class="muted" style="font-size:0.71rem;margin-bottom:8px;">Active Leaders: <b class="gold">C: ' + (capObj ? capObj.name : "Not Set") + '</b> · <b class="blue">VC: ' + (vcObj ? vcObj.name : "Not Set") + '</b> · Purse Left: <b class="green">' + formatZed(tm.budget) + '</b></div>'
         + '<div class="table-wrap" style="max-height:230px;overflow-y:auto;"><table class="sq-list-table">'
-        + '<thead><tr><th>#</th><th>Squad Player</th><th>Role</th><th>BAT/BWL</th><th>Price</th><th>Set C / VC</th></tr></thead><tbody>'
+        + '<thead><tr><th>#</th><th>Squad Player</th><th>Role</th><th>BAT/BWL</th><th>Price</th><th>C / VC / ⇄ / 🗑</th></tr></thead><tbody>'
         + ((tm.squad || []).length
             ? tm.squad.map((p, idx) => {
                 const isC = tm.captainId === p.id;
@@ -2106,9 +2508,11 @@ window.AbristanHQ = window.AbristanHQ || {};
                   + '<td class="muted">' + p.role + '</td>'
                   + '<td><b>' + (p.batSkill || 70) + '</b>/' + (p.bowlSkill || 35) + '</td>'
                   + '<td class="gold">' + (p.price ? formatZed(p.price, true) : "ABR") + '</td>'
-                  + '<td><div style="display:flex;gap:4px;">'
+                  + '<td><div style="display:flex;gap:4px;flex-wrap:wrap;">'
                   + '<button type="button" class="lc-mini-btn ' + (isC ? "on" : "") + ' acl-set-c-btn" data-pid="' + p.id + '">C</button>'
                   + '<button type="button" class="lc-mini-btn ' + (isVC ? "on" : "") + ' acl-set-vc-btn" data-pid="' + p.id + '">VC</button>'
+                  + '<button type="button" class="acl-sq-act-btn tr acl-open-transfer" data-tid="' + tm.id + '" data-pid="' + p.id + '" title="Transfer / Swap">⇄</button>'
+                  + '<button type="button" class="acl-sq-act-btn del acl-open-remove" data-tid="' + tm.id + '" data-pid="' + p.id + '" title="Remove / Delete">🗑</button>'
                   + '</div></td></tr>';
               }).join("")
             : '<tr><td colspan="6" class="muted" style="text-align:center;padding:12px;">Pehle Auction tab me is team ke liye players kharidein — phir Captain [C] aur Vice-Captain [VC] set karein!</td></tr>')
@@ -2164,6 +2568,12 @@ window.AbristanHQ = window.AbristanHQ || {};
       container.querySelectorAll(".acl-set-vc-btn").forEach((b) => {
         b.onclick = () => { setTeamViceCaptain(acl, tm.id, b.dataset.pid); saveState(true); rerender(); showToast(tm.name + " Vice-Captain [VC] set!"); };
       });
+      container.querySelectorAll(".acl-open-transfer").forEach((b) => {
+        b.onclick = () => openPlayerActionModal({ acl, teamId: b.dataset.tid, playerId: b.dataset.pid, initialMode: "TRANSFER", saveState, showToast, onDone: rerender });
+      });
+      container.querySelectorAll(".acl-open-remove").forEach((b) => {
+        b.onclick = () => openPlayerActionModal({ acl, teamId: b.dataset.tid, playerId: b.dataset.pid, initialMode: "REMOVE", saveState, showToast, onDone: rerender });
+      });
       container.querySelectorAll(".acl-staff-sign-btn").forEach((b) => {
         b.onclick = () => {
           const rk = b.dataset.rk;
@@ -2204,17 +2614,44 @@ window.AbristanHQ = window.AbristanHQ || {};
             return '<tr class="' + (i < 4 ? "qual-row" : "") + (t.id === acl.userTeamId ? " host-row" : "") + '"><td><b>#' + (i + 1) + '</b></td><td><b>' + t.name + '</b></td><td>' + zTag + '</td><td>' + t.p + '</td><td>' + t.w + '</td><td>' + t.l + '</td><td><b class="gold">' + t.pts + '</b></td><td>' + (t.nrr >= 0 ? "+" : "") + t.nrr.toFixed(2) + '</td><td><button class="btn btn-sm acl-ren-btn" data-tid="' + t.id + '" type="button">Edit</button></td></tr>';
           }).join("")
         + '</tbody></table></div>'
-        + '<div class="section-title" style="margin-top:12px;"><span>6 Franchise Squads (16 Max · Overseas Unlimited · 1000 Cr ZED)</span></div>'
+        + '<div class="section-title" style="margin-top:12px;"><span>6 Franchise Squads (16 Max · ⇄ Transfer · 🗑 Remove/Delete)</span></div>'
         + '<div class="row-2">'
         + acl.teams.map((t) => {
             const ment = (t.staff && t.staff.mentor) ? t.staff.mentor.name : "-";
             const hc = (t.staff && t.staff.headCoach) ? t.staff.headCoach.name : "-";
             return '<div class="card" style="padding:9px;margin:0;"><b class="gold">' + t.name + '</b> <span class="muted" style="font-size:0.7rem;">(' + t.region + ' · Purse ' + formatZed(t.budget, true) + ' ZED · Sq ' + t.squad.length + '/16 · OS ' + countOverseas(t) + ')</span>'
               + '<div class="muted" style="font-size:0.66rem;margin-top:2px;">👑 Mentor: <b style="color:#fef08a;">' + ment + '</b> · 🎯 Head Coach: <b>' + hc + '</b></div>'
-              + '<div class="muted" style="font-size:0.7rem;margin-top:4px;line-height:1.45;">' + (t.squad.length ? t.squad.map((p) => p.name + (t.captainId === p.id ? " [C]" : t.viceCaptainId === p.id ? " [VC]" : "") + " [" + p.countryCode + "] (" + (p.price ? formatZed(p.price, true) : "ABR") + ")").join(" · ") : "No players bought yet") + '</div></div>';
+              + '<div style="margin-top:5px;max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;">'
+              + (t.squad.length ? t.squad.map((p, idx) => {
+                  const badge = p.retained ? "★" : p.viaRtm ? "⚡" : p.viaTransfer ? "⇄" : "";
+                  const cTag = t.captainId === p.id ? ' <span class="gold">[C]</span>' : t.viceCaptainId === p.id ? ' <span class="blue">[VC]</span>' : '';
+                  return '<div class="acl-sq-item-row">'
+                    + '<span class="acl-sq-name"><span class="muted">' + (idx + 1) + '.</span> <b>' + badge + p.name + '</b>' + cTag + ' <span class="muted">[' + p.countryCode + ']</span></span>'
+                    + '<span class="acl-sq-right">'
+                    + '<span class="gold" style="font-size:0.65rem;font-weight:700;">' + (p.price ? formatZed(p.price, true) : "ABR") + '</span>'
+                    + '<button type="button" class="acl-sq-act-btn tr acl-open-transfer" data-tid="' + t.id + '" data-pid="' + p.id + '" title="Transfer / Swap">⇄</button>'
+                    + '<button type="button" class="acl-sq-act-btn del acl-open-remove" data-tid="' + t.id + '" data-pid="' + p.id + '" title="Remove / Delete">🗑</button>'
+                    + '</span></div>';
+                }).join("") : '<div class="muted" style="font-size:0.68rem;">No players bought yet</div>')
+              + '</div></div>';
           }).join("")
-        + '</div>';
+        + '</div>'
+        + ((Array.isArray(acl.transfersLog) && acl.transfersLog.length)
+            ? '<div class="card" style="padding:10px;margin-top:10px;"><div class="section-title" style="margin-bottom:5px;"><span>Recent Transfers, Releases &amp; Deletions</span></div>'
+              + '<div style="max-height:130px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;">'
+              + acl.transfersLog.slice(0, 15).map((tr) => '<div class="comm-line" style="font-size:0.69rem;">'
+                  + '<b>' + tr.type + '</b> · ' + tr.player + ' <span class="muted">(' + tr.fromTeam + ' → ' + tr.toTeam + ')</span>'
+                  + (tr.fee > 0 ? (' · <b class="gold">' + formatZed(tr.fee, true) + '</b>') : '')
+                  + '</div>').join("")
+              + '</div></div>'
+            : '');
       bindRenameButtons(container, acl, saveState, showToast, rerender);
+      container.querySelectorAll(".acl-open-transfer").forEach((b) => {
+        b.onclick = () => openPlayerActionModal({ acl, teamId: b.dataset.tid, playerId: b.dataset.pid, initialMode: "TRANSFER", saveState, showToast, onDone: rerender });
+      });
+      container.querySelectorAll(".acl-open-remove").forEach((b) => {
+        b.onclick = () => openPlayerActionModal({ acl, teamId: b.dataset.tid, playerId: b.dataset.pid, initialMode: "REMOVE", saveState, showToast, onDone: rerender });
+      });
       return;
     }
 
@@ -2285,6 +2722,9 @@ window.AbristanHQ = window.AbristanHQ || {};
     setTeamCaptain,
     setTeamViceCaptain,
     renameAclTeamStaff,
+    removeSquadPlayer,
+    transferSquadPlayer,
+    openPlayerActionModal,
     buildACLFullSquad,
     buildACLMatchSquad,
     recordACLMatchResult,

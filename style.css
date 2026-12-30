@@ -2816,3 +2816,84 @@ body.match-arena-open {
   flex-shrink: 0;
   cursor: pointer;
 }
+
+
+/* ==================== v1.01.36: ACL BOUGHT PLAYER TRANSFER / SWAP / REMOVE / DELETE ==================== */
+.acl-sq-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.69rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.acl-sq-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acl-sq-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.acl-sq-act-btn {
+  border: 1px solid var(--border);
+  background: #0d2038;
+  color: #e2e8f0;
+  border-radius: 5px;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 5px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.acl-sq-act-btn.tr {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+.acl-sq-act-btn.del {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+.acl-sq-act-btn:active { transform: scale(0.94); }
+
+.acl-pa-info-card {
+  background: #071325;
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.acl-pa-preview {
+  background: #061224;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+.acl-pa-choice-box {
+  background: #071325;
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  border-radius: 9px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+}
+.acl-pa-choice-box.danger {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(127, 29, 29, 0.16);
+}
